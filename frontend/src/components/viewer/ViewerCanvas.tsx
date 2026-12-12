@@ -3,13 +3,14 @@
 import * as React from "react";
 import { Canvas, useLoader, useThree } from "@react-three/fiber";
 import { Html, OrbitControls } from "@react-three/drei";
-import { Box3, Color, Mesh, MeshStandardMaterial, Object3D, Vector3 } from "three";
+import { Box3, Color, Mesh, MeshStandardMaterial, Object3D, Plane, Vector3 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 
 import { ErrorState } from "@/components/primitives/ErrorState";
 import { EmptyState } from "@/components/primitives/EmptyState";
 import type { ViewerModel, ViewerNodeRecord } from "@/lib/contracts/ui";
+import { sectionCoordinate, stepZoomDistance, type SectionAxis } from "@/lib/viewer/controls";
 
 function flattenNodes(nodes: ViewerNodeRecord[]) {
   const result: ViewerNodeRecord[] = [];
@@ -85,6 +86,8 @@ function ModelScene({
   modelUrl,
   fitSequence,
   fitMode,
+  zoomRequest,
+  section,
 }: {
   nodes: ViewerNodeRecord[];
   onSelectOccurrence: (occurrenceId: string) => void;
@@ -94,11 +97,15 @@ function ModelScene({
   modelUrl: string;
   fitSequence: number;
   fitMode: "model" | "selection" | "reset" | null;
+  zoomRequest: { direction: "in" | "out" } | null;
+  section: { enabled: boolean; axis: SectionAxis; position: number };
 }) {
   const gltf = useLoader(GLTFLoader, modelUrl);
   const scene = React.useMemo(() => gltf.scene.clone(true), [gltf.scene]);
   const controlsRef = React.useRef<OrbitControlsImpl | null>(null);
-  const { camera } = useThree();
+  const { camera, gl } = useThree();
+  const bounds = React.useMemo(() => new Box3().setFromObject(scene), [scene]);
+  const span = React.useMemo(() => bounds.getSize(new Vector3()).length() || 1, [bounds]);
 
   const nodeNameToOccurrence = React.useMemo(() => buildNodeNameIndex(nodes), [nodes]);
   const selectedNodeNames = React.useMemo(() => collectNodeNames(nodes, selectedOccurrenceIds), [nodes, selectedOccurrenceIds]);
@@ -141,6 +148,27 @@ function ModelScene({
     fitCameraToObjects(camera, controlsRef.current as OrbitControlsHandle | null, scene);
   }, [camera, scene]);
 
+  React.useEffect(() => {
+    if (!zoomRequest || !controlsRef.current) return;
+    const controls = controlsRef.current;
+    const offset = camera.position.clone().sub(controls.target);
+    const current = offset.length();
+    if (current <= 0) return;
+    offset.setLength(stepZoomDistance(current, span, zoomRequest.direction));
+    camera.position.copy(controls.target).add(offset);
+    controls.update();
+  }, [camera, span, zoomRequest]);
+
+  React.useEffect(() => {
+    if (!section.enabled || bounds.isEmpty()) return;
+    const previous = gl.clippingPlanes;
+    const axis = section.axis;
+    const normal = new Vector3(axis === "x" ? 1 : 0, axis === "y" ? 1 : 0, axis === "z" ? 1 : 0);
+    const coordinate = sectionCoordinate(bounds.min[axis], bounds.max[axis], section.position);
+    gl.clippingPlanes = [new Plane(normal, -coordinate)];
+    return () => { gl.clippingPlanes = previous; };
+  }, [bounds, gl, section]);
+
   return (
     <>
       <ambientLight intensity={0.9} />
@@ -155,8 +183,8 @@ function ModelScene({
           if (occurrenceId) onSelectOccurrence(occurrenceId);
         }}
       />
-      <OrbitControls ref={controlsRef} />
-      <gridHelper args={[200, 20, "#d6d6d6", "#ececec"]} />
+      <OrbitControls enableZoom minDistance={span * 0.03} maxDistance={span * 20} ref={controlsRef} />
+      {section.enabled ? null : <gridHelper args={[200, 20, "#d6d6d6", "#ececec"]} />}
     </>
   );
 }
@@ -180,6 +208,9 @@ export function ViewerCanvas({
   selectedOccurrenceIds,
   viewer,
 }: ViewerCanvasProps) {
+  const [zoomRequest, setZoomRequest] = React.useState<{ direction: "in" | "out" } | null>(null);
+  const [section, setSection] = React.useState({ enabled: false, axis: "z" as SectionAxis, position: 50 });
+
   if (viewer.state === "failed") {
     return <ErrorState description={viewer.stateMessage} title="Viewer failed" />;
   }
@@ -209,8 +240,22 @@ export function ViewerCanvas({
   }
 
   return (
-    <div className="h-full min-h-[560px] overflow-hidden rounded-[12px] border border-[#eeeeee] bg-white">
-      <Canvas camera={{ position: [10, 10, 10], fov: 45 }}>
+    <div className="flex h-full min-h-[330px] flex-col overflow-hidden rounded-[12px] border border-[#eeeeee] bg-white">
+      <div aria-label="3D view controls" className="flex flex-wrap items-center gap-2 border-b border-[#eee] bg-white p-2">
+        <button aria-label="Zoom in" className="min-h-11 min-w-11 rounded-lg border px-2" onClick={() => setZoomRequest({ direction: "in" })} type="button">+</button>
+        <button aria-label="Zoom out" className="min-h-11 min-w-11 rounded-lg border px-2" onClick={() => setZoomRequest({ direction: "out" })} type="button">−</button>
+        <button aria-pressed={section.enabled} className="min-h-11 rounded-lg border px-2" onClick={() => setSection((value) => ({ ...value, enabled: !value.enabled }))} type="button">Section</button>
+        {section.enabled ? (
+          <div className="flex w-full flex-wrap items-center gap-2">
+            <select aria-label="Section axis" className="min-h-11 rounded-lg border px-2" value={section.axis} onChange={(event) => setSection((value) => ({ ...value, axis: event.target.value as SectionAxis }))}>
+              <option value="x">X</option><option value="y">Y</option><option value="z">Z</option>
+            </select>
+            <input aria-label="Section position" className="min-h-11 min-w-0 flex-1" max={100} min={0} onChange={(event) => setSection((value) => ({ ...value, position: Number(event.target.value) }))} type="range" value={section.position} />
+          </div>
+        ) : null}
+      </div>
+      <div className="min-h-[280px] flex-1">
+      <Canvas camera={{ position: [10, 10, 10], fov: 45 }} fallback={<ErrorState description="Try a browser with WebGL enabled." title="3D graphics unavailable" />} style={{ touchAction: "none" }}>
         <React.Suspense fallback={<Html center>Loading model...</Html>}>
           <ModelScene
             fitMode={fitMode}
@@ -221,9 +266,12 @@ export function ViewerCanvas({
             nodes={viewer.nodes}
             onSelectOccurrence={onSelectOccurrence}
             selectedOccurrenceIds={selectedOccurrenceIds}
+            section={section}
+            zoomRequest={zoomRequest}
           />
         </React.Suspense>
       </Canvas>
+      </div>
     </div>
   );
 }

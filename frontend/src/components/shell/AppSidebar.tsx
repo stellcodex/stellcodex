@@ -19,7 +19,7 @@ export const sidebarInactiveItemClassName =
   "text-[var(--foreground-default)] hover:bg-[var(--background-muted)] hover:text-[var(--foreground-strong)]";
 
 export function getSidebarWidthClass(collapsed: boolean) {
-  return collapsed ? "w-[88px]" : "w-[220px]";
+  return collapsed ? "w-[72px] md:w-[88px]" : "w-[104px] md:w-[220px]";
 }
 
 export function getWorkspaceNavItems(role?: string) {
@@ -44,7 +44,7 @@ export function AppSidebar({ collapsed = false, onToggle, role }: AppSidebarProp
   return (
     <aside
       className={cn(
-        "flex h-screen flex-col border-r border-[#eee] bg-white px-4 py-4 transition-[width] duration-[var(--motion-base)] ease-[var(--ease-standard)]",
+        "flex h-screen flex-col border-r border-[#eee] bg-white px-2 py-3 transition-[width] md:px-4 md:py-4 duration-[var(--motion-base)] ease-[var(--ease-standard)]",
         getSidebarWidthClass(collapsed),
       )}
     >
@@ -54,7 +54,7 @@ export function AppSidebar({ collapsed = false, onToggle, role }: AppSidebarProp
             <div className="text-sm font-semibold text-[var(--foreground-strong)]">SC</div>
           ) : (
             <>
-              <div className="text-[18px] font-semibold text-[var(--foreground-strong)]">STELLCODEX</div>
+              <div className="hidden text-[18px] font-semibold md:block text-[var(--foreground-strong)]">STELLCODEX</div>
             </>
           )}
         </div>
@@ -84,7 +84,7 @@ export function AppSidebar({ collapsed = false, onToggle, role }: AppSidebarProp
               key={item.href}
               title={collapsed ? item.label : undefined}
             >
-              <span>{collapsed ? item.shortLabel : item.label}</span>
+              <span className="min-w-0 break-words">{collapsed ? item.shortLabel : item.label}</span>
             </Link>
           );
         })}

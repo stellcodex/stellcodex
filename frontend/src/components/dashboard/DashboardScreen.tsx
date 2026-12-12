@@ -66,7 +66,7 @@ export function DashboardScreen() {
         <UploadDropzone
           onUpload={async (file) => {
             const fileId = await upload(file);
-            if (fileId) router.push(`/files/${encodeURIComponent(fileId)}`);
+            if (fileId) router.push(`/files/${encodeURIComponent(fileId)}/viewer`);
           }}
           onRetryProcessing={retryProcessing}
           uploads={items}

@@ -131,9 +131,9 @@ export function ViewerWorkspace({ fileId }: ViewerWorkspaceProps) {
         }}
       />
 
-      <div className="min-h-0 flex-1 overflow-x-auto">
-        <div className="grid min-h-full min-w-[1240px] grid-cols-[320px_minmax(0,1fr)_420px]">
-          <aside className="min-h-0 border-r border-[#eeeeee] bg-white">
+      <div className="min-h-0 flex-1 overflow-auto">
+        <div className="grid min-h-full grid-cols-1 xl:grid-cols-[280px_minmax(0,1fr)_340px]">
+          <aside className="order-2 min-h-0 xl:order-none border-r border-[#eeeeee] bg-white">
             <div className="flex h-full min-h-0 flex-col gap-4 px-4 py-4">
               <Card title="Assembly">
                 <div className="space-y-3 text-sm">
@@ -164,7 +164,7 @@ export function ViewerWorkspace({ fileId }: ViewerWorkspaceProps) {
             </div>
           </aside>
 
-          <section className="min-h-0 bg-white p-4">
+          <section className="order-1 min-h-[360px] bg-white p-2 xl:order-none xl:p-4">
             <ViewerCanvas
               fitMode={fitMode}
               fitSequence={fitSequence}
@@ -176,7 +176,7 @@ export function ViewerWorkspace({ fileId }: ViewerWorkspaceProps) {
             />
           </section>
 
-          <aside className="min-h-0 overflow-y-auto border-l border-[#eeeeee] bg-white px-4 py-4">
+          <aside className="order-3 min-h-0 xl:order-none overflow-y-auto border-l border-[#eeeeee] bg-white px-4 py-4">
             <ViewerIntelligencePanel
               decision={decision}
               decisionError={decisionError}

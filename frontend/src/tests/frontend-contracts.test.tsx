@@ -1,3 +1,4 @@
+import { sectionCoordinate, stepZoomDistance } from "../lib/viewer/controls";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -201,6 +202,15 @@ async function checkRetryKeepsFileIdentity() {
 }
 
 const checks: Array<[string, () => void | Promise<void>]> = [
+  ["viewer zoom buttons and section bounds", () => {
+    assert.equal(stepZoomDistance(10, 10, "in"), 8);
+    assert.equal(stepZoomDistance(10, 10, "out"), 12.5);
+    assert.equal(stepZoomDistance(0.3, 10, "in"), 0.3);
+    assert.equal(stepZoomDistance(200, 10, "out"), 200);
+    assert.equal(sectionCoordinate(2, 12, 50), 7);
+    assert.equal(sectionCoordinate(2, 12, -5), 2);
+    assert.equal(sectionCoordinate(2, 12, 110), 12);
+  }],
   ["admin health renders mixed component and metric values independently", () => {
     const items = mapAdminHealth({
       api: "ok", db: "ok", redis: "fail", rq: "fail", worker: "unknown",
