@@ -113,6 +113,18 @@ function readWorkspaceSource() {
 }
 
 const checks: Array<[string, () => void | Promise<void>]> = [
+  ["member dashboard does not depend on administrative APIs", () => {
+    const source = fs.readFileSync(path.join(frontendRoot, "components/dashboard/DashboardScreen.tsx"), "utf8");
+    assert.doesNotMatch(source, /@\/components\/admin|@\/lib\/api\/admin|getAdmin|\/admin\//);
+    assert.match(source, /listFiles\(/);
+    assert.match(source, /useProjects\(/);
+    assert.match(source, /files\.slice\(0, 8\)/);
+  }],
+  ["admin overview keeps operations links separate from health loading or failure", () => {
+    const source = fs.readFileSync(path.join(frontendRoot, "components/admin/AdminOverviewScreen.tsx"), "utf8");
+    assert.doesNotMatch(source, /if \((loading|error)\) return/);
+    for (const target of ["/admin/users", "/admin/queues", "/admin/audit"]) assert.ok(source.includes(target));
+  }],
   ["public-file-identity", () => {
   const mapped = mapFileRecord({
     ...rawFile,

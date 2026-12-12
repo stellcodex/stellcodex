@@ -9,7 +9,7 @@ export interface AdminUsersTableProps {
 
 export function AdminUsersTable({ items }: AdminUsersTableProps) {
   if (items.length === 0) {
-    return <EmptyState description="No user rows were returned." title="No users" />;
+    return <EmptyState description="No accounts match the current search or status." title="No users" />;
   }
 
   return (
@@ -18,7 +18,7 @@ export function AdminUsersTable({ items }: AdminUsersTableProps) {
         <tr>
           <th className="px-4 py-3">Email</th>
           <th className="px-4 py-3">Role</th>
-          <th className="px-4 py-3">Suspended</th>
+          <th className="px-4 py-3">Status</th>
           <th className="px-4 py-3">Created</th>
         </tr>
       </thead>
@@ -27,7 +27,7 @@ export function AdminUsersTable({ items }: AdminUsersTableProps) {
           <tr key={item.id} className="border-t border-[var(--border-muted)]">
             <td className="px-4 py-3 font-medium">{item.email}</td>
             <td className="px-4 py-3">{item.role}</td>
-            <td className="px-4 py-3">{item.suspended ? "Yes" : "No"}</td>
+            <td className="px-4 py-3">{item.suspended ? "Suspended" : "Active"}</td>
             <td className="px-4 py-3">{formatDateTime(item.createdAt)}</td>
           </tr>
         ))}
