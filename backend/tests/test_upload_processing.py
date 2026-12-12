@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import io
+from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi import HTTPException
+from redis.exceptions import ConnectionError as RedisConnectionError, LockError
+from rq.exceptions import NoSuchJobError
 from starlette.datastructures import Headers, UploadFile
 
 from app.api.v1.routes import files
@@ -38,6 +41,8 @@ def runtime():
         patch.object(files, "log_event"),
         patch.object(files, "sync_orchestrator_file"),
         patch("app.workers.tasks.enqueue_convert_file") as enqueue,
+        patch("app.queue.cad_retry_redis"),
+        patch("rq.job.Job.fetch"),
     ):
         yield db, storage, enqueue, sync_version
 
@@ -149,3 +154,113 @@ def test_old_job_id_is_not_a_new_acknowledgement(runtime):
     assert failure.value.status_code == 503
     assert row.status == "failed"
     assert "job_id" not in row.meta
+
+
+
+def queued_file():
+    return UploadFileModel(
+        file_id=FILE_ID,
+        owner_user_id=OWNER_ID,
+        owner_sub=OWNER_ID,
+        original_filename="intake.step",
+        created_at=datetime.now(timezone.utc),
+        status="queued",
+        meta={"job_id": "old-job", "project_id": "project-1"},
+        bucket="uploads",
+        object_key="original-step",
+        size_bytes=len(STEP_BYTES),
+        content_type="application/octet-stream",
+        visibility="private",
+    )
+
+
+def test_expired_job_is_requeued_once_using_same_object(runtime):
+    db, storage, enqueue, _ = runtime
+    row = queued_file()
+    enqueue.return_value = "replacement-job"
+    with patch.object(files, "_get_file_by_identifier", return_value=row), patch("rq.job.Job.fetch") as fetch:
+        fetch.side_effect = [NoSuchJobError(), MagicMock()]
+        result = files.complete_upload(FILE_ID, files.CompleteIn(), db, PRINCIPAL)
+        repeated = files.complete_upload(FILE_ID, files.CompleteIn(), db, PRINCIPAL)
+
+    assert result.file_id == repeated.file_id == FILE_ID
+    assert row.meta == {"job_id": "replacement-job", "project_id": "project-1"}
+    assert [call.args[0] for call in fetch.call_args_list] == ["old-job", "replacement-job"]
+    storage.head_object.assert_called_once_with(Bucket="uploads", Key="original-step")
+    storage.upload_fileobj.assert_not_called()
+    enqueue.assert_called_once_with(FILE_ID)
+
+
+def test_unreachable_queue_does_not_reset_an_accepted_job(runtime):
+    db, storage, enqueue, _ = runtime
+    row = queued_file()
+    with (
+        patch.object(files, "_get_file_by_identifier", return_value=row),
+        patch("rq.job.Job.fetch", side_effect=RedisConnectionError("internal details")),
+        pytest.raises(HTTPException) as failure,
+    ):
+        files.complete_upload(FILE_ID, files.CompleteIn(), db, PRINCIPAL)
+
+    assert failure.value.status_code == 503
+    assert "internal details" not in str(failure.value.detail)
+    assert row.status == "queued"
+    assert row.meta["job_id"] == "old-job"
+    db.commit.assert_not_called()
+    storage.head_object.assert_not_called()
+    enqueue.assert_not_called()
+
+
+def test_expired_job_does_not_requeue_without_matching_stored_object(runtime):
+    db, storage, enqueue, _ = runtime
+    row = queued_file()
+    storage.head_object.return_value["ContentLength"] += 1
+    with (
+        patch.object(files, "_get_file_by_identifier", return_value=row),
+        patch("rq.job.Job.fetch", side_effect=NoSuchJobError()),
+        pytest.raises(HTTPException) as failure,
+    ):
+        files.complete_upload(FILE_ID, files.CompleteIn(), db, PRINCIPAL)
+
+    assert failure.value.status_code == 400
+    assert row.meta["job_id"] == "old-job"
+    db.commit.assert_not_called()
+    enqueue.assert_not_called()
+
+
+def test_expired_job_check_does_not_restart_a_file_that_became_ready(runtime):
+    db, storage, enqueue, _ = runtime
+    row = queued_file()
+
+    def head_object(**_kwargs):
+        row.status = "ready"
+        row.gltf_key = "completed.glb"
+        return {"ContentLength": len(STEP_BYTES), "ContentType": "application/octet-stream"}
+
+    storage.head_object.side_effect = head_object
+    with patch.object(files, "_get_file_by_identifier", return_value=row), patch("rq.job.Job.fetch", side_effect=NoSuchJobError()):
+        files.complete_upload(FILE_ID, files.CompleteIn(), db, PRINCIPAL)
+
+    assert row.status == "ready"
+    db.commit.assert_not_called()
+    enqueue.assert_not_called()
+
+
+
+def test_busy_recovery_lock_does_not_fork_a_second_job(runtime):
+    db, storage, enqueue, _ = runtime
+    row = queued_file()
+    with (
+        patch.object(files, "_get_file_by_identifier", return_value=row),
+        patch("app.queue.cad_retry_redis") as retry_redis,
+        patch("rq.job.Job.fetch") as fetch,
+        pytest.raises(HTTPException) as failure,
+    ):
+        retry_redis.lock.return_value.__enter__.side_effect = LockError("lock is held")
+        files.complete_upload(FILE_ID, files.CompleteIn(), db, PRINCIPAL)
+
+    assert failure.value.status_code == 503
+    assert row.meta["job_id"] == "old-job"
+    db.commit.assert_not_called()
+    storage.head_object.assert_not_called()
+    fetch.assert_not_called()
+    enqueue.assert_not_called()

@@ -77,6 +77,12 @@ export function FileDetailScreen({ fileId }: FileDetailScreenProps) {
                 </Button>
               ) : null}
             </Card>
+          ) : file.status === "queued" ? (
+            <Card description={retryError || "If processing has not started, check the queue. The file does not need to be uploaded again."} title="Waiting for processing">
+              <Button disabled={retrying} onClick={() => void retryProcessing()} variant="secondary">
+                {retrying ? "Checking…" : "Check or retry processing"}
+              </Button>
+            </Card>
           ) : null}
           <WorkflowSummaryCard decision={decision} dfm={report} shareCount={activeShares.length} status={file.status} />
           <Card description="Live share list and revoke/copy/open controls for the current file." title="Shares">

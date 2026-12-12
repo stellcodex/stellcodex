@@ -22,3 +22,10 @@
 3. Büyük dosya için önce mevcut nesne deposuna doğrudan aktarımı ölç. Kaldığı yerden devam eden parçalı yükleme ve gerçek boyut sınırları ayrıca doğrulanmadan 1 GB desteği ilan etme.
 
 Yeni maliyet veya üretim değişikliği yapmadan önce kanıtı bu dosyaya kaydet. Her güncellemede tarih, test edilen commit, geçen test ve sıradaki engel yeterlidir. Müşteri dosyası, şifre veya erişim anahtarı ekleme.
+
+
+### CAD kuyruğu: bekleme süresi dolduğunda yeniden deneme
+
+CAD işi, çalışmaya başlamadan kuyrukta 60 dakika beklerse RQ kaydı düşebilir; bu süre, dönüşüm süresinden ayrıdır. Dosya detayındaki **Check or retry processing** işlemi, kuyruk kaydının kaybolduğu doğrulanır ve orijinal nesne hâlâ geçerliyse aynı dosya kimliğiyle yeni bir iş açar. Mevcut iş varsa ikinci iş açmaz; Redis erişilemiyorsa dosya durumunu değiştirmeden yeniden deneme ister. Durum okumalarına Redis sorgusu veya sürekli tarama eklenmez.
+
+Bu manuel kurtarmadır. Worker otomatik uyanmaz; kuyruk saklama politikası ve tam altyapı yeniden başlatmasından kurtarma ayrı testlerdir.

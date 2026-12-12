@@ -973,6 +973,64 @@ async def direct_upload(
     return _serialize_file_out(f)
 
 
+def _check_uploaded_object(f: UploadFileModel) -> None:
+    s3 = s3_client()
+    try:
+        head = s3.head_object(Bucket=f.bucket, Key=f.object_key)
+    except ClientError:
+        raise HTTPException(status_code=400, detail="Object not uploaded yet")
+
+    remote_size = int(head.get("ContentLength") or 0)
+    remote_ct = (head.get("ContentType") or "").strip()
+
+    if remote_size and int(f.size_bytes) and remote_size != int(f.size_bytes):
+        raise HTTPException(status_code=400, detail="Uploaded size mismatch")
+    if remote_ct and f.content_type and remote_ct != f.content_type:
+        raise HTTPException(status_code=400, detail="Uploaded content-type mismatch")
+
+
+def _retry_expired_conversion(db: Session, f: UploadFileModel, principal: Principal) -> FileOut:
+    from redis.exceptions import RedisError
+    from rq.exceptions import NoSuchJobError
+    from rq.job import Job
+
+    from app.queue import cad_retry_redis
+
+    public_id = _public_file_id(f.file_id)
+    try:
+        # Serialize explicit retries across API instances. This is only taken on
+        # demand; ordinary list/status reads never depend on Redis.
+        with cad_retry_redis.lock(f"cad:retry:{public_id}", timeout=120, blocking_timeout=1):
+            db.refresh(f)
+            job_id = (f.meta or {}).get("job_id")
+            if f.status != "queued" or not isinstance(job_id, str) or not job_id:
+                return _serialize_file_out(f)
+            object_key = f.object_key
+            try:
+                Job.fetch(job_id, connection=cad_retry_redis)
+            except NoSuchJobError:
+                # Only a confirmed absence authorizes replacing this job.
+                pass
+            else:
+                return _serialize_file_out(f)
+
+            _check_uploaded_object(f)
+            db.refresh(f)
+            if f.status == "queued" and f.object_key == object_key and (f.meta or {}).get("job_id") == job_id:
+                _start_upload_processing(db, f, principal)
+            return _serialize_file_out(f)
+    except RedisError as exc:
+        log.warning("CAD queue check unavailable (file_id=%s, error_type=%s)", public_id, type(exc).__name__)
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": _PROCESSING_UNAVAILABLE,
+                "message": "Could not check the processing queue. Try again without uploading the file.",
+                "file_id": public_id,
+            },
+        ) from None
+
+
 @router.post("/{file_id}/complete", response_model=FileOut)
 def complete_upload(
     file_id: str,
@@ -992,25 +1050,12 @@ def complete_upload(
     _assert_file_access(f, principal)
 
     meta = f.meta if isinstance(f.meta, dict) else {}
-    # Retrying the same confirmation must not reset a queued or completed job.
-    if f.status in {"running", "processing", "ready", "succeeded"} or (
-        f.status == "queued" and meta.get("job_id")
-    ):
+    if f.status in {"running", "processing", "ready", "succeeded"}:
         return _serialize_file_out(f)
+    if f.status == "queued" and meta.get("job_id"):
+        return _retry_expired_conversion(db, f, principal)
 
-    s3 = s3_client()
-    try:
-        head = s3.head_object(Bucket=f.bucket, Key=f.object_key)
-    except ClientError:
-        raise HTTPException(status_code=400, detail="Object not uploaded yet")
-
-    remote_size = int(head.get("ContentLength") or 0)
-    remote_ct = (head.get("ContentType") or "").strip()
-
-    if remote_size and int(f.size_bytes) and remote_size != int(f.size_bytes):
-        raise HTTPException(status_code=400, detail="Uploaded size mismatch")
-    if remote_ct and f.content_type and remote_ct != f.content_type:
-        raise HTTPException(status_code=400, detail="Uploaded content-type mismatch")
+    _check_uploaded_object(f)
 
     kind, mode = _derive_kind_mode(f.original_filename, meta)
     effective_project_id = str(meta.get("project_id") or "default")
