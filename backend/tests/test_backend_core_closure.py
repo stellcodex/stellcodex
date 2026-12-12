@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import io
 import uuid
 import unittest
@@ -323,15 +322,13 @@ class BackendCoreClosureContractTests(unittest.TestCase):
             return_value="job-convert-v2",
         ):
             with self._db() as db:
-                payload = asyncio.run(
-                    file_routes.upload_new_version(
-                        file_id=file_id,
-                        upload=upload,
-                        project_id=None,
-                        projectId=None,
-                        db=db,
-                        principal=self.current_principal,
-                    )
+                payload = file_routes.upload_new_version(
+                    file_id=file_id,
+                    upload=upload,
+                    project_id=None,
+                    projectId=None,
+                    db=db,
+                    principal=self.current_principal,
                 ).model_dump()
         self.assertEqual(payload["file_id"], file_id)
         self.assertEqual(payload["status"], "queued")
@@ -384,14 +381,12 @@ class BackendCoreClosureContractTests(unittest.TestCase):
             return_value="job-auto-flow",
         ):
             with self._db() as db:
-                payload = asyncio.run(
-                    file_routes.direct_upload(
-                        upload=upload,
-                        project_id=None,
-                        projectId=None,
-                        db=db,
-                        principal=self.current_principal,
-                    )
+                payload = file_routes.direct_upload(
+                    upload=upload,
+                    project_id=None,
+                    projectId=None,
+                    db=db,
+                    principal=self.current_principal,
                 ).model_dump()
 
         self.assertEqual(payload["status"], "queued")

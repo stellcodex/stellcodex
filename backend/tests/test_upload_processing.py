@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import asyncio
+import inspect
 import io
 from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
@@ -55,11 +55,17 @@ def intake_file() -> UploadFile:
     )
 
 
+@pytest.mark.parametrize("handler", [files.direct_upload, files.upload_new_version])
+def test_blocking_upload_handlers_are_dispatched_to_fastapi_thread_pool(handler):
+    # StellAI asks the API for rules while upload is awaiting its decision.
+    assert not inspect.iscoroutinefunction(handler)
+
+
 def test_direct_queue_error_persists_failure_and_retry_uses_same_file(runtime):
     db, storage, enqueue, sync_version = runtime
     enqueue.side_effect = ConnectionError("private backend details")
     with pytest.raises(HTTPException) as failure:
-        asyncio.run(files.direct_upload(intake_file(), None, None, db, PRINCIPAL))
+        files.direct_upload(intake_file(), None, None, db, PRINCIPAL)
 
     assert failure.value.status_code == 503
     assert failure.value.detail["file_id"] == FILE_ID
@@ -92,7 +98,7 @@ def test_empty_job_acknowledgement_is_not_success(runtime):
     db, _, enqueue, _ = runtime
     enqueue.return_value = " "
     with pytest.raises(HTTPException) as failure:
-        asyncio.run(files.direct_upload(intake_file(), None, None, db, PRINCIPAL))
+        files.direct_upload(intake_file(), None, None, db, PRINCIPAL)
 
     assert failure.value.status_code == 503
     assert db.add.call_args_list[0].args[0].status == "failed"
@@ -131,7 +137,7 @@ def test_new_version_failure_keeps_saved_version_and_reports_unavailable(runtime
         patch.object(files, "create_new_file_version") as create_version,
         pytest.raises(HTTPException) as failure,
     ):
-        asyncio.run(files.upload_new_version(FILE_ID, intake_file(), None, None, db, PRINCIPAL))
+        files.upload_new_version(FILE_ID, intake_file(), None, None, db, PRINCIPAL)
 
     assert failure.value.status_code == 503
     assert failure.value.detail["file_id"] == FILE_ID

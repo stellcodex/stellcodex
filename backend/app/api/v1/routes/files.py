@@ -896,7 +896,9 @@ def initiate_upload(
 
 
 @router.post("/upload", response_model=FileOut)
-async def direct_upload(
+# These handlers use blocking database, storage, and service clients. StellAI can
+# call this API for rules, so run the handlers in FastAPI's worker thread pool.
+def direct_upload(
     upload: UploadFile = FastAPIFile(...),
     project_id: str | None = Form(default=None),
     projectId: str | None = Form(default=None),
@@ -1195,7 +1197,7 @@ def get_file_versions(
 
 
 @router.post("/{file_id}/new-version", response_model=FileOut)
-async def upload_new_version(
+def upload_new_version(
     file_id: str,
     upload: UploadFile = FastAPIFile(...),
     project_id: str | None = Form(default=None),
