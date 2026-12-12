@@ -7,7 +7,7 @@
 - Canlı Google giriş rotası ve API sağlığı daha önce 404 döndürdü. Aktif bir arka uç doğrulanmadı. Giriş ön kontrolü, gerçek Google oturum açma ve dönüş adımının testi değildir.
 - Gerçek STEP → Viewer → StellAI akışı ve 500 MB/1 GB kapasitesi henüz doğrulanmış değildir.
 
-[Sistem ve çalışma envanteri](SISTEM-ENVANTERI.md) · [Otomatik bağımlılık envanteri](BAGIMLILIK-ENVANTERI.md)
+[Geliştirme ve klasör yapısı](GELISTIRME-YAPISI.md) · [Sistem ve çalışma envanteri](SISTEM-ENVANTERI.md) · [Otomatik bağımlılık envanteri](BAGIMLILIK-ENVANTERI.md)
 
 ## Arıza sınırları
 

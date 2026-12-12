@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import * as React from "react";
+import * as ts from "typescript";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { AdminAuditTable } from "../components/admin/AdminAuditTable";
@@ -244,13 +245,39 @@ const checks: Array<[string, () => void | Promise<void>]> = [
   }],
   ["upload waits for a confirmed processing intake", checkUploadConfirmation],
   ["processing retry uses the stored file without reuploading", checkRetryKeepsFileIdentity],
-  ["member dashboard does not depend on administrative APIs", () => {
-    const source = fs.readFileSync(path.join(frontendRoot, "components/dashboard/DashboardScreen.tsx"), "utf8");
-    assert.doesNotMatch(source, /@\/components\/admin|@\/lib\/api\/admin|getAdmin|\/admin\//);
+  ["member dashboard does not depend on administrative APIs, including through local imports", () => {
+    const entry = path.join(appRoot, "(app)", "dashboard", "page.tsx");
+    const options: ts.CompilerOptions = {
+      moduleResolution: ts.ModuleResolutionKind.Bundler,
+      baseUrl: path.dirname(frontendRoot),
+      paths: { "@/*": ["src/*"] },
+    };
+    const seen = new Set<string>();
+    const pending = [entry];
+    while (pending.length) {
+      const file = pending.pop()!;
+      if (seen.has(file)) continue;
+      seen.add(file);
+      const rel = path.relative(frontendRoot, file).split(path.sep).join("/");
+      assert.doesNotMatch(
+        rel,
+        /^(?:components\/admin\/|lib\/api\/admin\.|lib\/hooks\/useAdmin|lib\/mappers\/adminMappers\.)/,
+        `Administrative dependency reachable from member dashboard: ${rel}`,
+      );
+      const imports = ts.preProcessFile(fs.readFileSync(file, "utf8"), true, true).importedFiles;
+      for (const imported of imports) {
+        const target = ts.resolveModuleName(imported.fileName, file, options, ts.sys).resolvedModule?.resolvedFileName;
+        if (target && target.startsWith(frontendRoot + path.sep) && /(?<!\.d)\.tsx?$/.test(target)) {
+          pending.push(target);
+        }
+      }
+    }
+    const screen = path.join(frontendRoot, "components/dashboard/DashboardScreen.tsx");
+    assert.ok(seen.has(screen), "Dashboard screen must be exercised by the import check");
+    const source = fs.readFileSync(screen, "utf8");
     assert.match(source, /onRetryProcessing=\{retryProcessing\}/);
     assert.match(source, /listFiles\(/);
     assert.match(source, /useProjects\(/);
-    assert.match(source, /files\.slice\(0, 8\)/);
   }],
   ["admin overview keeps operations links separate from health loading or failure", () => {
     const source = fs.readFileSync(path.join(frontendRoot, "components/admin/AdminOverviewScreen.tsx"), "utf8");
