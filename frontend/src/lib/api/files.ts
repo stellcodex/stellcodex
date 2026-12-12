@@ -70,6 +70,17 @@ export async function getFileManifest(fileId: string) {
   });
 }
 
+const textWrappedStep = /\.(?:step|stp)\.txt$/i;
+
+export async function resolveStepUploadFilename(file: File) {
+  if (!textWrappedStep.test(file.name)) return file.name;
+  const header = await file.slice(0, 256).text();
+  if (!/^\s*ISO-10303-21;/i.test(header)) {
+    throw new Error("This file is named like a STEP download but has no STEP header. Export or select the original STEP file.");
+  }
+  return file.name.slice(0, -4);
+}
+
 export async function uploadFile(
   file: File,
   options?: {
@@ -78,7 +89,11 @@ export async function uploadFile(
   },
 ) {
   const formData = new FormData();
-  formData.append("upload", file);
+  if (textWrappedStep.test(file.name)) {
+    formData.append("upload", file, await resolveStepUploadFilename(file));
+  } else {
+    formData.append("upload", file);
+  }
   if (options?.projectId) formData.append("projectId", options.projectId);
 
   return new Promise<{ file_id: string }>((resolve, reject) => {
@@ -113,7 +128,11 @@ export async function uploadFile(
 
 export async function uploadFileVersion(fileId: string, file: File) {
   const formData = new FormData();
-  formData.append("upload", file);
+  if (textWrappedStep.test(file.name)) {
+    formData.append("upload", file, await resolveStepUploadFilename(file));
+  } else {
+    formData.append("upload", file);
+  }
 
   try {
     return await apiJson<RawFileSummary>(`/files/${encodeURIComponent(fileId)}/new-version`, {

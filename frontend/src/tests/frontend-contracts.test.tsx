@@ -18,7 +18,7 @@ import { ApprovalPanel } from "../components/intelligence/ApprovalPanel";
 import { DecisionPanel } from "../components/intelligence/DecisionPanel";
 import { ProjectFilesTable } from "../components/projects/ProjectFilesTable";
 import { ViewerIntelligencePanel } from "../components/product/ViewerIntelligencePanel";
-import { UploadProcessingError, retryUploadProcessing, uploadFile } from "../lib/api/files";
+import { UploadProcessingError, resolveStepUploadFilename, retryUploadProcessing, uploadFile } from "../lib/api/files";
 import { shouldHandleSessionExpiry } from "../lib/api/fetch";
 import { googleStartPath, probeGoogleAvailability } from "../lib/auth/googleAvailability";
 import { sanitizeNextPath } from "../lib/auth/session";
@@ -202,6 +202,11 @@ async function checkRetryKeepsFileIdentity() {
 }
 
 const checks: Array<[string, () => void | Promise<void>]> = [
+  ["mobile STEP download keeps its CAD classification", async () => {
+    assert.equal(await resolveStepUploadFilename(new File(["ISO-10303-21;\nHEADER;"], "lavabo.STEP.txt")), "lavabo.STEP");
+    assert.equal(await resolveStepUploadFilename(new File(["ordinary notes"], "notes.txt")), "notes.txt");
+    await assert.rejects(resolveStepUploadFilename(new File(["not geometry"], "wrong.stp.txt")), /no STEP header/);
+  }],
   ["viewer zoom buttons and section bounds", () => {
     assert.equal(stepZoomDistance(10, 10, "in"), 8);
     assert.equal(stepZoomDistance(10, 10, "out"), 12.5);
