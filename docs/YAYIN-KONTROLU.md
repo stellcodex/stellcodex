@@ -4,6 +4,8 @@ Vercel ön yüzü ile API aynı sürüm adayı üzerinden doğrulanır. Yeşil G
 
 ## 1. Bağımsız test ortamını hazırla
 
+Şema kurulumu sonrası CAD kurallarını salt okunur kontrol et: `python -m app.bootstrap_rule_config --expected-database TEST_VERITABANI_ADI`. İlk kurulumda tablo boşsa, depodaki incelemeli varsayılanı kabul ettikten sonra aynı komuta `--apply` ekle. Komut başka adlı veritabanını reddeder, var olan veya devre dışı bırakılmış kuralları değiştirmez. Üretime uygulamadan önce geri yükleme ve rol onayı gerekir.
+
 - Canlı alan adını, mevcut Render servisini ve Windows çalışma kopyasını değiştirmeden başla. Testte yalnızca sentetik dosyalar, ayrı bir üye hesabı ve ayrı sırlar kullan.
 - API, PostgreSQL, Redis uyumlu CAD kuyruğu, CAD işçisi, obje deposu ve servislerin iç bağlantılarını doğrula. API’nin yanıt vermesi işçinin hazır olduğunu kanıtlamaz.
 - Yedek doğrulaması ayrı bir adımdır. Geri yüklenebilen PostgreSQL şeması, eski kullanıcı dosyalarının mevcut olduğunu kanıtlamaz. Canlı veri taşınacaksa önce veritabanı kayıtlarını, eşleşen obje deposunu ve yedeğin tarih/kaynağını doğrula. Boş veritabanına veya eksik obje stoğuna canlı trafiği yönlendirme.
