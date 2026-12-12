@@ -8,6 +8,7 @@ import { Card } from "@/components/primitives/Card";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { RouteErrorState } from "@/components/states/RouteErrorState";
 import { RouteLoadingState } from "@/components/states/RouteLoadingState";
+import { retryUploadProcessing } from "@/lib/api/files";
 import { useFileDetail } from "@/lib/hooks/useFileDetail";
 import { useDfmReport } from "@/lib/hooks/useDfmReport";
 import { useShares } from "@/lib/hooks/useShares";
@@ -23,10 +24,26 @@ export interface FileDetailScreenProps {
 }
 
 export function FileDetailScreen({ fileId }: FileDetailScreenProps) {
-  const { file, decision, projectName, shares: fileShares, versionsSupported, loading, error, refresh } = useFileDetail(fileId);
+  const { file, decision, projectName, shares: fileShares, versionsSupported, processingRetryAvailable, loading, error, refresh } = useFileDetail(fileId);
   const { report } = useDfmReport(fileId);
   const { create, revoke, copyLink, openLink, shares } = useShares(fileId);
   const [shareDialogOpen, setShareDialogOpen] = React.useState(false);
+  const [retrying, setRetrying] = React.useState(false);
+  const [retryError, setRetryError] = React.useState<string | null>(null);
+
+  async function retryProcessing() {
+    if (retrying) return;
+    setRetrying(true);
+    setRetryError(null);
+    try {
+      await retryUploadProcessing(fileId);
+      await refresh(true);
+    } catch (caughtError) {
+      setRetryError(caughtError instanceof Error ? caughtError.message : "Processing could not start.");
+    } finally {
+      setRetrying(false);
+    }
+  }
 
   const activeShares = shares.length > 0 ? shares : fileShares;
 
@@ -52,6 +69,15 @@ export function FileDetailScreen({ fileId }: FileDetailScreenProps) {
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(320px,420px)]">
         <div className="space-y-6">
           <FileMetaCard file={file} projectName={projectName} />
+          {file.status === "failed" && file.error ? (
+            <Card description={retryError || file.error} title="File processing failed">
+              {processingRetryAvailable ? (
+                <Button disabled={retrying} onClick={() => void retryProcessing()} variant="secondary">
+                  {retrying ? "Retrying processing…" : "Retry processing"}
+                </Button>
+              ) : null}
+            </Card>
+          ) : null}
           <WorkflowSummaryCard decision={decision} dfm={report} shareCount={activeShares.length} status={file.status} />
           <Card description="Live share list and revoke/copy/open controls for the current file." title="Shares">
             <ShareTable onCopy={copyLink} onOpen={openLink} onRevoke={revoke} shares={activeShares} />

@@ -1,11 +1,34 @@
 import type { RawFileDetail, RawFileManifest, RawFileStatus, RawFileSummary, RawFileVersion } from "@/lib/contracts/files";
 
-import { apiFetch, apiJson, getApiBase } from "./fetch";
+import { ApiError, apiFetch, apiJson, getApiBase } from "./fetch";
 import { getAuthHeaders } from "./session";
 
 export interface UploadProgressEvent {
   progress: number;
   fileId?: string;
+}
+
+export const UPLOAD_PROCESSING_UNAVAILABLE = "processing_unavailable";
+
+export class UploadProcessingError extends Error {
+  constructor(message: string, readonly fileId: string) {
+    super(message);
+    this.name = "UploadProcessingError";
+  }
+}
+
+function processingError(detail: unknown): UploadProcessingError | null {
+  if (!detail || typeof detail !== "object") return null;
+  const value = detail as { code?: unknown; message?: unknown; file_id?: unknown };
+  if (value.code !== UPLOAD_PROCESSING_UNAVAILABLE || typeof value.file_id !== "string" || !value.file_id.trim()) {
+    return null;
+  }
+  return new UploadProcessingError(
+    typeof value.message === "string" && value.message.trim()
+      ? value.message
+      : "File saved, but processing could not start.",
+    value.file_id.trim(),
+  );
 }
 
 export async function listFiles() {
@@ -63,19 +86,19 @@ export async function uploadFile(
     request.withCredentials = true;
     request.responseType = "json";
     request.upload.addEventListener("progress", (event) => {
-      if (!event.lengthComputable) return;
+      if (!event.lengthComputable || event.total <= 0) return;
       options?.onProgress?.({
-        progress: Math.round((event.loaded / event.total) * 100),
+        progress: Math.min(99, Math.round((event.loaded / event.total) * 100)),
       });
     });
     request.onerror = () => reject(new Error("The upload request failed."));
     request.onload = () => {
       const payload = (request.response || {}) as { file_id?: unknown; detail?: unknown };
       if (request.status < 200 || request.status >= 300) {
-        reject(new Error(typeof payload.detail === "string" ? payload.detail : "The upload failed."));
+        reject(processingError(payload.detail) ?? new Error(typeof payload.detail === "string" ? payload.detail : "The upload failed."));
         return;
       }
-      const fileId = typeof payload.file_id === "string" ? payload.file_id : null;
+      const fileId = typeof payload.file_id === "string" ? payload.file_id.trim() : null;
       if (!fileId) {
         reject(new Error("The upload response did not include a file_id."));
         return;
@@ -91,11 +114,27 @@ export async function uploadFileVersion(fileId: string, file: File) {
   const formData = new FormData();
   formData.append("upload", file);
 
-  return apiJson<RawFileSummary>(`/files/${encodeURIComponent(fileId)}/new-version`, {
-    method: "POST",
-    body: formData,
-    headers: await getAuthHeaders(),
-  });
+  try {
+    return await apiJson<RawFileSummary>(`/files/${encodeURIComponent(fileId)}/new-version`, {
+      method: "POST",
+      body: formData,
+      headers: await getAuthHeaders(),
+    });
+  } catch (error) {
+    throw (error instanceof ApiError && processingError(error.detail)) || error;
+  }
+}
+
+export async function retryUploadProcessing(fileId: string) {
+  try {
+    return await apiJson<RawFileSummary>(`/files/${encodeURIComponent(fileId)}/complete`, {
+      method: "POST",
+      body: "{}",
+      headers: await getAuthHeaders({ headers: { "Content-Type": "application/json" } }),
+    });
+  } catch (error) {
+    throw (error instanceof ApiError && processingError(error.detail)) || error;
+  }
 }
 
 export async function fetchBlobUrl(path: string) {

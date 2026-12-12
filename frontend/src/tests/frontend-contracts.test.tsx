@@ -16,6 +16,7 @@ import { ApprovalPanel } from "../components/intelligence/ApprovalPanel";
 import { DecisionPanel } from "../components/intelligence/DecisionPanel";
 import { ProjectFilesTable } from "../components/projects/ProjectFilesTable";
 import { ViewerIntelligencePanel } from "../components/product/ViewerIntelligencePanel";
+import { UploadProcessingError, retryUploadProcessing, uploadFile } from "../lib/api/files";
 import { shouldHandleSessionExpiry } from "../lib/api/fetch";
 import { sanitizeNextPath } from "../lib/auth/session";
 import { appShellRootClassName } from "../components/shell/AppShell";
@@ -112,7 +113,94 @@ function readWorkspaceSource() {
     .join("\n");
 }
 
+class UploadRequestFixture {
+  static current: UploadRequestFixture;
+  private onProgress?: (event: { lengthComputable: boolean; loaded: number; total: number }) => void;
+  upload = { addEventListener: (_: string, listener: NonNullable<UploadRequestFixture["onProgress"]>) => {
+    this.onProgress = listener;
+  } };
+  onload?: () => void;
+  status = 0;
+  response: unknown;
+
+  constructor() {
+    UploadRequestFixture.current = this;
+  }
+
+  open() {}
+  send() {}
+
+  finishTransfer() {
+    this.onProgress?.({ lengthComputable: true, loaded: 4096, total: 4096 });
+  }
+
+  respond(status: number, body: unknown) {
+    this.status = status;
+    this.response = body;
+    this.onload?.();
+  }
+}
+
+async function checkUploadConfirmation() {
+  const native = globalThis.XMLHttpRequest;
+  globalThis.XMLHttpRequest = UploadRequestFixture as unknown as typeof XMLHttpRequest;
+  try {
+    const file = new File(["STEP"], "fixture.step");
+    const progress: number[] = [];
+    const start = () => {
+      progress.length = 0;
+      const upload = uploadFile(file, { onProgress: ({ progress: value }) => progress.push(value) });
+      UploadRequestFixture.current.finishTransfer();
+      assert.deepEqual(progress, [99]);
+      return upload;
+    };
+
+    const accepted = start();
+    UploadRequestFixture.current.respond(200, { file_id: rawFile.file_id, status: "queued" });
+    assert.deepEqual(await accepted, { file_id: rawFile.file_id });
+    assert.deepEqual(progress, [99, 100]);
+
+    const invalid = start();
+    UploadRequestFixture.current.respond(200, { file_id: "   " });
+    await assert.rejects(invalid, /did not include a file_id/);
+    assert.deepEqual(progress, [99]);
+
+    const unavailable = start();
+    UploadRequestFixture.current.respond(503, {
+      detail: { code: "processing_unavailable", message: "Queue unavailable", file_id: rawFile.file_id },
+    });
+    await assert.rejects(
+      unavailable,
+      (error) => error instanceof UploadProcessingError && error.fileId === rawFile.file_id,
+    );
+    assert.deepEqual(progress, [99]);
+  } finally {
+    globalThis.XMLHttpRequest = native;
+  }
+}
+
+async function checkRetryKeepsFileIdentity() {
+  const native = globalThis.fetch;
+  let retries = 0;
+  globalThis.fetch = async (input, init) => {
+    retries++;
+    assert.ok(String(input).endsWith(`/files/${rawFile.file_id}/complete`));
+    assert.equal(init?.method, "POST");
+    assert.equal(init?.body, "{}");
+    assert.equal(new Headers(init?.headers).get("content-type"), "application/json");
+    return Response.json({ file_id: rawFile.file_id, status: "queued" });
+  };
+  try {
+    assert.equal((await retryUploadProcessing(rawFile.file_id)).file_id, rawFile.file_id);
+    assert.equal(retries, 1);
+  } finally {
+    globalThis.fetch = native;
+  }
+}
+
 const checks: Array<[string, () => void | Promise<void>]> = [
+  ["upload waits for a confirmed processing intake", checkUploadConfirmation],
+  ["processing retry uses the stored file without reuploading", checkRetryKeepsFileIdentity],
   ["public-file-identity", () => {
   const mapped = mapFileRecord({
     ...rawFile,

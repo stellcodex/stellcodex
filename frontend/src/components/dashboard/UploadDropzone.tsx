@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 
 import { Button } from "@/components/primitives/Button";
 import { Panel } from "@/components/primitives/Panel";
@@ -10,9 +11,10 @@ export interface UploadDropzoneProps {
   busy?: boolean;
   uploads: UploadQueueItem[];
   onUpload: (file: File) => Promise<void>;
+  onRetryProcessing?: (item: UploadQueueItem) => Promise<void>;
 }
 
-export function UploadDropzone({ busy, onUpload, uploads }: UploadDropzoneProps) {
+export function UploadDropzone({ busy, onUpload, onRetryProcessing, uploads }: UploadDropzoneProps) {
   const inputRef = React.useRef<HTMLInputElement | null>(null);
 
   async function handleFiles(list: FileList | null) {
@@ -70,11 +72,23 @@ export function UploadDropzone({ busy, onUpload, uploads }: UploadDropzoneProps)
                 <div>
                   <div className="text-sm font-medium">{upload.fileName}</div>
                   <div className="text-xs text-[var(--foreground-muted)]">
-                    {upload.status === "success" && upload.fileId ? `file_id: ${upload.fileId}` : upload.error || upload.status}
+                    {upload.status === "accepted" ? "Processing accepted. Check the file for readiness."
+                      : upload.status === "retrying" ? "Retrying processing…"
+                      : upload.error || (upload.progress >= 99 ? "Waiting for server confirmation…" : "Uploading…")}
                   </div>
                 </div>
                 <div className="text-sm font-medium">{upload.progress}%</div>
               </div>
+              {upload.fileId && (upload.status === "accepted" || upload.status === "failed") ? (
+                <div className="mt-2 flex items-center gap-3 text-sm">
+                  <Link className="underline" href={`/files/${encodeURIComponent(upload.fileId)}`}>Open file</Link>
+                  {upload.status === "failed" && onRetryProcessing ? (
+                    <Button onClick={() => void onRetryProcessing(upload)} variant="secondary">
+                      Retry processing
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
               <div className="mt-2 h-2 rounded-full bg-[var(--background-muted)]">
                 <div className="h-full rounded-full bg-[var(--accent-default)]" style={{ width: `${upload.progress}%` }} />
               </div>

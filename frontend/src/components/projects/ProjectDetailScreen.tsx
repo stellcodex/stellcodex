@@ -23,7 +23,7 @@ export interface ProjectDetailScreenProps {
 export function ProjectDetailScreen({ projectId }: ProjectDetailScreenProps) {
   const router = useRouter();
   const { project, workflowSummary, loading, error, refresh } = useProjectDetail(projectId);
-  const { items, upload, error: uploadError } = useUpload();
+  const { items, upload, retryProcessing, error: uploadError } = useUpload();
   const { create } = useShares();
   const [shareDialogOpen, setShareDialogOpen] = React.useState(false);
   const [activeShareFileId, setActiveShareFileId] = React.useState<string | null>(null);
@@ -44,6 +44,7 @@ export function ProjectDetailScreen({ projectId }: ProjectDetailScreenProps) {
               const fileId = await upload(file, project.projectId);
               if (fileId) router.push(`/files/${encodeURIComponent(fileId)}`);
             }}
+            onRetryProcessing={retryProcessing}
             uploads={items}
           />
           {uploadError ? (

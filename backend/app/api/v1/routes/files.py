@@ -745,6 +745,62 @@ def _serialize_file_out(f: UploadFileModel) -> FileOut:
     )
 
 
+_PROCESSING_UNAVAILABLE = "processing_unavailable"
+_PROCESSING_UNAVAILABLE_MESSAGE = "File saved, but processing could not start. Retry processing without uploading again."
+
+
+def _start_upload_processing(db: Session, f: UploadFileModel, principal: Principal) -> str:
+    """A stored upload is not successful until the conversion queue accepts it."""
+    from app.workers.tasks import enqueue_convert_file
+
+    file_id = f.file_id
+    public_id = _public_file_id(file_id)
+    prior_job_id = (f.meta or {}).get("job_id")
+    try:
+        sync_orchestrator_file(file_id)
+        job_id = enqueue_convert_file(file_id)
+        if not isinstance(job_id, str) or not job_id.strip():
+            raise RuntimeError("Conversion queue returned no job ID")
+    except Exception as exc:
+        log.warning("Upload processing could not start (file_id=%s, error_type=%s)", public_id, type(exc).__name__)
+        db.refresh(f)
+        # A worker can advance the record between enqueue and the caller's
+        # response. Do not overwrite an acknowledged job or later status.
+        meta = f.meta if isinstance(f.meta, dict) else {}
+        acknowledged_job_id = meta.get("job_id")
+        if (
+            isinstance(acknowledged_job_id, str)
+            and acknowledged_job_id.strip()
+            and acknowledged_job_id != prior_job_id
+        ):
+            return acknowledged_job_id
+        if f.status in {"pending", "queued"}:
+            f.status = "failed"
+            f.updated_at = _now()
+            f.meta = {
+                **{key: value for key, value in meta.items() if key != "job_id"},
+                "error": _PROCESSING_UNAVAILABLE_MESSAGE,
+                "stage": _PROCESSING_UNAVAILABLE,
+                "progress": "failed",
+                "progress_percent": 0,
+            }
+            sync_current_file_version(db, f, created_by_user_id=principal.user_id)
+            log_event(db, "upload.processing_failed", file_id=file_id, data={"stage": _PROCESSING_UNAVAILABLE})
+            db.commit()
+        raise HTTPException(
+            status_code=503,
+            detail={"code": _PROCESSING_UNAVAILABLE, "message": _PROCESSING_UNAVAILABLE_MESSAGE, "file_id": public_id},
+        ) from None
+
+    db.refresh(f)
+    meta = f.meta if isinstance(f.meta, dict) else {}
+    if meta.get("job_id") != job_id:
+        f.meta = {**meta, "job_id": job_id}
+        sync_current_file_version(db, f, created_by_user_id=principal.user_id)
+        db.commit()
+    return job_id
+
+
 def _serialize_version_out(row) -> FileVersionOut:
     return FileVersionOut(
         id=str(row.id),
@@ -902,26 +958,7 @@ async def direct_upload(
         ExtraArgs={"ContentType": content_type},
     )
 
-    sync_orchestrator_file(f.file_id)
-
-    try:
-        from app.workers.tasks import enqueue_convert_file
-        job_id = enqueue_convert_file(f.file_id)
-        if job_id:
-            f.meta = {**(f.meta or {}), "job_id": job_id, "project_id": effective_project_id}
-            db.add(f)
-            sync_current_file_version(db, f, created_by_user_id=principal.user_id)
-            db.commit()
-        print(
-            f"enqueue_success file_id={f.file_id} queue=cad job_id={job_id} "
-            f"redis_url={settings.REDIS_URL} route=/api/v1/files/upload"
-        )
-    except Exception as exc:
-        print(
-            f"enqueue_failed file_id={f.file_id} queue=cad job_id=None "
-            f"redis_url={settings.REDIS_URL} route=/api/v1/files/upload error={exc}"
-        )
-        job_id = None
+    _start_upload_processing(db, f, principal)
 
     log_event(
         db,
@@ -954,6 +991,13 @@ def complete_upload(
         raise HTTPException(status_code=404, detail="File not found")
     _assert_file_access(f, principal)
 
+    meta = f.meta if isinstance(f.meta, dict) else {}
+    # Retrying the same confirmation must not reset a queued or completed job.
+    if f.status in {"running", "processing", "ready", "succeeded"} or (
+        f.status == "queued" and meta.get("job_id")
+    ):
+        return _serialize_file_out(f)
+
     s3 = s3_client()
     try:
         head = s3.head_object(Bucket=f.bucket, Key=f.object_key)
@@ -968,7 +1012,6 @@ def complete_upload(
     if remote_ct and f.content_type and remote_ct != f.content_type:
         raise HTTPException(status_code=400, detail="Uploaded content-type mismatch")
 
-    meta = f.meta if isinstance(f.meta, dict) else {}
     kind, mode = _derive_kind_mode(f.original_filename, meta)
     effective_project_id = str(meta.get("project_id") or "default")
     _cfg, rule_version = _load_rule_context(db, effective_project_id)
@@ -991,32 +1034,7 @@ def complete_upload(
     db.refresh(f)
     sync_current_file_version(db, f, created_by_user_id=principal.user_id)
     db.commit()
-    sync_orchestrator_file(f.file_id)
-    print(
-        f"upload_completed file_id={f.file_id} object_key={f.object_key} "
-        f"size_bytes={int(f.size_bytes)} content_type={f.content_type} "
-        f"route=/api/v1/files/{normalized_file_id}/complete"
-    )
-
-    try:
-        from app.workers.tasks import enqueue_convert_file
-        job_id = enqueue_convert_file(f.file_id)
-        if job_id:
-            f.meta = {**(f.meta or {}), "job_id": job_id}
-            db.add(f)
-            sync_current_file_version(db, f, created_by_user_id=principal.user_id)
-            db.commit()
-        print(
-            f"enqueue_success file_id={f.file_id} queue=cad job_id={job_id} "
-            f"redis_url={settings.REDIS_URL} route=/api/v1/files/{normalized_file_id}/complete"
-        )
-    except Exception as exc:
-        print(
-            f"enqueue_failed file_id={f.file_id} queue=cad job_id=None "
-            f"redis_url={settings.REDIS_URL} route=/api/v1/files/{normalized_file_id}/complete error={exc}"
-        )
-        # If worker queue is down, keep status queued; client can retry later.
-        job_id = None
+    _start_upload_processing(db, f, principal)
 
     return _serialize_file_out(f)
 
@@ -1199,19 +1217,7 @@ async def upload_new_version(
     db.add(f)
     db.commit()
     db.refresh(f)
-    sync_orchestrator_file(f.file_id)
-
-    try:
-        from app.workers.tasks import enqueue_convert_file
-
-        job_id = enqueue_convert_file(f.file_id)
-        if job_id:
-            f.meta = {**(f.meta or {}), "job_id": job_id}
-            db.add(f)
-            sync_current_file_version(db, f, created_by_user_id=principal.user_id)
-            db.commit()
-    except Exception:
-        job_id = None
+    job_id = _start_upload_processing(db, f, principal)
 
     log_event(
         db,

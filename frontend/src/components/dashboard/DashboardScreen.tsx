@@ -24,7 +24,7 @@ import { UploadDropzone } from "./UploadDropzone";
 export function DashboardScreen() {
   const router = useRouter();
   const { projects, loading: projectsLoading, error: projectsError, refresh: refreshProjects } = useProjects();
-  const { items, upload, error: uploadError } = useUpload();
+  const { items, upload, retryProcessing, error: uploadError } = useUpload();
   const [files, setFiles] = React.useState<ReturnType<typeof mapFileRecord>[]>([]);
   const [filesLoading, setFilesLoading] = React.useState(true);
   const [filesError, setFilesError] = React.useState<string | null>(null);
@@ -119,6 +119,7 @@ export function DashboardScreen() {
           const fileId = await upload(file);
           if (fileId) router.push(`/files/${encodeURIComponent(fileId)}`);
         }}
+        onRetryProcessing={retryProcessing}
         uploads={items}
       />
       {uploadError ? (

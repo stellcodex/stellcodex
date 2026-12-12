@@ -2,8 +2,8 @@
 
 import * as React from "react";
 
-import { uploadFile } from "@/lib/api/files";
-import { useUploadStore } from "@/lib/stores/uploadStore";
+import { UploadProcessingError, retryUploadProcessing, uploadFile } from "@/lib/api/files";
+import { type UploadQueueItem, useUploadStore } from "@/lib/stores/uploadStore";
 
 export function useUpload() {
   const { clearItem, items, upsertItem } = useUploadStore();
@@ -14,21 +14,23 @@ export function useUpload() {
     const localId = `${file.name}-${Date.now()}`;
     setError(null);
     setActiveFileId(null);
+    let lastProgress = 0;
     upsertItem({
       localId,
       fileName: file.name,
       progress: 0,
-      status: "queued",
+      status: "starting",
     });
     try {
       const result = await uploadFile(file, {
         projectId,
         onProgress: ({ fileId, progress }) => {
+          lastProgress = progress;
           upsertItem({
             localId,
             fileName: file.name,
             progress,
-            status: progress >= 100 ? "success" : "uploading",
+            status: fileId ? "accepted" : "uploading",
             fileId,
           });
         },
@@ -41,17 +43,32 @@ export function useUpload() {
       upsertItem({
         localId,
         fileName: file.name,
-        progress: 100,
+        progress: lastProgress,
         status: "failed",
+        fileId: caughtError instanceof UploadProcessingError ? caughtError.fileId : undefined,
         error: message,
       });
-      throw caughtError;
+      return null;
+    }
+  }, [upsertItem]);
+
+  const retryProcessing = React.useCallback(async (item: UploadQueueItem) => {
+    if (!item.fileId) return;
+    setError(null);
+    upsertItem({ ...item, status: "retrying", error: undefined });
+    try {
+      await retryUploadProcessing(item.fileId);
+      upsertItem({ ...item, progress: 100, status: "accepted", error: undefined });
+    } catch (caughtError) {
+      const message = caughtError instanceof Error ? caughtError.message : "Processing could not start.";
+      upsertItem({ ...item, status: "failed", error: message });
     }
   }, [upsertItem]);
 
   return {
     items,
     upload,
+    retryProcessing,
     activeFileId,
     error,
     clearUpload: clearItem,
