@@ -95,14 +95,24 @@ export function SignInScreen({ authCode, nextPath }: SignInScreenProps) {
   }
 
   return (
-    <main className="min-h-screen bg-slate-50 px-4 py-8 sm:py-16">
-      <div className="mx-auto max-w-md space-y-5">
-        <div className="space-y-2">
-          <div className="text-[18px] font-semibold text-[var(--foreground-strong)]">STELLCODEX</div>
-          <p className="text-sm leading-5 text-[var(--foreground-muted)]">
-            {adminMode ? "Sign in with a Google account already authorized to manage this workspace." : "Sign in to upload files and open your projects."}
-          </p>
-        </div>
+    <main className="min-h-dvh bg-slate-50 px-4 py-6 sm:px-8 lg:grid lg:place-items-center lg:py-10">
+      <div className="mx-auto grid w-full max-w-md gap-4 lg:max-w-4xl lg:grid-cols-[1fr_1fr] lg:gap-8">
+        <section className="relative overflow-hidden rounded-2xl bg-slate-950 px-5 py-5 text-white sm:px-7 lg:flex lg:min-h-[430px] lg:flex-col lg:justify-between lg:px-8 lg:py-8">
+          <div>
+            <span className="inline-flex items-center rounded-lg border border-white/20 px-2.5 py-1 text-xs font-semibold tracking-[0.15em]">STELLCODEX</span>
+            <h1 className="mt-4 text-[1.65rem] font-semibold leading-tight tracking-tight lg:text-4xl">{adminMode ? "Administration" : "CAD workspace"}</h1>
+            <p className="mt-2 max-w-xs text-sm leading-relaxed text-slate-300">
+              {adminMode ? "Sign in with a Google account already authorized to manage this workspace." : "Upload a model, inspect it in 3D and share it with your team."}
+            </p>
+          </div>
+          <svg aria-hidden="true" className="mx-auto mt-6 hidden max-h-48 w-full text-blue-300 lg:block" viewBox="0 0 240 160" fill="none" stroke="currentColor">
+            <path opacity=".2" d="M14 76h212M14 100h212M14 124h212M48 56v91M84 56v91M120 56v91M156 56v91M192 56v91" />
+            <path strokeWidth="2" d="m43 73 76-40 77 40-77 40-76-40Zm0 0v32l76 40 77-40V73m-77 40v32" />
+            <path opacity=".55" d="m82 53 76 40v32m-40-92v81M6 146h227" />
+            <circle cx="119" cy="113" r="4" fill="currentColor" />
+          </svg>
+        </section>
+        <div className="min-w-0 space-y-4 lg:self-center">
 
         <nav aria-label="Sign-in destination" className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-white p-1">
           <Link aria-current={!adminMode ? "page" : undefined} className={`rounded-lg px-2.5 py-2.5 text-center text-sm font-medium ${!adminMode ? "bg-blue-50 text-blue-800" : "text-slate-600"}`} href="/sign-in">Member sign-in</Link>
@@ -155,6 +165,7 @@ export function SignInScreen({ authCode, nextPath }: SignInScreenProps) {
             </details>
           </div>
         </Card>
+        </div>
       </div>
     </main>
   );

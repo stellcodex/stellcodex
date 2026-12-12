@@ -3,16 +3,40 @@
 import { useState } from "react";
 
 import { AdminUsersTable } from "@/components/admin/AdminUsersTable";
+import { Button } from "@/components/primitives/Button";
 import { Card } from "@/components/primitives/Card";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { RouteErrorState } from "@/components/states/RouteErrorState";
 import { RouteLoadingState } from "@/components/states/RouteLoadingState";
+import { setAdminMemberAccess } from "@/lib/api/admin";
+import type { AdminUserRecord } from "@/lib/contracts/ui";
 import { useAdminUsers } from "@/lib/hooks/useAdminUsers";
 
 export default function AdminUsersPage() {
   const { items, loading, error, refresh } = useAdminUsers();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
+  const [target, setTarget] = useState<AdminUserRecord | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  async function confirmAccessChange() {
+    if (!target || busy) return;
+    setBusy(true);
+    setFailure(null);
+    setNotice(null);
+    try {
+      await setAdminMemberAccess(target.id, target.suspended);
+      setNotice(target.suspended ? "Member access restored." : "Member access suspended.");
+      setTarget(null);
+      await refresh();
+    } catch (error) {
+      setFailure(error instanceof Error ? error.message : "Account access could not be changed.");
+    } finally {
+      setBusy(false);
+    }
+  }
   if (loading) return <RouteLoadingState title="Loading users" />;
   if (error) return <RouteErrorState actionLabel="Retry" description={error} onAction={() => void refresh()} title="Users unavailable" />;
   const matching = items.filter((item) =>
@@ -38,7 +62,20 @@ export default function AdminUsersPage() {
           </label>
         </div>
         <p className="mb-3 text-sm text-[var(--foreground-muted)]" role="status">{matching.length} of {items.length} loaded accounts</p>
-        <AdminUsersTable items={matching} />
+        {notice ? <p className="mb-3 rounded-lg bg-emerald-50 p-2 text-sm text-emerald-900" role="status">{notice}</p> : null}
+        {target ? (
+          <section aria-label="Confirm access change" className="mb-3 rounded-lg border border-slate-200 p-3">
+            <h2 className="text-sm font-semibold">{target.suspended ? "Restore access?" : "Suspend access?"}</h2>
+            <p className="my-2 break-all text-sm text-slate-700">{target.email}</p>
+            {!target.suspended ? <p className="mb-2 text-sm text-slate-600">This member will lose access until you restore it.</p> : null}
+            {failure ? <p className="mb-2 text-sm text-red-800" role="alert">{failure}</p> : null}
+            <div className="flex flex-wrap gap-2">
+              <Button className="min-h-11" disabled={busy} onClick={() => void confirmAccessChange()} variant="primary">{busy ? "Saving…" : "Confirm"}</Button>
+              <Button className="min-h-11" disabled={busy} onClick={() => { setTarget(null); setFailure(null); }}>Cancel</Button>
+            </div>
+          </section>
+        ) : null}
+        <AdminUsersTable items={matching} busy={busy} onSelectMember={(member) => { setTarget(member); setNotice(null); setFailure(null); }} />
       </Card>
     </div>
   );

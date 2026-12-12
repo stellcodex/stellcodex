@@ -51,3 +51,10 @@ export async function getAdminFiles() {
   });
   return payload.items;
 }
+
+export async function setAdminMemberAccess(userId: string, active: boolean) {
+  return apiJson<{ status: string }>(`/admin/users/${encodeURIComponent(userId)}/${active ? "unsuspend" : "suspend"}`, {
+    method: "POST",
+    headers: await getAuthHeaders(),
+  });
+}

@@ -2,6 +2,7 @@ import inspect
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 os.environ.setdefault("DATABASE_URL", "sqlite:///./access-model-test.db")
 os.environ.setdefault("JWT_SECRET", "12345678901234567890123456789012")
@@ -10,6 +11,7 @@ from fastapi import HTTPException, Request, Response
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.api.v1.routes.admin import suspend_user, unsuspend_user
 from app.api.v1.routes.auth import google_start
 from app.api.v1.routes.me import me as me_route
 from app.api.v1.routes.platform_contract import auth_logout as logout_route
@@ -267,6 +269,29 @@ def check_admin_route_authorization(session_factory: sessionmaker) -> None:
         db.close()
 
 
+def check_admin_member_access_and_audit(session_factory: sessionmaker) -> None:
+    member = seed_user(session_factory, email="managed-member@example.com", password="MemberPass123!", role="member")
+    admin = seed_user(session_factory, email="managed-admin@example.com", password="AdminPass123!", role="admin")
+    db = session_factory()
+    try:
+        principal = get_optional_principal(build_request(cookie_token=issue_token(admin)), db=db)
+        assert principal is not None and principal.role == "admin"
+        with patch("app.api.v1.routes.admin.log_event") as logged:
+            suspend_user(str(member.id), db=db, principal=principal)
+            row = db.get(User, member.id)
+            assert row is not None and row.is_suspended and not row.is_active
+            unsuspend_user(str(member.id), db=db, principal=principal)
+            assert not row.is_suspended and row.is_active
+            assert [entry.args[1] for entry in logged.call_args_list] == ["admin.user.suspend", "admin.user.unsuspend"]
+        try:
+            suspend_user(str(admin.id), db=db, principal=principal)
+            raise AssertionError("Administrator accounts must be protected")
+        except HTTPException as exc:
+            assert exc.status_code == 409
+    finally:
+        db.close()
+
+
 def check_public_share_route_remains_public() -> None:
     signature = inspect.signature(resolve_share_short_alias)
     assert "principal" not in signature.parameters
@@ -299,6 +324,7 @@ CHECKS = [
     ("google-start-uses-env", check_google_start_uses_redirect_when_env_present),
     ("workspace-route-authorization", check_workspace_route_authorization),
     ("admin-route-authorization", check_admin_route_authorization),
+    ("admin-member-access-and-audit", check_admin_member_access_and_audit),
     ("public-share-route-remains-public", check_public_share_route_remains_public),
     ("viewer-auth-behavior-aligned", check_viewer_auth_behavior_aligned),
 ]

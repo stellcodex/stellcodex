@@ -25,6 +25,7 @@ from app.queue import get_queue, redis_conn
 from app.security.deps import require_role, Principal
 from app.security.jwt import create_user_token
 from app.services.audit import log_event
+from app.services.auth_access import normalize_role, set_user_active
 from app.services.orchestra_client import proxy_orchestra
 
 router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(require_role("admin"))])
@@ -244,28 +245,28 @@ def admin_users(db: Session = Depends(get_db)):
     }
 
 
-@router.post("/users/{user_id}/suspend")
-def suspend_user(user_id: str, db: Session = Depends(get_db), principal: Principal = Depends(require_role("admin"))):
+def _set_admin_member_access(user_id: str, db: Session, principal: Principal, *, active: bool):
     user = db.get(User, user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    user.is_suspended = True
+    if str(user.id) == principal.user_id or normalize_role(user.role) == "admin":
+        raise HTTPException(status_code=409, detail="Administrator accounts cannot be changed here")
+    set_user_active(user, active)
     db.add(user)
-    log_event(db, "admin.user.suspend", actor_user_id=principal.user_id, data={"target_user_id": user_id})
+    event_type = "admin.user.unsuspend" if active else "admin.user.suspend"
+    log_event(db, event_type, actor_user_id=principal.user_id, data={"target_user_id": user_id})
     db.commit()
     return {"status": "ok"}
+
+
+@router.post("/users/{user_id}/suspend")
+def suspend_user(user_id: str, db: Session = Depends(get_db), principal: Principal = Depends(require_role("admin"))):
+    return _set_admin_member_access(user_id, db, principal, active=False)
 
 
 @router.post("/users/{user_id}/unsuspend")
 def unsuspend_user(user_id: str, db: Session = Depends(get_db), principal: Principal = Depends(require_role("admin"))):
-    user = db.get(User, user_id)
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    user.is_suspended = False
-    db.add(user)
-    log_event(db, "admin.user.unsuspend", actor_user_id=principal.user_id, data={"target_user_id": user_id})
-    db.commit()
-    return {"status": "ok"}
+    return _set_admin_member_access(user_id, db, principal, active=True)
 
 
 @router.post("/users/{user_id}/revoke-sessions")
