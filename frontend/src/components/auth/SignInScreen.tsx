@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/primitives/Button";
@@ -16,6 +17,7 @@ export interface SignInScreenProps {
 
 function resolveAuthMessage(authCode?: string | null) {
   if (!authCode) return null;
+  if (authCode === "account-disabled") return "This account is disabled. Contact your workspace administrator.";
   if (authCode === "google-denied") return "Google sign-in was cancelled.";
   if (authCode === "google-state") return "Google sign-in could not verify the session.";
   if (authCode === "google-failed") return "Google sign-in failed.";
@@ -25,6 +27,8 @@ function resolveAuthMessage(authCode?: string | null) {
 
 export function SignInScreen({ authCode, nextPath }: SignInScreenProps) {
   const router = useRouter();
+  const destination = nextPath.split("?")[0];
+  const adminMode = destination === "/admin" || destination.startsWith("/admin/");
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [message, setMessage] = React.useState<string | null>(resolveAuthMessage(authCode));
@@ -91,24 +95,37 @@ export function SignInScreen({ authCode, nextPath }: SignInScreenProps) {
   }
 
   return (
-    <main className="min-h-screen bg-white px-4 py-10">
-      <div className="mx-auto max-w-[900px] space-y-6">
+    <main className="min-h-screen bg-slate-50 px-4 py-8 sm:py-16">
+      <div className="mx-auto max-w-md space-y-5">
         <div className="space-y-2">
           <div className="text-[18px] font-semibold text-[var(--foreground-strong)]">STELLCODEX</div>
           <p className="text-sm leading-5 text-[var(--foreground-muted)]">
-            Sign in to continue to the workspace.
+            {adminMode ? "Sign in with a Google account already authorized to manage this workspace." : "Sign in to upload files and open your projects."}
           </p>
         </div>
 
-        <Card title="Sign in">
+        <nav aria-label="Sign-in destination" className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-white p-1">
+          <Link aria-current={!adminMode ? "page" : undefined} className={`rounded-lg px-2.5 py-2.5 text-center text-sm font-medium ${!adminMode ? "bg-blue-50 text-blue-800" : "text-slate-600"}`} href="/sign-in">Member sign-in</Link>
+          <Link aria-current={adminMode ? "page" : undefined} className={`rounded-lg px-2.5 py-2.5 text-center text-sm font-medium ${adminMode ? "bg-blue-50 text-blue-800" : "text-slate-600"}`} href="/sign-in?next=%2Fadmin">Admin sign-in</Link>
+        </nav>
+        <Card title={adminMode ? "Admin sign-in" : "Member sign-in"}>
           <div className="space-y-4">
-            <form className="space-y-4" onSubmit={(event) => void handleSubmit(event)}>
+            <Button className="min-h-11 w-full" disabled={isPending || googleLoading || !googleReady} onClick={handleGoogleSignIn} type="button" variant="primary">
+              {googleLoading ? "Checking Google…" : googleReady ? "Continue with Google" : "Google unavailable"}
+            </Button>
+            {!googleLoading && googleMessage ? <p className="text-sm text-slate-600" role="status">{googleMessage}</p> : null}
+            {message ? <p className="text-sm text-red-800" role="alert">{message}</p> : null}
+            <details className="rounded-lg border border-slate-200 p-3">
+            <summary className="cursor-pointer text-sm font-medium">Use an existing password</summary>
+            <form className="mt-3 space-y-4" onSubmit={(event) => void handleSubmit(event)}>
               <div className="space-y-2">
                 <label className="text-sm font-medium text-[var(--foreground-strong)]" htmlFor="sign-in-email">
                   Email
                 </label>
                 <Input
                   autoComplete="email"
+                  type="email"
+                  required
                   id="sign-in-email"
                   onChange={(event) => setEmail(event.target.value)}
                   placeholder="engineer@example.com"
@@ -126,23 +143,16 @@ export function SignInScreen({ authCode, nextPath }: SignInScreenProps) {
                   onChange={(event) => setPassword(event.target.value)}
                   placeholder="Password"
                   type="password"
+                  required
                   value={password}
                 />
               </div>
 
-              <div className="flex flex-wrap gap-2">
-                <Button disabled={isPending} size="sm" type="submit" variant="primary">
-                  {isPending ? "Signing in..." : "Sign in"}
-                </Button>
-                <Button disabled={isPending || googleLoading || !googleReady} onClick={handleGoogleSignIn} size="sm" type="button" variant="secondary">
-                  {googleLoading ? "Checking Google..." : googleReady ? "Continue with Google" : "Google unavailable"}
-                </Button>
-              </div>
+              <Button className="min-h-11 w-full" disabled={isPending} type="submit" variant="secondary">
+                {isPending ? "Signing in…" : "Sign in with password"}
+              </Button>
             </form>
-
-            {nextPath !== "/dashboard" ? <div className="text-sm text-[var(--foreground-muted)]">Next: {nextPath}</div> : null}
-            {!googleLoading && googleMessage ? <div className="text-sm text-[var(--foreground-muted)]">{googleMessage}</div> : null}
-            {message ? <div className="text-sm text-[var(--foreground-default)]">{message}</div> : null}
+            </details>
           </div>
         </Card>
       </div>

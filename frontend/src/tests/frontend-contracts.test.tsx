@@ -294,6 +294,15 @@ const checks: Array<[string, () => void | Promise<void>]> = [
     assert.match(source, /listFiles\(/);
     assert.match(source, /useProjects\(/);
   }],
+  ["member and admin login links share Google but do not grant a role", () => {
+    const source = fs.readFileSync(path.join(frontendRoot, "components/auth/SignInScreen.tsx"), "utf8");
+    const adminLayout = fs.readFileSync(path.join(appRoot, "(app)", "admin", "layout.tsx"), "utf8");
+    assert.ok(source.includes('href="/sign-in"'));
+    assert.ok(source.includes('href="/sign-in?next=%2Fadmin"'));
+    assert.ok(source.includes("googleStartPath(nextPath)"));
+    assert.ok(adminLayout.includes('session.role !== "admin"'));
+  }],
+
   ["admin overview keeps operations links separate from health loading or failure", () => {
     const source = fs.readFileSync(path.join(frontendRoot, "components/admin/AdminOverviewScreen.tsx"), "utf8");
     assert.doesNotMatch(source, /if \((loading|error)\) return/);

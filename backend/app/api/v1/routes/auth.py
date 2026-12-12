@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.db.session import get_db
 from app.security.jwt import clear_session_cookie, create_oauth_state_token, create_user_token, decode_token, set_session_cookie
-from app.services.auth_access import upsert_google_user
+from app.services.auth_access import GoogleAccountDisabled, upsert_google_user
 from app.services.google_oauth import (
     GoogleOAuthError,
     build_google_authorize_url,
@@ -144,8 +144,9 @@ def google_callback(
             google_sub=profile["sub"],
             full_name=profile.get("full_name"),
         )
-    except Exception:
-        response = RedirectResponse(url=_sign_in_error_url(request, "google-failed", redirect_to), status_code=status.HTTP_302_FOUND)
+    except Exception as exc:
+        error_code = "account-disabled" if isinstance(exc, GoogleAccountDisabled) else "google-failed"
+        response = RedirectResponse(url=_sign_in_error_url(request, error_code, redirect_to), status_code=status.HTTP_302_FOUND)
         _clear_google_state_cookie(response, secure=secure)
         clear_session_cookie(response, secure=secure)
         return response
