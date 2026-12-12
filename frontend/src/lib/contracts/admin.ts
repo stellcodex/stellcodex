@@ -3,7 +3,11 @@ export interface RawAdminHealth {
   db: string;
   redis: string;
   rq: string;
+  worker?: string;
   storage?: string;
+  queue_depth?: number | null;
+  failed_jobs?: number | null;
+  checked_at?: string;
 }
 
 export interface RawAdminQueueEntry {

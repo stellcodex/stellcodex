@@ -24,7 +24,7 @@ import { appShellRootClassName } from "../components/shell/AppShell";
 import { getSidebarWidthClass, sidebarActiveItemClassName } from "../components/shell/AppSidebar";
 import type { RawFileDetail } from "../lib/contracts/files";
 import type { DecisionRecord } from "../lib/contracts/ui";
-import { mapAdminAudit } from "../lib/mappers/adminMappers";
+import { mapAdminAudit, mapAdminHealth } from "../lib/mappers/adminMappers";
 import { mapSessionUser } from "../lib/mappers/authMappers";
 import { countOccurrenceNodes, mapFileRecord, mapFileVersionRecord, mapViewerModel } from "../lib/mappers/fileMappers";
 import { mapPublicShareRecord, mapPublicShareTerminalState } from "../lib/mappers/shareMappers";
@@ -200,6 +200,19 @@ async function checkRetryKeepsFileIdentity() {
 }
 
 const checks: Array<[string, () => void | Promise<void>]> = [
+  ["admin health renders mixed component and metric values independently", () => {
+    const items = mapAdminHealth({
+      api: "ok", db: "ok", redis: "fail", rq: "fail", worker: "unknown",
+      storage: "ok", queue_depth: null, failed_jobs: 0, checked_at: "2026-12-12T10:00:00Z",
+    });
+    const html = renderToStaticMarkup(<AdminHealthPanel items={items} />);
+    assert.match(html, /Queue depth/);
+    assert.match(html, /Unavailable/);
+    assert.match(html, /Failed jobs/);
+    assert.match(html, />0</);
+    assert.match(html, />redis</);
+    assert.doesNotMatch(html, /checked_at|2026-12-12/);
+  }],
   ["Google availability checks the browser route and only accepts the Google authorization redirect", async () => {
     const origin = "https://stellcodex.example";
     const ok = await probeGoogleAvailability(origin, async (target, init) => {

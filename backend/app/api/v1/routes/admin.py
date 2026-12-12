@@ -135,23 +135,34 @@ def admin_health(db: Session = Depends(get_db)):
         except Exception:
             storage_ok = False
 
-    queue_depth = 0
-    worker_ok = False
+    # Failed or skipped measurements are unknown, not zero.
+    queue_depth = None
+    worker_status = "unknown"
     if redis_ok:
         try:
             queue_depth = sum(get_queue(name).count for name in QUEUE_NAMES)
-            worker_ok = bool(Worker.all(connection=redis_conn))
         except Exception:
-            worker_ok = False
+            pass
+        try:
+            worker_status = "ok" if Worker.all(connection=redis_conn) else "fail"
+        except Exception:
+            pass
+
+    failed_jobs = None
+    if db_ok:
+        try:
+            failed_jobs = int(db.query(JobFailure).count())
+        except Exception:
+            pass
 
     payload = {
         "api": "ok",
         "db": "ok" if db_ok else "fail",
         "redis": "ok" if redis_ok else "fail",
-        "rq": "ok" if redis_ok else "fail",
-        "worker": "ok" if worker_ok else "fail",
+        "rq": "ok" if queue_depth is not None else "fail",
+        "worker": worker_status,
         "queue_depth": queue_depth,
-        "failed_jobs": int(db.query(JobFailure).count()),
+        "failed_jobs": failed_jobs,
         "checked_at": _now(),
     }
     if storage_ok is not None:

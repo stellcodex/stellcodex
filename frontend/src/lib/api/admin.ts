@@ -13,6 +13,7 @@ import { getAuthHeaders } from "./session";
 export async function getAdminHealth() {
   return apiJson<RawAdminHealth>("/admin/health", {
     headers: await getAuthHeaders(),
+    signal: AbortSignal.timeout(6_000),
   });
 }
 

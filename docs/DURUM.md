@@ -7,6 +7,12 @@
 - Canlı Google giriş rotası ve API sağlığı daha önce 404 döndürdü. Aktif bir arka uç doğrulanmadı. Giriş ön kontrolü, gerçek Google oturum açma ve dönüş adımının testi değildir.
 - Gerçek STEP → Viewer → StellAI akışı ve 500 MB/1 GB kapasitesi henüz doğrulanmış değildir.
 
+## Arıza sınırları
+
+- Redis veya CAD işçisi yoksa dönüşümler etkilenir. Yönetim ekranı diğer hizmetlerin durumunu göstermeye devam etmeli; alınamayan sayaçlar sıfır değil, bilinmiyor olarak görünmeli.
+- Nesne deposu yoksa dosya içeriği, yükleme ve önizleme etkilenir. Kuyruk ve kullanıcı bilgileri ayrı değerlendirilir.
+- PostgreSQL bütünüyle erişilemezse oturum doğrulama da etkilenir. Yönetim erişimini açmak için yetkilendirmeyi atlama: bağımsız liveness kontrolü süreç ayakta mı sorusuna yanıt verir; kullanıcı erişiminin çalıştığını göstermez.
+
 ## Sıradaki doğrulama
 
 1. Ayrı test ortamında arka ucu başlat. Aynı alan adı üzerinden `/api/v1/health` ve Google giriş başlangıcının çalıştığını doğrula; gerçek Google hesabıyla giriş dönüşünü ayrıca test et.

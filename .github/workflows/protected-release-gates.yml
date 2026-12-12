@@ -60,6 +60,7 @@ jobs:
         run: |
           # This protected PR gate must stay DB-free. DB-backed closure tests run separately.
           pytest -q \
+            backend/tests/test_admin_health_isolation.py \
             backend/tests/test_format_registry_contract.py \
             backend/tests/test_hybrid_v1_geometry_merge_policy.py \
             backend/tests/test_upload_processing.py \
