@@ -18,6 +18,7 @@ import { ProjectFilesTable } from "../components/projects/ProjectFilesTable";
 import { ViewerIntelligencePanel } from "../components/product/ViewerIntelligencePanel";
 import { UploadProcessingError, retryUploadProcessing, uploadFile } from "../lib/api/files";
 import { shouldHandleSessionExpiry } from "../lib/api/fetch";
+import { googleStartPath, probeGoogleAvailability } from "../lib/auth/googleAvailability";
 import { sanitizeNextPath } from "../lib/auth/session";
 import { appShellRootClassName } from "../components/shell/AppShell";
 import { getSidebarWidthClass, sidebarActiveItemClassName } from "../components/shell/AppSidebar";
@@ -199,8 +200,50 @@ async function checkRetryKeepsFileIdentity() {
 }
 
 const checks: Array<[string, () => void | Promise<void>]> = [
+  ["Google availability checks the browser route and only accepts the Google authorization redirect", async () => {
+    const origin = "https://stellcodex.example";
+    const ok = await probeGoogleAvailability(origin, async (target, init) => {
+      assert.equal(String(target), origin + googleStartPath("/dashboard"));
+      assert.equal(init?.redirect, "manual");
+      assert.equal(init?.cache, "no-store");
+      return new Response(null, { status: 302, headers: { location: "https://accounts.google.com/o/oauth2/v2/auth" } });
+    });
+    assert.deepEqual(ok, { available: true, message: null });
+    const routedAway = await probeGoogleAvailability(origin, async () =>
+      new Response(null, { status: 302, headers: { location: "/sign-in" } }));
+    assert.equal(routedAway.available, false);
+    const missing = await probeGoogleAvailability(origin, async () => new Response(null, { status: 404 }));
+    assert.equal(missing.available, false);
+    assert.match(missing.message ?? "", /not connected/);
+  }],
+  ["Google availability stops waiting for an unreachable upstream", async () => {
+    const keepAlive = setTimeout(() => {}, 1000);
+    try {
+      const result = await probeGoogleAvailability("https://stellcodex.example", async (_target, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+        }), 10);
+      assert.equal(result.available, false);
+      assert.match(result.message ?? "", /could not be reached/);
+    } finally {
+      clearTimeout(keepAlive);
+    }
+  }],
   ["upload waits for a confirmed processing intake", checkUploadConfirmation],
   ["processing retry uses the stored file without reuploading", checkRetryKeepsFileIdentity],
+  ["member dashboard does not depend on administrative APIs", () => {
+    const source = fs.readFileSync(path.join(frontendRoot, "components/dashboard/DashboardScreen.tsx"), "utf8");
+    assert.doesNotMatch(source, /@\/components\/admin|@\/lib\/api\/admin|getAdmin|\/admin\//);
+    assert.match(source, /onRetryProcessing=\{retryProcessing\}/);
+    assert.match(source, /listFiles\(/);
+    assert.match(source, /useProjects\(/);
+    assert.match(source, /files\.slice\(0, 8\)/);
+  }],
+  ["admin overview keeps operations links separate from health loading or failure", () => {
+    const source = fs.readFileSync(path.join(frontendRoot, "components/admin/AdminOverviewScreen.tsx"), "utf8");
+    assert.doesNotMatch(source, /if \((loading|error)\) return/);
+    for (const target of ["/admin/users", "/admin/queues", "/admin/audit"]) assert.ok(source.includes(target));
+  }],
   ["public-file-identity", () => {
   const mapped = mapFileRecord({
     ...rawFile,

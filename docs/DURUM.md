@@ -1,0 +1,16 @@
+# StellCodex durum ve devir kaydı
+
+## Son doğrulanan durum
+
+- Üretim: Vercel'in canlı StellCodex alan adı için son doğrulanan kaynak `main` üzerindeki `0438a1e`; bu aday canlıya alınmadı.
+- GitHub: #51 yükleme ve StellAI, #52 kullanıcı/yönetim paneli kontrollerini ayrı ayrı geçti. Bu aday iki değişikliği ve Google giriş ön kontrolünü birlikte taşır.
+- Canlı Google giriş rotası ve API sağlığı daha önce 404 döndürdü. Aktif bir arka uç doğrulanmadı. Giriş ön kontrolü, gerçek Google oturum açma ve dönüş adımının testi değildir.
+- Gerçek STEP → Viewer → StellAI akışı ve 500 MB/1 GB kapasitesi henüz doğrulanmış değildir.
+
+## Sıradaki doğrulama
+
+1. Ayrı test ortamında arka ucu başlat. Aynı alan adı üzerinden `/api/v1/health` ve Google giriş başlangıcının çalıştığını doğrula; gerçek Google hesabıyla giriş dönüşünü ayrıca test et.
+2. Normal kullanıcıyla temiz bir STEP yükle. Kontrollü kuyruk hatasından sonra aynı dosya kimliğiyle, dosyayı yeniden yüklemeden tekrar dene. Viewer ve StellAI'ın aynı kimliğe baktığını kaydet.
+3. Büyük dosya için önce mevcut nesne deposuna doğrudan aktarımı ölç. Kaldığı yerden devam eden parçalı yükleme ve gerçek boyut sınırları ayrıca doğrulanmadan 1 GB desteği ilan etme.
+
+Yeni maliyet veya üretim değişikliği yapmadan önce kanıtı bu dosyaya kaydet. Her güncellemede tarih, test edilen commit, geçen test ve sıradaki engel yeterlidir. Müşteri dosyası, şifre veya erişim anahtarı ekleme.

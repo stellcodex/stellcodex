@@ -7,7 +7,7 @@ import { Button } from "@/components/primitives/Button";
 import { Card } from "@/components/primitives/Card";
 import { Input } from "@/components/primitives/Input";
 import { login } from "@/lib/api/auth";
-import { getApiBase } from "@/lib/api/fetch";
+import { googleStartPath } from "@/lib/auth/googleAvailability";
 
 export interface SignInScreenProps {
   authCode?: string | null;
@@ -87,8 +87,7 @@ export function SignInScreen({ authCode, nextPath }: SignInScreenProps) {
       setMessage(googleMessage || "Google sign-in is unavailable.");
       return;
     }
-    const search = new URLSearchParams({ next: nextPath });
-    window.location.assign(`${getApiBase()}/auth/google/start?${search.toString()}`);
+    window.location.assign(googleStartPath(nextPath));
   }
 
   return (
