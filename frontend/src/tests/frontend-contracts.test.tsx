@@ -521,6 +521,8 @@ const checks: Array<[string, () => void | Promise<void>]> = [
     assert.equal(getWorkspaceNavItems(undefined).some((entry) => entry.href === "/admin"), false);
     assert.equal(getWorkspaceNavItems("admin").some((entry) => entry.href === "/admin"), true);
     assert.equal(isWorkspaceNavActive("/files/scx_example/viewer", "/viewer"), true);
+    assert.equal(isWorkspaceNavActive("/files/scx_example/viewer", "/files"), false);
+    assert.equal(isWorkspaceNavActive("/files/scx_example", "/files"), true);
     assert.equal(isWorkspaceNavActive("/files/scx_example", "/viewer"), false);
     assert.equal(isWorkspaceNavActive("/projects/123", "/projects"), true);
   }],
@@ -536,9 +538,20 @@ const checks: Array<[string, () => void | Promise<void>]> = [
     assert.ok(!viewer.includes("Provide a file_id"));
   }],
 
+  ["simple browser workspace keeps upload and genuine 3D tools easy to find", () => {
+    const read = (...pieces: string[]) => fs.readFileSync(path.join(frontendRoot, "components", ...pieces), "utf8");
+    assert.ok(read("dashboard", "UploadDropzone.tsx").includes("Choose file"));
+    assert.ok(!read("dashboard", "UploadDropzone.tsx").includes('role="button"'));
+    const toolbar = read("viewer", "ViewerToolbar.tsx");
+    assert.ok(toolbar.includes(">More</summary>"));
+    assert.ok(!toolbar.includes("{file.fileId}</span>"));
+    const canvas = read("viewer", "ViewerCanvas.tsx");
+    for (const label of ["Zoom in", "Zoom out", "Section position"]) assert.ok(canvas.includes(label));
+  }],
+
   ["sidebar-required-sections", () => {
   const sidebarSource = fs.readFileSync(path.join(frontendRoot, "components", "shell", "AppSidebar.tsx"), "utf8");
-  for (const label of ["Dashboard", "Projects", "Viewer", "Shares", "Admin", "Settings"]) {
+  for (const label of ["Dashboard", "Projects", "Files", "Viewer", "Shares", "Admin", "Settings"]) {
     assert.equal(sidebarSource.includes(label), true);
   }
   }],
@@ -704,7 +717,8 @@ const checks: Array<[string, () => void | Promise<void>]> = [
     </div>,
   );
 
-  assert.match(html, /Upload intake/);
+  assert.match(html, /Upload a file/);
+  assert.match(html, /Choose file/);
   assert.match(html, /Attention queue/);
   }],
 

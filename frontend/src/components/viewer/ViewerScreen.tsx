@@ -104,20 +104,7 @@ export function ViewerScreen({ fileId }: ViewerScreenProps) {
     <div className="space-y-0 overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--background-shell)]" ref={containerRef}>
       <ViewerToolbar
         file={viewer.file}
-        onFitModel={() => {
-          setFitMode("model");
-          setFitSequence((value) => value + 1);
-        }}
-        onFitSelection={() => {
-          setFitMode("selection");
-          setFitSequence((value) => value + 1);
-        }}
         onOpenShare={() => setShareDialogOpen(true)}
-        onResetView={() => {
-          resetVisibility();
-          setFitMode("reset");
-          setFitSequence((value) => value + 1);
-        }}
         onToggleFullscreen={() => {
           if (!containerRef.current) return;
           if (document.fullscreenElement) {
@@ -148,6 +135,9 @@ export function ViewerScreen({ fileId }: ViewerScreenProps) {
           <ViewerCanvas
             fitMode={fitMode}
             fitSequence={fitSequence}
+            onFitModel={() => { setFitMode("model"); setFitSequence((n) => n + 1); }}
+            onFitSelection={selectedNodeIds.length ? () => { setFitMode("selection"); setFitSequence((n) => n + 1); } : undefined}
+            onResetView={() => { resetVisibility(); setFitMode("reset"); setFitSequence((n) => n + 1); }}
             hiddenOccurrenceIds={hiddenNodeIds}
             isolatedOccurrenceId={isolatedNodeId}
             onSelectOccurrence={(occurrenceId) => setSelectedNodeIds([occurrenceId])}

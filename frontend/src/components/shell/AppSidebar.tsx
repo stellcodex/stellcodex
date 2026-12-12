@@ -6,12 +6,13 @@ import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 
 const primaryNavItems = [
-  { href: "/dashboard", label: "Dashboard", shortLabel: "DA" },
-  { href: "/projects", label: "Projects", shortLabel: "PR" },
-  { href: "/viewer", label: "Viewer", shortLabel: "VI" },
-  { href: "/shares", label: "Shares", shortLabel: "SH" },
-  { href: "/admin", label: "Admin", shortLabel: "AD", adminOnly: true },
-  { href: "/settings", label: "Settings", shortLabel: "SE" },
+  { href: "/dashboard", label: "Dashboard", shortLabel: "DA", compact: "Home" },
+  { href: "/projects", label: "Projects", shortLabel: "PR", compact: "Projects" },
+  { href: "/files", label: "Files", shortLabel: "FI", compact: "Files" },
+  { href: "/viewer", label: "Viewer", shortLabel: "3D", compact: "3D" },
+  { href: "/shares", label: "Shares", shortLabel: "SH", compact: "Shares", secondary: true },
+  { href: "/admin", label: "Admin", shortLabel: "AD", compact: "Admin", adminOnly: true, secondary: true },
+  { href: "/settings", label: "Settings", shortLabel: "SE", compact: "Settings", secondary: true },
 ];
 
 export const sidebarActiveItemClassName = "font-semibold text-[var(--foreground-strong)]";
@@ -19,7 +20,7 @@ export const sidebarInactiveItemClassName =
   "text-[var(--foreground-default)] hover:bg-[var(--background-muted)] hover:text-[var(--foreground-strong)]";
 
 export function getSidebarWidthClass(collapsed: boolean) {
-  return collapsed ? "w-[72px] md:w-[88px]" : "w-[104px] md:w-[220px]";
+  return collapsed ? "w-[56px] md:w-[80px]" : "w-[92px] md:w-[208px]";
 }
 
 export function getWorkspaceNavItems(role?: string) {
@@ -27,7 +28,7 @@ export function getWorkspaceNavItems(role?: string) {
 }
 
 export function isWorkspaceNavActive(pathname: string, href: string) {
-  if (href === "/viewer" && /^\/files\/[^/]+\/viewer\/?$/.test(pathname)) return true;
+  if (/^\/files\/[^/]+\/viewer\/?$/.test(pathname)) return href === "/viewer";
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
@@ -44,23 +45,23 @@ export function AppSidebar({ collapsed = false, onToggle, role }: AppSidebarProp
   return (
     <aside
       className={cn(
-        "flex h-screen flex-col border-r border-[#eee] bg-white px-2 py-3 transition-[width] md:px-4 md:py-4 duration-[var(--motion-base)] ease-[var(--ease-standard)]",
+        "sticky top-0 flex h-dvh flex-col overflow-y-auto border-r border-slate-200 bg-slate-50 px-2 py-3 transition-[width] md:px-4 md:py-4 duration-[var(--motion-base)] ease-[var(--ease-standard)]",
         getSidebarWidthClass(collapsed),
       )}
     >
-      <div className="mb-6 flex items-start justify-between gap-3 px-1">
+      <div className="mb-4 flex min-w-0 items-center justify-between gap-1 px-1 md:gap-3">
         <div className={cn("min-w-0", collapsed && "w-full text-center")}>
           {collapsed ? (
             <div className="text-sm font-semibold text-[var(--foreground-strong)]">SC</div>
           ) : (
             <>
-              <div className="hidden text-[18px] font-semibold md:block text-[var(--foreground-strong)]">STELLCODEX</div>
+              <div className="truncate text-xs font-semibold tracking-[0.12em] text-slate-900 md:text-sm"><span className="md:hidden">SC</span><span className="hidden md:inline">STELLCODEX</span></div>
             </>
           )}
         </div>
         <button
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[12px] border border-[#eee] bg-white text-sm text-[var(--foreground-default)] transition-colors hover:bg-[var(--background-subtle)]"
+          className="flex h-8 w-6 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-sm md:w-8 text-[var(--foreground-default)] transition-colors hover:bg-[var(--background-subtle)]"
           onClick={onToggle}
           type="button"
         >
@@ -68,23 +69,25 @@ export function AppSidebar({ collapsed = false, onToggle, role }: AppSidebarProp
         </button>
       </div>
 
-      <nav aria-label="Workspace navigation" className="space-y-2">
+      <nav aria-label="Workspace navigation" className="space-y-1">
         {primaryItems.map((item) => {
           const active = isWorkspaceNavActive(pathname, item.href);
+          const firstSecondary = item.secondary && primaryItems.find((entry) => entry.secondary)?.href === item.href;
           return (
             <Link
               aria-current={active ? "page" : undefined}
               aria-label={item.label}
               className={cn(
-                "flex items-center rounded-[12px] px-3 py-2.5 text-sm transition-colors",
+                "flex min-h-11 min-w-0 items-center rounded-lg px-1.5 text-xs transition-colors md:px-3 md:text-sm",
+                firstSecondary && "mt-4",
                 collapsed ? "justify-center" : "justify-start",
-                active ? "bg-[var(--background-muted)] text-[var(--foreground-strong)] font-semibold" : sidebarInactiveItemClassName,
+                active ? "bg-blue-50 font-semibold text-blue-800" : sidebarInactiveItemClassName,
               )}
               href={item.href}
               key={item.href}
               title={collapsed ? item.label : undefined}
             >
-              <span className="min-w-0 break-words">{collapsed ? item.shortLabel : item.label}</span>
+              <span className="min-w-0 truncate">{collapsed ? item.shortLabel : <><span className="md:hidden">{item.compact}</span><span className="hidden md:inline">{item.label}</span></>}</span>
             </Link>
           );
         })}

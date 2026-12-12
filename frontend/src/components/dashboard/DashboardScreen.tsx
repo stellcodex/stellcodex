@@ -19,6 +19,8 @@ import { UploadDropzone } from "./UploadDropzone";
 
 export function DashboardScreen() {
   const router = useRouter();
+  const uploadInFlight = React.useRef(false);
+  const [uploadBusy, setUploadBusy] = React.useState(false);
   const { projects, loading: projectsLoading, error: projectsError, refresh: refreshProjects } = useProjects();
   const { items, upload, retryProcessing, error: uploadError } = useUpload();
   const [files, setFiles] = React.useState<ReturnType<typeof mapFileRecord>[]>([]);
@@ -49,7 +51,6 @@ export function DashboardScreen() {
   };
   const filesUnavailable = filesLoading || Boolean(filesError);
   const summaryItems = [
-    { label: "Projects", value: projectsLoading || projectsError ? "—" : projects.length },
     { label: "Files", value: filesUnavailable ? "—" : files.length },
     { label: "Ready", value: filesUnavailable ? "—" : fileStatusCounts.ready },
     { label: "Processing", value: filesUnavailable ? "—" : fileStatusCounts.processing },
@@ -59,14 +60,23 @@ export function DashboardScreen() {
   return (
     <div className="space-y-6">
       <PageHeader
-        subtitle="Upload a model, return to your projects, and check which files are ready to open."
-        title="Project workspace"
+        subtitle="Upload a drawing or return to your recent files."
+        title="Workspace"
       />
       <section id="model-upload" aria-label="Model upload">
         <UploadDropzone
+          busy={uploadBusy}
           onUpload={async (file) => {
-            const fileId = await upload(file);
-            if (fileId) router.push(`/files/${encodeURIComponent(fileId)}/viewer`);
+            if (uploadInFlight.current) return;
+            uploadInFlight.current = true;
+            setUploadBusy(true);
+            try {
+              const fileId = await upload(file);
+              if (fileId) router.push(`/files/${encodeURIComponent(fileId)}/viewer`);
+            } finally {
+              uploadInFlight.current = false;
+              setUploadBusy(false);
+            }
           }}
           onRetryProcessing={retryProcessing}
           uploads={items}
@@ -77,8 +87,8 @@ export function DashboardScreen() {
           <div className="text-sm text-[var(--foreground-muted)]">{uploadError}</div>
         </Card>
       ) : null}
-      <Card description="Counts from the projects and files you can access." title="Your work at a glance">
-        <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3 xl:grid-cols-5">
+      <Card title="File status">
+        <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
           {summaryItems.map((item) => (
             <div key={item.label} className="rounded-[12px] border border-[#eeeeee] px-4 py-3">
               <dt className="text-[var(--foreground-soft)]">{item.label}</dt>
@@ -87,18 +97,18 @@ export function DashboardScreen() {
           ))}
         </dl>
       </Card>
-      <Card title="Recent projects" actions={<Link href="/projects" className="text-sm font-medium underline">All projects</Link>}>
-        {projectsError ? (
-          <RouteErrorState actionLabel="Retry" description={projectsError} onAction={() => void refreshProjects()} title="Projects unavailable" />
-        ) : projectsLoading ? <RouteLoadingState title="Loading projects" /> : (
-          <RecentProjectsTable projects={projects.slice(0, 6)} />
-        )}
-      </Card>
       <Card title="Recent files" actions={<Link href="/files" className="text-sm font-medium underline">All files</Link>}>
         {filesError ? (
           <RouteErrorState actionLabel="Retry" description={filesError} onAction={() => void refreshFiles()} title="Files unavailable" />
         ) : filesLoading ? <RouteLoadingState title="Loading files" /> : (
           <RecentFilesTable files={files.slice(0, 8)} />
+        )}
+      </Card>
+      <Card title="Recent projects" actions={<Link href="/projects" className="text-sm font-medium underline">All projects</Link>}>
+        {projectsError ? (
+          <RouteErrorState actionLabel="Retry" description={projectsError} onAction={() => void refreshProjects()} title="Projects unavailable" />
+        ) : projectsLoading ? <RouteLoadingState title="Loading projects" /> : (
+          <RecentProjectsTable projects={projects.slice(0, 6)} />
         )}
       </Card>
     </div>

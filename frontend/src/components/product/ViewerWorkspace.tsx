@@ -103,24 +103,10 @@ export function ViewerWorkspace({ fileId }: ViewerWorkspaceProps) {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-[12px] border border-[#eeeeee] bg-white" ref={containerRef}>
+    <div className="flex h-full min-h-0 flex-col rounded-xl border border-slate-200 bg-white" ref={containerRef}>
       <ViewerToolbar
         file={viewer.file}
-        onFitModel={() => {
-          setFitMode("model");
-          setFitSequence((value) => value + 1);
-        }}
-        onFitSelection={() => {
-          setFitMode("selection");
-          setFitSequence((value) => value + 1);
-        }}
         onOpenShare={() => setShareDialogOpen(true)}
-        onResetView={() => {
-          resetVisibility();
-          setSelectedNodeIds([]);
-          setFitMode("reset");
-          setFitSequence((value) => value + 1);
-        }}
         onToggleFullscreen={() => {
           if (!containerRef.current) return;
           if (document.fullscreenElement) {
@@ -131,7 +117,7 @@ export function ViewerWorkspace({ fileId }: ViewerWorkspaceProps) {
         }}
       />
 
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div className="min-h-0 flex-1 md:overflow-auto">
         <div className="grid min-h-full grid-cols-1 xl:grid-cols-[280px_minmax(0,1fr)_340px]">
           <aside className="order-2 min-h-0 xl:order-none border-r border-[#eeeeee] bg-white">
             <div className="flex h-full min-h-0 flex-col gap-4 px-4 py-4">
@@ -168,6 +154,14 @@ export function ViewerWorkspace({ fileId }: ViewerWorkspaceProps) {
             <ViewerCanvas
               fitMode={fitMode}
               fitSequence={fitSequence}
+              onFitModel={() => { setFitMode("model"); setFitSequence((n) => n + 1); }}
+              onFitSelection={selectedNodeIds.length ? () => { setFitMode("selection"); setFitSequence((n) => n + 1); } : undefined}
+              onResetView={() => {
+                resetVisibility();
+                setSelectedNodeIds([]);
+                setFitMode("reset");
+                setFitSequence((n) => n + 1);
+              }}
               hiddenOccurrenceIds={hiddenNodeIds}
               isolatedOccurrenceId={isolatedNodeId}
               onSelectOccurrence={(occurrenceId) => setSelectedNodeIds([occurrenceId])}

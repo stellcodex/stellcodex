@@ -18,41 +18,27 @@ export function UploadDropzone({ busy, onUpload, onRetryProcessing, uploads }: U
   const inputRef = React.useRef<HTMLInputElement | null>(null);
 
   async function handleFiles(list: FileList | null) {
-    if (!list?.[0]) return;
+    if (busy || !list?.[0]) return;
     await onUpload(list[0]);
   }
 
   return (
     <Panel
-      description="Upload a real manufacturing file and let the worker queue drive status, viewer readiness, and decision flow."
-      title="Upload intake"
+      description="Choose a CAD file to open it in the viewer."
+      title="Upload a file"
     >
       <div
-        className="rounded-[var(--radius-lg)] border border-dashed border-[var(--border-strong)] bg-[var(--background-subtle)] px-6 py-10 text-center"
-        onClick={() => inputRef.current?.click()}
+        className="rounded-xl border border-dashed border-blue-200 bg-blue-50/60 p-3 sm:p-5"
         onDragOver={(event) => event.preventDefault()}
         onDrop={(event) => {
           event.preventDefault();
           void handleFiles(event.dataTransfer.files);
         }}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-            inputRef.current?.click();
-          }
-        }}
-        role="button"
-        tabIndex={0}
       >
-        <div className="text-lg font-semibold text-[var(--foreground-strong)]">
-          {busy ? "Uploading file..." : "Drop a CAD file here or browse"}
-        </div>
-        <p className="mx-auto mt-2 max-w-xl text-sm text-[var(--foreground-muted)]">
-          STEP, STL, DXF, PDF, image, and supported archive flows go through the real backend upload contract. No local-only mode is used.
-        </p>
-        <Button className="mt-5" variant="primary">
-          Select file
+        <Button className="min-h-11 w-full sm:w-auto" onClick={() => inputRef.current?.click()} disabled={busy} variant="primary">
+          {busy ? "Uploading…" : "Choose file"}
         </Button>
+        <p className="mt-2 text-xs leading-relaxed text-slate-600">STEP, STL, DXF and PDF. On desktop, you can also drop a file here.</p>
         <input
           className="hidden"
           onChange={(event) => {
@@ -60,6 +46,7 @@ export function UploadDropzone({ busy, onUpload, onRetryProcessing, uploads }: U
             event.currentTarget.value = "";
           }}
           ref={inputRef}
+          aria-label="CAD file"
           type="file"
         />
       </div>
