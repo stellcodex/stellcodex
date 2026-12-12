@@ -28,6 +28,7 @@ from app.core.format_registry import (
 )
 from app.core.ids import format_scx_file_id, normalize_scx_file_id, normalize_scx_id
 from app.core.storage import get_s3_client, get_s3_presign_client
+from app.core.viewer_assets import CAD_CONVERSION_FAILED, CAD_CONVERSION_MESSAGE, is_source_mislabeled, model_content_type
 from app.db.session import get_db
 from app.models.file import UploadFile as UploadFileModel
 from app.security.deps import get_current_principal, Principal
@@ -326,7 +327,7 @@ def _build_lod_map(f: UploadFileModel, include_key: bool = False) -> dict[str, d
             if not isinstance(raw, dict):
                 continue
             key = raw.get("key")
-            if not isinstance(key, str) or not key:
+            if not isinstance(key, str) or not model_content_type(f.original_filename, f.object_key, key):
                 continue
             lod_entry: dict[str, Any] = {
                 "ready": bool(raw.get("ready", False)),
@@ -337,7 +338,7 @@ def _build_lod_map(f: UploadFileModel, include_key: bool = False) -> dict[str, d
                 lod_entry["key"] = key
             lods[lod_name] = lod_entry
 
-    if "lod0" not in lods and f.gltf_key:
+    if "lod0" not in lods and model_content_type(f.original_filename, f.object_key, f.gltf_key):
         lod0_entry: dict[str, Any] = {
             "ready": f.status == "ready",
             "url": f"/api/v1/files/{public_file_id}/gltf",
@@ -590,9 +591,17 @@ def _file_kind(content_type: str, filename: str) -> str:
     return "3d"
 
 
+def _cad_conversion_failed(f: UploadFileModel) -> bool:
+    return (
+        (f.status == "ready" and is_source_mislabeled(f.original_filename, f.object_key, f.gltf_key))
+        or (f.status == "failed" and (f.meta or {}).get("stage") == CAD_CONVERSION_FAILED)
+    )
+
+
 def _build_file_urls(f: UploadFileModel) -> tuple[str | None, str | None, str | None]:
     if (_effective_status(f) or "").lower() != "ready":
-        return None, None, None
+        original = f"/api/v1/files/{_public_file_id(f.file_id)}/content" if _cad_conversion_failed(f) else None
+        return None, None, original
     public_id = _public_file_id(f.file_id)
     meta = f.meta or {}
     if f.gltf_key:
@@ -658,8 +667,11 @@ def _meets_ready_contract(f: UploadFileModel) -> bool:
     kind = _file_kind(f.content_type, f.original_filename)
     meta = f.meta if isinstance(f.meta, dict) else {}
     if kind == "3d":
-        previews = meta.get("preview_jpg_keys")
-        return bool(f.gltf_key and isinstance(meta.get("assembly_meta_key"), str) and isinstance(previews, list) and len(previews) >= 3)
+        return bool(
+            model_content_type(f.original_filename, f.object_key, f.gltf_key)
+            and isinstance(meta.get("assembly_meta_key"), str)
+            and meta["assembly_meta_key"]
+        )
     if kind == "doc":
         return bool(isinstance(meta.get("pdf_key"), str) and f.thumbnail_key)
     if kind == "archive":
@@ -722,7 +734,9 @@ def _serialize_file_out(f: UploadFileModel) -> FileOut:
     previews = _preview_urls(f)
     effective_status = _effective_status(f)
     err = (f.meta or {}).get("error") if effective_status == "failed" else None
-    if effective_status == "failed" and not err and (f.status or "").lower() == "ready":
+    if _cad_conversion_failed(f):
+        err = CAD_CONVERSION_MESSAGE
+    elif effective_status == "failed" and not err and (f.status or "").lower() == "ready":
         err = "Required artifacts missing for ready status"
     return FileOut(
         file_id=_public_file_id(f.file_id),
@@ -1050,12 +1064,15 @@ def complete_upload(
     _assert_file_access(f, principal)
 
     meta = f.meta if isinstance(f.meta, dict) else {}
-    if f.status in {"running", "processing", "ready", "succeeded"}:
+    if f.status in {"running", "processing", "ready", "succeeded"} and not _cad_conversion_failed(f):
         return _serialize_file_out(f)
     if f.status == "queued" and meta.get("job_id"):
         return _retry_expired_conversion(db, f, principal)
 
     _check_uploaded_object(f)
+    if _cad_conversion_failed(f):
+        f.gltf_key = None
+        f.thumbnail_key = None
 
     kind, mode = _derive_kind_mode(f.original_filename, meta)
     effective_project_id = str(meta.get("project_id") or "default")
@@ -1302,7 +1319,7 @@ def download_scx(
     if not f:
         raise HTTPException(status_code=404, detail="File not found")
     _assert_file_access(f, principal)
-    if f.status != "ready":
+    if _effective_status(f) != "ready":
         raise HTTPException(status_code=409, detail="File not ready")
 
     lods = _build_lod_map(f, include_key=True)
@@ -1368,7 +1385,7 @@ def file_status(
         state = "queued"
 
     derivatives: list[str] = []
-    if f.gltf_key:
+    if state == "succeeded" and model_content_type(f.original_filename, f.object_key, f.gltf_key):
         derivatives.append("gltf")
     if f.thumbnail_key:
         derivatives.append("thumbnail")
@@ -1411,6 +1428,11 @@ def file_status(
         elif state == "failed":
             progress_percent = 100
 
+    if _cad_conversion_failed(f):
+        stage = CAD_CONVERSION_FAILED
+        progress_hint = "failed"
+        derivatives = []
+
     return StatusOut(
         state=state,
         derivatives_available=derivatives,
@@ -1432,7 +1454,7 @@ def enqueue_render(
     if not f:
         raise HTTPException(status_code=404, detail="File not found")
     _assert_file_access(f, principal)
-    if f.status != "ready":
+    if _effective_status(f) != "ready":
         raise HTTPException(status_code=409, detail="File not ready")
 
     from app.workers.tasks import enqueue_render_preset
@@ -1455,7 +1477,7 @@ def download_url(
     if not f:
         raise HTTPException(status_code=404, detail="File not found")
     _assert_file_access(f, principal)
-    if f.status != "ready":
+    if f.status != "ready" and not _cad_conversion_failed(f):
         raise HTTPException(status_code=409, detail="File not ready")
 
     s3 = s3_presign_client()
@@ -1478,13 +1500,14 @@ def download_content(
     if not f:
         raise HTTPException(status_code=404, detail="File not found")
     _assert_file_access(f, principal)
-    if f.status != "ready":
+    if f.status != "ready" and not _cad_conversion_failed(f):
         raise HTTPException(status_code=409, detail="File not ready")
 
     s3 = s3_client()
     obj = s3.get_object(Bucket=f.bucket, Key=f.object_key)
     stream = obj["Body"].iter_chunks()
-    return StreamingResponse(stream, media_type=f.content_type)
+    headers = {"Content-Disposition": "attachment"} if _cad_conversion_failed(f) else None
+    return StreamingResponse(stream, media_type=f.content_type, headers=headers)
 
 
 @router.get("/{file_id}/thumbnail")
@@ -1561,15 +1584,16 @@ def download_gltf(
     if not f:
         raise HTTPException(status_code=404, detail="File not found")
     _assert_file_access(f, principal)
-    if f.status != "ready":
+    if _effective_status(f) != "ready":
         raise HTTPException(status_code=409, detail="File not ready")
-    if not f.gltf_key:
+    content_type = model_content_type(f.original_filename, f.object_key, f.gltf_key)
+    if not content_type:
         raise HTTPException(status_code=404, detail="GLTF not found")
 
     s3 = s3_client()
     obj = s3.get_object(Bucket=f.bucket, Key=f.gltf_key)
     stream = obj["Body"].iter_chunks()
-    return StreamingResponse(stream, media_type="model/gltf-binary")
+    return StreamingResponse(stream, media_type=content_type)
 
 
 @router.get("/{file_id}/lod/{lod_name}")
@@ -1586,7 +1610,7 @@ def download_lod(
     if not f:
         raise HTTPException(status_code=404, detail="File not found")
     _assert_file_access(f, principal)
-    if f.status != "ready":
+    if _effective_status(f) != "ready":
         raise HTTPException(status_code=409, detail="File not ready")
 
     lods = _build_lod_map(f, include_key=True)
@@ -1594,13 +1618,14 @@ def download_lod(
     if not lod:
         raise HTTPException(status_code=404, detail="LOD not found")
     key = lod.get("key")
-    if not isinstance(key, str) or not key:
+    content_type = model_content_type(f.original_filename, f.object_key, key) if isinstance(key, str) else None
+    if not content_type:
         raise HTTPException(status_code=404, detail="LOD key not found")
 
     s3 = s3_client()
     obj = s3.get_object(Bucket=f.bucket, Key=key)
     stream = obj["Body"].iter_chunks()
-    return StreamingResponse(stream, media_type="model/gltf-binary")
+    return StreamingResponse(stream, media_type=content_type)
 
 
 @router.patch("/{file_id}/visibility", response_model=FileOut)

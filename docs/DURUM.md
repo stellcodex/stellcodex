@@ -33,3 +33,9 @@ Bu manuel kurtarmadır. Worker otomatik uyanmaz; kuyruk saklama politikası ve t
 ### Viewer: karar servisi kesintisi
 
 Orchestra kararı alınamıyorsa Viewer modeli ve dosya bilgilerini göstermeye devam eder; onay durumu **Unknown** görünür. Yenileme sırasında veya başarısız olduğunda eski karar güncel kabul edilmez ve onay/girdi gönderme eylemleri gösterilmez. **Retry decision** yalnızca kararı yeniden ister, CAD modelini veya dosyayı yeniden yüklemez.
+
+### CAD dönüşümü ve önizleme doğruluğu
+
+Dönüştürücü anlamlı geometri içeren bir GLB üretmezse kaynak STEP, Viewer modeli olarak servis edilmez. Dosya sahibine hata, orijinali indirme ve aynı dosya kimliğiyle yeniden deneme sunulur. Gerçek GLB/GLTF yüklemelerinin mevcut geçişi korunur. Yeni 3B işlerde aynı yer tutucunun üç kopyası açı önizlemesi sayılmaz; gerçek kamera görüntüleri ayrı geliştirmedir.
+
+İlk imza kontrolü yalnızca önceki davranışta kullanılan 5.000.000 baytı okur; bu, tarama kapsamını değiştirmez. Yerel testler iki dönüştürücünün başarısızlığını, boş GLB'nin reddini ve model servisinin türünü doğrular. Bu, tarayıcıda ilk kareyi, montaj bağlarını veya 1 GB dosyanın tüm işlem belleğini doğrulamaz.

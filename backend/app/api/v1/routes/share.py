@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.ids import format_scx_file_id, normalize_scx_file_id, normalize_scx_id
 from app.core.config import settings
 from app.core.storage import get_s3_client
+from app.core.viewer_assets import is_source_mislabeled, model_content_type
 from app.db.session import get_db
 from app.models.file import UploadFile as UploadFileModel
 from app.models.share import Share
@@ -233,13 +234,14 @@ class ShareResolveOut(BaseModel):
 def _serialize_share_resolve(token: str, share: Share, f: UploadFileModel) -> ShareResolveOut:
     gltf_url = None
     original_url = None
-    if f.gltf_key:
+    invalid_model = is_source_mislabeled(f.original_filename, f.object_key, f.gltf_key)
+    if model_content_type(f.original_filename, f.object_key, f.gltf_key):
         gltf_url = f"/api/v1/share/{token}/gltf"
-    else:
+    elif not invalid_model:
         original_url = f"/api/v1/share/{token}/content"
 
     return ShareResolveOut(
-        status=f.status,
+        status="failed" if invalid_model else f.status,
         permission=share.permission,
         can_view=True,
         can_download=share.permission == "download",
@@ -424,10 +426,11 @@ def share_content(token: str, request: Request, db: Session = Depends(get_db)):
 @router.get("/share/{token}/gltf")
 def share_gltf(token: str, request: Request, db: Session = Depends(get_db)):
     _share, f = _resolve_active_share(db, token, request=request, audit_event="share.gltf_accessed")
-    if not f.gltf_key:
+    content_type = model_content_type(f.original_filename, f.object_key, f.gltf_key)
+    if not content_type:
         raise HTTPException(status_code=404, detail="GLTF not found")
 
     s3 = get_s3_client(settings)
     obj = s3.get_object(Bucket=f.bucket, Key=f.gltf_key)
     stream = obj["Body"].iter_chunks()
-    return StreamingResponse(stream, media_type="model/gltf-binary")
+    return StreamingResponse(stream, media_type=content_type)

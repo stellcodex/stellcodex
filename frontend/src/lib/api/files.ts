@@ -9,6 +9,7 @@ export interface UploadProgressEvent {
 }
 
 export const UPLOAD_PROCESSING_UNAVAILABLE = "processing_unavailable";
+export const CAD_CONVERSION_FAILED = "cad_conversion_failed";
 
 export class UploadProcessingError extends Error {
   constructor(message: string, readonly fileId: string) {

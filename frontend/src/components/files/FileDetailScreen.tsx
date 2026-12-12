@@ -71,11 +71,16 @@ export function FileDetailScreen({ fileId }: FileDetailScreenProps) {
           <FileMetaCard file={file} projectName={projectName} />
           {file.status === "failed" && file.error ? (
             <Card description={retryError || file.error} title="File processing failed">
-              {processingRetryAvailable ? (
-                <Button disabled={retrying} onClick={() => void retryProcessing()} variant="secondary">
-                  {retrying ? "Retrying processing…" : "Retry processing"}
-                </Button>
-              ) : null}
+              <div className="flex flex-wrap gap-3">
+                {processingRetryAvailable ? (
+                  <Button disabled={retrying} onClick={() => void retryProcessing()} variant="secondary">
+                    {retrying ? "Retrying processing…" : "Retry processing"}
+                  </Button>
+                ) : null}
+                {file.originalUrl ? (
+                  <a className="self-center underline" download={file.originalName} href={file.originalUrl}>Download original</a>
+                ) : null}
+              </div>
             </Card>
           ) : file.status === "queued" ? (
             <Card description={retryError || "If processing has not started, check the queue. The file does not need to be uploaded again."} title="Waiting for processing">

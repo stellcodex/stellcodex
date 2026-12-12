@@ -13,6 +13,7 @@ from app.core.config import settings
 from app.core.ids import format_scx_file_id, normalize_scx_file_id, normalize_scx_id
 from app.core.render_presets import get_render_preset
 from app.core.storage import get_s3_client, get_s3_presign_client
+from app.core.viewer_assets import is_source_mislabeled, model_content_type
 from app.api.v1.routes.files import FileOut, direct_upload
 from app.models.core import File, FileKind, Job, JobStatus, JobType, Project, Revision
 from app.models.file import UploadFile as UploadFileModel
@@ -84,15 +85,18 @@ def _get_upload_file_by_identifier(db: Session, value: str) -> UploadFileModel |
 
 def _file_backed_status(file_row: UploadFileModel) -> StatusResponse:
     public_id = normalize_scx_id(file_row.file_id)
-    ready = str(file_row.status or "").strip().lower() == "ready"
+    ready = str(file_row.status or "").strip().lower() == "ready" and not is_source_mislabeled(
+        file_row.original_filename, file_row.object_key, file_row.gltf_key
+    )
     artifacts: list[dict] = []
-    if file_row.gltf_key:
+    model_type = model_content_type(file_row.original_filename, file_row.object_key, file_row.gltf_key)
+    if model_type:
         artifacts.append(
             {
                 "id": uuid4(),
                 "type": "lod0_glb",
                 "ready": ready,
-                "content_type": "model/gltf-binary",
+                "content_type": model_type,
                 "size": None,
                 "created_at": file_row.updated_at or file_row.created_at,
                 "url": f"/api/v1/files/{public_id}/gltf",

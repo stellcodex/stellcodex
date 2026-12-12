@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import { UPLOAD_PROCESSING_UNAVAILABLE, getFile, getFileStatus } from "@/lib/api/files";
+import { CAD_CONVERSION_FAILED, UPLOAD_PROCESSING_UNAVAILABLE, getFile, getFileStatus } from "@/lib/api/files";
 import { getDecision } from "@/lib/api/orchestrator";
 import { listProjects } from "@/lib/api/projects";
 import { listFileShares } from "@/lib/api/shares";
@@ -36,7 +36,7 @@ export function useFileDetail(fileId: string) {
       const retryStatus = fileResponse.status === "failed"
         ? await getFileStatus(fileId).catch(() => null)
         : null;
-      setProcessingRetryAvailable(retryStatus?.stage === UPLOAD_PROCESSING_UNAVAILABLE);
+      setProcessingRetryAvailable(retryStatus?.stage === UPLOAD_PROCESSING_UNAVAILABLE || retryStatus?.stage === CAD_CONVERSION_FAILED);
       setFile(mapFileRecord(fileResponse));
       if (decisionResponse) setDecision(mapDecisionRecord(decisionResponse));
 
