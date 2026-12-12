@@ -77,6 +77,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Check site release preflight contract
+        working-directory: .
+        run: python3 -m unittest discover -s scripts/tests -p test_release_preflight.py
+
       - name: Check repository dependency inventory
         working-directory: .
         run: python3 infrastructure/scripts/platform_inventory.py --check
