@@ -42,9 +42,9 @@ function filterNodes(query: string, nodes: ViewerNodeRecord[]) {
 
 export function ViewerWorkspace({ fileId }: ViewerWorkspaceProps) {
   const { viewer, loading, error, refresh } = useViewerData(fileId);
-  const { decision, error: decisionError, refresh: refreshDecision } = useDecision({ fileId });
+  const { decision, error: decisionError, loading: decisionLoading, refresh: refreshDecision } = useDecision({ fileId });
   const { report, error: dfmError, refresh: refreshDfm, rerunSupported } = useDfmReport(fileId);
-  const { fields, values, error: inputsError, setValue, submit } = useRequiredInputs(decision?.sessionId ?? null);
+  const { fields, values, error: inputsError, loading: inputsLoading, available: inputsAvailable, setValue, submit } = useRequiredInputs(decision?.sessionId ?? null);
   const { create, shares } = useShares(fileId);
   const {
     hiddenNodeIds,
@@ -84,7 +84,7 @@ export function ViewerWorkspace({ fileId }: ViewerWorkspaceProps) {
   const activeShareCount = shares.filter((share) => share.status === "active").length;
 
   async function handleApproval(action: "approve" | "reject", reason?: string) {
-    if (!decision?.sessionId) return;
+    if (!decision?.sessionId || decision.approvalRequired !== true) return;
     if (action === "approve") {
       await approveSession(decision.sessionId, reason);
     } else {
@@ -94,6 +94,7 @@ export function ViewerWorkspace({ fileId }: ViewerWorkspaceProps) {
   }
 
   async function handleSubmitInputs() {
+    if (!decision?.sessionId || inputsLoading || !inputsAvailable) return false;
     const accepted = await submit();
     if (accepted) {
       await Promise.all([refresh(), refreshDecision(), refreshDfm()]);
@@ -179,6 +180,7 @@ export function ViewerWorkspace({ fileId }: ViewerWorkspaceProps) {
             <ViewerIntelligencePanel
               decision={decision}
               decisionError={decisionError}
+              decisionLoading={decisionLoading}
               dfm={report}
               dfmError={dfmError}
               fields={fields}
@@ -186,6 +188,8 @@ export function ViewerWorkspace({ fileId }: ViewerWorkspaceProps) {
               fileStateMessage={viewer.stateMessage}
               fileStatus={viewer.file.status}
               inputsError={inputsError}
+              inputsLoading={inputsLoading || !inputsAvailable}
+              onRetryDecision={() => void refreshDecision()}
               onApprove={(reason) => handleApproval("approve", reason)}
               onChange={setValue}
               onReject={(reason) => handleApproval("reject", reason)}

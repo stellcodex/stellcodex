@@ -31,7 +31,7 @@ export default async function ViewerPage({ searchParams }: ViewerPageProps) {
   return (
     <AppShell session={user}>
       {fileId ? (
-        <ViewerWorkspace fileId={fileId} />
+        <ViewerWorkspace key={fileId} fileId={fileId} />
       ) : (
         <div className="mx-auto max-w-[900px] py-6">
           <RouteErrorState

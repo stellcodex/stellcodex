@@ -29,3 +29,7 @@ Yeni maliyet veya üretim değişikliği yapmadan önce kanıtı bu dosyaya kayd
 CAD işi, çalışmaya başlamadan kuyrukta 60 dakika beklerse RQ kaydı düşebilir; bu süre, dönüşüm süresinden ayrıdır. Dosya detayındaki **Check or retry processing** işlemi, kuyruk kaydının kaybolduğu doğrulanır ve orijinal nesne hâlâ geçerliyse aynı dosya kimliğiyle yeni bir iş açar. Mevcut iş varsa ikinci iş açmaz; Redis erişilemiyorsa dosya durumunu değiştirmeden yeniden deneme ister. Durum okumalarına Redis sorgusu veya sürekli tarama eklenmez.
 
 Bu manuel kurtarmadır. Worker otomatik uyanmaz; kuyruk saklama politikası ve tam altyapı yeniden başlatmasından kurtarma ayrı testlerdir.
+
+### Viewer: karar servisi kesintisi
+
+Orchestra kararı alınamıyorsa Viewer modeli ve dosya bilgilerini göstermeye devam eder; onay durumu **Unknown** görünür. Yenileme sırasında veya başarısız olduğunda eski karar güncel kabul edilmez ve onay/girdi gönderme eylemleri gösterilmez. **Retry decision** yalnızca kararı yeniden ister, CAD modelini veya dosyayı yeniden yüklemez.

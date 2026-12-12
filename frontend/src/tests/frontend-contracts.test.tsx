@@ -585,6 +585,9 @@ const checks: Array<[string, () => void | Promise<void>]> = [
     <ViewerIntelligencePanel
       decision={decision}
       decisionError={null}
+      decisionLoading={false}
+      inputsLoading={false}
+      onRetryDecision={() => undefined}
       dfm={null}
       dfmError={null}
       fields={[]}
@@ -609,6 +612,53 @@ const checks: Array<[string, () => void | Promise<void>]> = [
   assert.match(html, /DFM Report/);
   assert.match(html, /Activity and evidence/);
   assert.match(html, /Approval/);
+  }],
+
+  ["viewer outage hides stale approval controls but keeps file evidence visible", () => {
+    const base = {
+      dfm: null,
+      dfmError: null,
+      fields: [{ key: "material", label: "Material", inputType: "text", required: true }],
+      fileCreatedAt: "2026-03-16T12:00:00Z",
+      fileStateMessage: "Viewer data is ready.",
+      fileStatus: "ready",
+      inputsError: null,
+      inputsLoading: false,
+      onApprove: async () => undefined,
+      onChange: () => undefined,
+      onReject: async () => undefined,
+      onRetryDecision: () => undefined,
+      onSubmit: async () => true,
+      rerunSupported: false,
+      shareCount: 1,
+      values: {},
+    };
+    for (const oldDecision of [null, decision, { ...decision, approvalRequired: false }]) {
+      const html = renderToStaticMarkup(
+        <ViewerIntelligencePanel {...base}
+          decision={oldDecision}
+          decisionError="Decision unavailable. Current approval cannot be verified."
+          decisionLoading={false}
+        />,
+      );
+      assert.match(html, /Viewer data is ready/);
+      assert.match(html, /Activity and evidence/);
+      assert.match(html, /Approval status unknown/);
+      assert.match(html, /Retry decision/);
+      assert.doesNotMatch(html, /No approval required|>pass<|>Approve<|>Reject<|Submit inputs/);
+    }
+    const pending = renderToStaticMarkup(
+      <ViewerIntelligencePanel {...base} decision={decision} decisionError={null} decisionLoading />,
+    );
+    assert.match(pending, /Checking the current decision/);
+    assert.doesNotMatch(pending, />Approve<|>Reject<|Submit inputs/);
+    const recovered = renderToStaticMarkup(
+      <ViewerIntelligencePanel {...base} decision={decision} decisionError={null} decisionLoading={false} />,
+    );
+    assert.match(recovered, />Approve</);
+    assert.match(recovered, />Reject</);
+    assert.match(recovered, /Submit inputs/);
+    assert.doesNotMatch(recovered, /Retry decision|Approval status unknown/);
   }],
 
   ["dashboard basic render", () => {

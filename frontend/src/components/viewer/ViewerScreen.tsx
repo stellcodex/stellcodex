@@ -51,7 +51,7 @@ export function ViewerScreen({ fileId }: ViewerScreenProps) {
   const { viewer, loading, error, refresh } = useViewerData(fileId);
   const { decision, refresh: refreshDecision } = useDecision({ fileId });
   const { report, refresh: refreshDfm, rerunSupported } = useDfmReport(fileId);
-  const { fields, values, error: inputsError, setValue, submit } = useRequiredInputs(decision?.sessionId ?? null);
+  const { fields, values, error: inputsError, loading: inputsLoading, available: inputsAvailable, setValue, submit } = useRequiredInputs(decision?.sessionId ?? null);
   const { create, shares } = useShares(fileId);
   const {
     hiddenNodeIds,
@@ -82,7 +82,7 @@ export function ViewerScreen({ fileId }: ViewerScreenProps) {
   const filteredNodes = filterNodes(searchQuery, viewer.nodes);
 
   async function handleApproval(action: "approve" | "reject", reason?: string) {
-    if (!decision?.sessionId) return;
+    if (!decision?.sessionId || decision.approvalRequired !== true) return;
     if (action === "approve") {
       await approveSession(decision.sessionId, reason);
     } else {
@@ -92,6 +92,7 @@ export function ViewerScreen({ fileId }: ViewerScreenProps) {
   }
 
   async function handleSubmitInputs() {
+    if (!decision?.sessionId || inputsLoading || !inputsAvailable) return false;
     const accepted = await submit();
     if (accepted) {
       await Promise.all([refresh(), refreshDecision(), refreshDfm()]);
@@ -162,7 +163,7 @@ export function ViewerScreen({ fileId }: ViewerScreenProps) {
                 {
                   id: "inputs",
                   label: "Required Inputs",
-                  content: <RequiredInputsPanel error={inputsError} fields={fields} onChange={setValue} onSubmit={handleSubmitInputs} values={values} />,
+                  content: <RequiredInputsPanel error={inputsError} fields={fields} onChange={setValue} onSubmit={handleSubmitInputs} unavailable={!decision || inputsLoading || !inputsAvailable} values={values} />,
                 },
                 { id: "decision", label: "Decision", content: <DecisionPanel decision={decision} /> },
                 { id: "risks", label: "Risks", content: <RisksPanel decision={decision} dfm={report} /> },
