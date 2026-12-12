@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { ViewerWorkspace } from "@/components/product/ViewerWorkspace";
 import { AppShell } from "@/components/shell/AppShell";
 import { RouteErrorState } from "@/components/states/RouteErrorState";
@@ -33,12 +35,20 @@ export default async function ViewerPage({ searchParams }: ViewerPageProps) {
       {fileId ? (
         <ViewerWorkspace key={fileId} fileId={fileId} />
       ) : (
-        <div className="mx-auto max-w-[900px] py-6">
-          <RouteErrorState
-            description="Provide a file_id with /viewer?id={file_id} to open the workstation."
-            title="Viewer unavailable"
-          />
-        </div>
+        <section className="space-y-4 rounded-2xl border border-[#eee] p-5 sm:p-6" aria-labelledby="viewer-start-title">
+          <h1 className="text-xl font-semibold" id="viewer-start-title">Open a 3D model</h1>
+          <p className="text-sm text-[var(--foreground-muted)]">
+            Choose a processed file or upload a new model to get started.
+          </p>
+          <div className="flex flex-wrap gap-3">
+            <Link className="inline-flex min-h-11 items-center rounded-lg bg-black px-4 text-sm font-medium text-white" href="/files">
+              Choose a file
+            </Link>
+            <Link className="inline-flex min-h-11 items-center rounded-lg border border-[#eee] px-4 text-sm font-medium" href="/dashboard#model-upload">
+              Upload a model
+            </Link>
+          </div>
+        </section>
       )}
     </AppShell>
   );

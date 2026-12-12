@@ -22,7 +22,7 @@ import { shouldHandleSessionExpiry } from "../lib/api/fetch";
 import { googleStartPath, probeGoogleAvailability } from "../lib/auth/googleAvailability";
 import { sanitizeNextPath } from "../lib/auth/session";
 import { appShellRootClassName } from "../components/shell/AppShell";
-import { getSidebarWidthClass, sidebarActiveItemClassName } from "../components/shell/AppSidebar";
+import { getSidebarWidthClass, getWorkspaceNavItems, isWorkspaceNavActive, sidebarActiveItemClassName } from "../components/shell/AppSidebar";
 import type { RawFileDetail } from "../lib/contracts/files";
 import type { DecisionRecord } from "../lib/contracts/ui";
 import { mapAdminAudit, mapAdminHealth } from "../lib/mappers/adminMappers";
@@ -499,6 +499,26 @@ const checks: Array<[string, () => void | Promise<void>]> = [
   assert.equal(sidebarActiveItemClassName.includes("foreground-strong"), true);
   assert.equal(sidebarActiveItemClassName.includes("accent-foreground"), false);
   assert.equal(sidebarActiveItemClassName.includes("accent-default"), false);
+  }],
+
+  ["workspace navigation follows the member role and active viewer route", () => {
+    assert.equal(getWorkspaceNavItems("member").some((entry) => entry.href === "/admin"), false);
+    assert.equal(getWorkspaceNavItems(undefined).some((entry) => entry.href === "/admin"), false);
+    assert.equal(getWorkspaceNavItems("admin").some((entry) => entry.href === "/admin"), true);
+    assert.equal(isWorkspaceNavActive("/files/scx_example/viewer", "/viewer"), true);
+    assert.equal(isWorkspaceNavActive("/files/scx_example", "/viewer"), false);
+    assert.equal(isWorkspaceNavActive("/projects/123", "/projects"), true);
+  }],
+
+  ["viewer without a model offers file selection and upload", () => {
+    const viewer = fs.readFileSync(path.join(appRoot, "viewer", "page.tsx"), "utf8");
+    const dashboard = fs.readFileSync(path.join(frontendRoot, "components", "dashboard", "DashboardScreen.tsx"), "utf8");
+    const files = fs.readFileSync(path.join(appRoot, "(app)", "files", "page.tsx"), "utf8");
+    assert.ok(files.includes("RecentFilesTable"));
+    assert.ok(viewer.includes('href="/files"'));
+    assert.ok(viewer.includes('href="/dashboard#model-upload"'));
+    assert.ok(dashboard.includes('id="model-upload"'));
+    assert.ok(!viewer.includes("Provide a file_id"));
   }],
 
   ["sidebar-required-sections", () => {

@@ -62,14 +62,16 @@ export function DashboardScreen() {
         subtitle="Upload a model, return to your projects, and check which files are ready to open."
         title="Project workspace"
       />
-      <UploadDropzone
-        onUpload={async (file) => {
-          const fileId = await upload(file);
-          if (fileId) router.push(`/files/${encodeURIComponent(fileId)}`);
-        }}
-        onRetryProcessing={retryProcessing}
-        uploads={items}
-      />
+      <section id="model-upload" aria-label="Model upload">
+        <UploadDropzone
+          onUpload={async (file) => {
+            const fileId = await upload(file);
+            if (fileId) router.push(`/files/${encodeURIComponent(fileId)}`);
+          }}
+          onRetryProcessing={retryProcessing}
+          uploads={items}
+        />
+      </section>
       {uploadError ? (
         <Card title="Upload error">
           <div className="text-sm text-[var(--foreground-muted)]">{uploadError}</div>

@@ -10,7 +10,7 @@ const primaryNavItems = [
   { href: "/projects", label: "Projects", shortLabel: "PR" },
   { href: "/viewer", label: "Viewer", shortLabel: "VI" },
   { href: "/shares", label: "Shares", shortLabel: "SH" },
-  { href: "/admin", label: "Admin", shortLabel: "AD" },
+  { href: "/admin", label: "Admin", shortLabel: "AD", adminOnly: true },
   { href: "/settings", label: "Settings", shortLabel: "SE" },
 ];
 
@@ -19,26 +19,36 @@ export const sidebarInactiveItemClassName =
   "text-[var(--foreground-default)] hover:bg-[var(--background-muted)] hover:text-[var(--foreground-strong)]";
 
 export function getSidebarWidthClass(collapsed: boolean) {
-  return collapsed ? "w-[88px]" : "w-[220px]";
+  return collapsed ? "md:w-[88px]" : "md:w-[220px]";
+}
+
+export function getWorkspaceNavItems(role?: string) {
+  return primaryNavItems.filter((item) => !item.adminOnly || role === "admin");
+}
+
+export function isWorkspaceNavActive(pathname: string, href: string) {
+  if (href === "/viewer" && /^\/files\/[^/]+\/viewer\/?$/.test(pathname)) return true;
+  return pathname === href || pathname.startsWith(`${href}/`);
 }
 
 export interface AppSidebarProps {
+  role?: string;
   collapsed?: boolean;
   onToggle?: () => void;
 }
 
-export function AppSidebar({ collapsed = false, onToggle }: AppSidebarProps) {
+export function AppSidebar({ collapsed = false, onToggle, role }: AppSidebarProps) {
   const pathname = usePathname();
-  const primaryItems = primaryNavItems;
+  const primaryItems = getWorkspaceNavItems(role);
 
   return (
     <aside
       className={cn(
-        "flex h-screen flex-col border-r border-[#eee] bg-white px-4 py-4 transition-[width] duration-[var(--motion-base)] ease-[var(--ease-standard)]",
+        "flex min-w-0 flex-col border-b border-[#eee] bg-white px-2 py-2 transition-[width] md:min-h-screen md:border-b-0 md:border-r md:px-4 md:py-4 duration-[var(--motion-base)] ease-[var(--ease-standard)]",
         getSidebarWidthClass(collapsed),
       )}
     >
-      <div className="mb-6 flex items-start justify-between gap-3 px-1">
+      <div className="mb-6 hidden items-start md:flex justify-between gap-3 px-1">
         <div className={cn("min-w-0", collapsed && "w-full text-center")}>
           {collapsed ? (
             <div className="text-sm font-semibold text-[var(--foreground-strong)]">SC</div>
@@ -58,14 +68,15 @@ export function AppSidebar({ collapsed = false, onToggle }: AppSidebarProps) {
         </button>
       </div>
 
-      <nav className="space-y-2">
+      <nav aria-label="Workspace navigation" className="flex max-w-full gap-1 overflow-x-auto md:block md:space-y-2 md:overflow-visible">
         {primaryItems.map((item) => {
-          const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+          const active = isWorkspaceNavActive(pathname, item.href);
           return (
             <Link
               aria-current={active ? "page" : undefined}
+              aria-label={item.label}
               className={cn(
-                "flex items-center rounded-[12px] px-3 py-2.5 text-sm transition-colors",
+                "flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-[12px] px-3 py-2.5 text-sm transition-colors",
                 collapsed ? "justify-center" : "justify-start",
                 active ? "bg-[var(--background-muted)] text-[var(--foreground-strong)] font-semibold" : sidebarInactiveItemClassName,
               )}
@@ -73,7 +84,8 @@ export function AppSidebar({ collapsed = false, onToggle }: AppSidebarProps) {
               key={item.href}
               title={collapsed ? item.label : undefined}
             >
-              <span>{collapsed ? item.shortLabel : item.label}</span>
+              <span className={collapsed ? "md:hidden" : undefined}>{item.label}</span>
+              {collapsed ? <span aria-hidden="true" className="hidden md:inline">{item.shortLabel}</span> : null}
             </Link>
           );
         })}

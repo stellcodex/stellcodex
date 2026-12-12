@@ -24,7 +24,7 @@ export function AppShell({ children, session }: AppShellProps) {
   const collapsed = useUiStore((state) => state.sidebarCollapsed);
   const toggleSidebarCollapsed = useUiStore((state) => state.toggleSidebarCollapsed);
   const authRedirectingRef = React.useRef(false);
-  const viewerRoute = pathname === "/viewer" || (pathname.startsWith("/files/") && pathname.endsWith("/viewer"));
+  const viewerRoute = (pathname === "/viewer" && Boolean(searchParams.get("id")?.trim())) || (pathname.startsWith("/files/") && pathname.endsWith("/viewer"));
 
   React.useEffect(() => {
     function handleAuthExpired() {
@@ -43,12 +43,12 @@ export function AppShell({ children, session }: AppShellProps) {
 
   return (
     <div className={appShellRootClassName} data-sidebar-state={collapsed ? "collapsed" : "expanded"}>
-      <div className="grid min-h-screen grid-cols-[auto_minmax(0,1fr)]">
-        <AppSidebar collapsed={collapsed} onToggle={toggleSidebarCollapsed} />
+      <div className="grid min-h-screen grid-cols-[minmax(0,1fr)] content-start md:grid-cols-[auto_minmax(0,1fr)]">
+        <AppSidebar collapsed={collapsed} onToggle={toggleSidebarCollapsed} role={session.role} />
         <div className="min-w-0 bg-white">
           <AppHeader userLabel={session.label} />
-          <main className={cn("min-w-0", viewerRoute ? "h-[calc(100vh-73px)] overflow-hidden px-4 py-4" : "px-4 py-6 lg:px-6")}>
-            <div className={cn("w-full", viewerRoute ? "h-full" : "mx-auto max-w-[900px]")}>{children}</div>
+          <main className={cn("min-w-0", viewerRoute ? "min-h-[60svh] px-2 py-2 md:h-[calc(100vh-73px)] md:overflow-hidden md:px-4 md:py-4" : "px-4 py-6 lg:px-6")}>
+            <div className={cn("w-full", viewerRoute ? "h-[60svh] md:h-full" : "mx-auto max-w-[900px]")}>{children}</div>
           </main>
         </div>
       </div>

@@ -41,8 +41,13 @@ export function RecentFilesTable({ files }: RecentFilesTableProps) {
             <td className="px-4 py-3">{formatDateTime(file.createdAt)}</td>
             <td className="px-4 py-3 text-right">
               <Link className="text-sm font-medium" href={`/files/${encodeURIComponent(file.fileId)}`}>
-                Open
+                Details
               </Link>
+              {["ready", "succeeded"].includes(file.status.toLowerCase()) ? (
+                <Link className="ml-3 inline-block whitespace-nowrap text-sm font-medium underline" href={`/files/${encodeURIComponent(file.fileId)}/viewer`}>
+                  View in 3D
+                </Link>
+              ) : null}
             </td>
           </tr>
         ))}
