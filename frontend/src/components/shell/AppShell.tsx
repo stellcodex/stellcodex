@@ -43,7 +43,7 @@ export function AppShell({ children, session }: AppShellProps) {
 
   return (
     <div className={appShellRootClassName} data-sidebar-state={collapsed ? "collapsed" : "expanded"}>
-      <div className="grid min-h-screen grid-cols-[minmax(0,1fr)] content-start md:grid-cols-[auto_minmax(0,1fr)]">
+      <div className="grid min-h-screen grid-cols-[auto_minmax(0,1fr)]">
         <AppSidebar collapsed={collapsed} onToggle={toggleSidebarCollapsed} role={session.role} />
         <div className="min-w-0 bg-white">
           <AppHeader userLabel={session.label} />
