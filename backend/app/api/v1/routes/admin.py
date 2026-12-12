@@ -246,7 +246,11 @@ def admin_users(db: Session = Depends(get_db)):
 
 
 def _set_admin_member_access(user_id: str, db: Session, principal: Principal, *, active: bool):
-    user = db.get(User, user_id)
+    try:
+        user_uuid = UUID(user_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="User not found")
+    user = db.get(User, user_uuid)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     if str(user.id) == principal.user_id or normalize_role(user.role) == "admin":
