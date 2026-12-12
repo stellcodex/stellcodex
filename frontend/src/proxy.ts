@@ -8,7 +8,7 @@ import {
   isProtectedPath,
   isSignInPath,
   normalizeOrigin,
-  resolveApiBase,
+  resolveServerApiBase,
   sanitizeNextPath,
 } from "@/lib/auth/session";
 
@@ -35,7 +35,7 @@ function buildSignedOutResponse() {
 
 async function resolveRequestSession(request: NextRequest) {
   const origin = normalizeOrigin(request.nextUrl.origin);
-  const apiBase = resolveApiBase(origin);
+  const apiBase = resolveServerApiBase(origin);
   return fetchSessionState(apiBase, request.headers.get("cookie"));
 }
 

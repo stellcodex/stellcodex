@@ -1,3 +1,4 @@
+import { resolveServerApiBase } from "../lib/auth/session";
 import { sectionCoordinate, stepZoomDistance } from "../lib/viewer/controls";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -202,6 +203,11 @@ async function checkRetryKeepsFileIdentity() {
 }
 
 const checks: Array<[string, () => void | Promise<void>]> = [
+  ["server auth keeps using the trusted backend when the public port differs", () => {
+    assert.equal(resolveServerApiBase("http://localhost:3420", "http://backend:8000"), "http://backend:8000/api/v1");
+    assert.equal(resolveServerApiBase("https://stellcodex.example", "https://api.stellcodex.example/api/v1"), "https://api.stellcodex.example/api/v1");
+    assert.notEqual(resolveServerApiBase("https://stellcodex.example", "https://name:pass@untrusted.invalid"), "https://untrusted.invalid/api/v1");
+  }],
   ["mobile STEP download keeps its CAD classification", async () => {
     assert.equal(await resolveStepUploadFilename(new File(["ISO-10303-21;\nHEADER;"], "lavabo.STEP.txt")), "lavabo.STEP");
     assert.equal(await resolveStepUploadFilename(new File(["ordinary notes"], "notes.txt")), "notes.txt");
