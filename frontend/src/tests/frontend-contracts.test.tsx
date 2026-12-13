@@ -16,6 +16,7 @@ import { VersionsTable } from "../components/files/VersionsTable";
 import { WorkflowSummaryCard } from "../components/files/WorkflowSummaryCard";
 import { ApprovalPanel } from "../components/intelligence/ApprovalPanel";
 import { DecisionPanel } from "../components/intelligence/DecisionPanel";
+import { ExplorerFilePane } from "../components/projects/ExplorerFilePane";
 import { ProjectFilesTable } from "../components/projects/ProjectFilesTable";
 import { ProjectTable } from "../components/projects/ProjectTable";
 import { ViewerEntry } from "../components/viewer/ViewerEntry";
@@ -526,6 +527,14 @@ const checks: Array<[string, () => void | Promise<void>]> = [
     assert.match(html, /href="\/projects\/test%2Fproject"/);
     assert.match(html, /2 dosya/);
     assert.doesNotMatch(html, /test\/project/);
+  }],
+
+  ["explorer opens with real file rows and no speculative actions", () => {
+    const html = renderToStaticMarkup(<ExplorerFilePane files={[{ fileId: "fixture-id", originalFilename: "Hazır.model.step", status: "ready", kind: "3d", mode: null, createdAt: null }]} onShare={() => undefined} />);
+    assert.match(html, /Hazır.model.step/);
+    assert.match(html, /aria-controls="explorer-details"/);
+    assert.match(html, /Listeden bir dosya seç/);
+    assert.doesNotMatch(html, /href="[^"]*fixture-id|>3B aç<|>Paylaş</);
   }],
 
   ["viewer-route-shell-contract", () => {

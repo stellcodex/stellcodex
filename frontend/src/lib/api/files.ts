@@ -21,8 +21,9 @@ export async function listRecentFiles(limit = 8) {
   return payload.items ?? [];
 }
 
-export async function getFile(fileId: string) {
+export async function getFile(fileId: string, signal?: AbortSignal) {
   return apiJson<RawFileDetail>(`/files/${encodeURIComponent(fileId)}`, {
+    signal,
     headers: await getAuthHeaders(),
   });
 }

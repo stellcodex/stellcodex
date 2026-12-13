@@ -54,6 +54,7 @@ export function useProjects() {
 
   return {
     projects: filteredProjects,
+    allProjects: projects,
     loading,
     error,
     refresh,

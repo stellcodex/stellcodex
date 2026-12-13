@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 
 import { cn } from "@/lib/utils";
 
-const primaryNavItems = [
+export const primaryNavItems = [
   { href: "/dashboard", label: "Dashboard", shortLabel: "DA" },
   { href: "/projects", label: "Projects", shortLabel: "PR" },
   { href: "/viewer", label: "Viewer", shortLabel: "VI" },
