@@ -5,6 +5,7 @@ import * as React from "react";
 
 import { listFiles } from "@/lib/api/files";
 import type { RawFileSummary } from "@/lib/contracts/files";
+import { ViewerUpload } from "./ViewerUpload";
 
 function readyModels(rows: RawFileSummary[]) {
   return rows.filter((row) => row.kind === "3d" && row.status === "ready" && Boolean(row.gltf_url));
@@ -35,9 +36,10 @@ export function ViewerEntry() {
       </header>
       <div className="flex flex-wrap gap-3">
         <Link className="rounded-lg bg-slate-900 px-4 py-3 text-sm font-semibold text-white" href="/ornek-cad">3B örneği aç</Link>
-        <Link className="rounded-lg border border-slate-300 px-4 py-3 text-sm font-medium" href="/dashboard">Dosya yükle</Link>
+        <a className="rounded-lg border border-slate-300 px-4 py-3 text-sm font-medium" href="#dosya-yukle">Dosya yükle</a>
         <Link className="rounded-lg border border-slate-300 px-4 py-3 text-sm font-medium" href="/files">Dosyalarıma git</Link>
       </div>
+      <ViewerUpload />
       <div aria-live="polite" className="rounded-lg border border-slate-200 p-4">
         <h2 className="mb-2 text-sm font-semibold">Açılmaya hazır modeller</h2>
         {state === "loading" ? <p className="text-sm text-slate-600">Dosyalar getiriliyor…</p> : null}

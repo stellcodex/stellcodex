@@ -17,6 +17,8 @@ import { WorkflowSummaryCard } from "../components/files/WorkflowSummaryCard";
 import { ApprovalPanel } from "../components/intelligence/ApprovalPanel";
 import { DecisionPanel } from "../components/intelligence/DecisionPanel";
 import { ProjectFilesTable } from "../components/projects/ProjectFilesTable";
+import { ProjectTable } from "../components/projects/ProjectTable";
+import { ViewerEntry } from "../components/viewer/ViewerEntry";
 import { ViewerIntelligencePanel } from "../components/product/ViewerIntelligencePanel";
 import { shouldHandleSessionExpiry } from "../lib/api/fetch";
 import { sanitizeNextPath } from "../lib/auth/session";
@@ -509,6 +511,21 @@ const checks: Array<[string, () => void | Promise<void>]> = [
     }
     const post = await proxy(new NextRequest("https://stellcodex.com/sign-in", { method: "POST" }));
     assert.equal(post.headers.get("location"), null);
+  }],
+
+  ["viewer keeps new uploads on the same screen", () => {
+    const html = renderToStaticMarkup(<ViewerEntry />);
+    assert.match(html, /href="#dosya-yukle"/);
+    assert.match(html, /id="dosya-yukle"/);
+    assert.doesNotMatch(html, /href="\/dashboard"/);
+  }],
+
+  ["project folders open the real project route", () => {
+    const html = renderToStaticMarkup(<ProjectTable projects={[{ projectId: "test/project", name: "Örnek proje", fileCount: 2, updatedAt: null, files: [] }]} />);
+    assert.match(html, /Proje klasörleri/);
+    assert.match(html, /href="\/projects\/test%2Fproject"/);
+    assert.match(html, /2 dosya/);
+    assert.doesNotMatch(html, /test\/project/);
   }],
 
   ["viewer-route-shell-contract", () => {

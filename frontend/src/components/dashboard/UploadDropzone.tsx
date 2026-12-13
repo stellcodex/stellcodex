@@ -17,7 +17,11 @@ export function UploadDropzone({ busy, onUpload, uploads }: UploadDropzoneProps)
 
   async function handleFiles(list: FileList | null) {
     if (!list?.[0]) return;
-    await onUpload(list[0]);
+    try {
+      await onUpload(list[0]);
+    } catch {
+      // The caller records the failure in the visible upload queue.
+    }
   }
 
   return (
@@ -69,8 +73,12 @@ export function UploadDropzone({ busy, onUpload, uploads }: UploadDropzoneProps)
               <div className="flex items-center justify-between gap-4">
                 <div>
                   <div className="text-sm font-medium">{upload.fileName}</div>
-                  <div className="text-xs text-[var(--foreground-muted)]">
-                    {upload.status === "success" && upload.fileId ? `file_id: ${upload.fileId}` : upload.error || upload.status}
+                  <div aria-live="polite" className="text-xs text-[var(--foreground-muted)]">
+                    {upload.status === "success" ? "Dosya alındı. Modelin durumu ayrıca gösterilir."
+                      : upload.status === "verifying" ? "Dosya gönderildi. Sunucu yanıtı bekleniyor."
+                      : upload.status === "failed" ? (upload.error || "Dosya yüklenemedi.")
+                      : upload.status === "uploading" ? "Dosya gönderiliyor…"
+                      : "Sırada"}
                   </div>
                 </div>
                 <div className="text-sm font-medium">{upload.progress}%</div>

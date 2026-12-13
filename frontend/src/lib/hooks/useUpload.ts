@@ -20,18 +20,26 @@ export function useUpload() {
       progress: 0,
       status: "queued",
     });
+    let transferred = 0;
     try {
       const result = await uploadFile(file, {
         projectId,
-        onProgress: ({ fileId, progress }) => {
+        onProgress: ({ progress }) => {
+          transferred = Math.max(transferred, progress);
           upsertItem({
             localId,
             fileName: file.name,
-            progress,
-            status: progress >= 100 ? "success" : "uploading",
-            fileId,
+            progress: Math.min(transferred, 99),
+            status: transferred === 100 ? "verifying" : "uploading",
           });
         },
+      });
+      upsertItem({
+        localId,
+        fileName: file.name,
+        progress: 100,
+        status: "success",
+        fileId: result.file_id,
       });
       setActiveFileId(result.file_id);
       return result.file_id;
@@ -41,7 +49,7 @@ export function useUpload() {
       upsertItem({
         localId,
         fileName: file.name,
-        progress: 100,
+        progress: Math.min(transferred, 99),
         status: "failed",
         error: message,
       });

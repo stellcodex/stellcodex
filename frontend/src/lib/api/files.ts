@@ -5,7 +5,6 @@ import { getAuthHeaders } from "./session";
 
 export interface UploadProgressEvent {
   progress: number;
-  fileId?: string;
 }
 
 export async function listFiles() {
@@ -62,25 +61,29 @@ export async function uploadFile(
     request.open("POST", `${getApiBase()}/files/upload`);
     request.withCredentials = true;
     request.responseType = "json";
+    request.timeout = 60_000;
     request.upload.addEventListener("progress", (event) => {
-      if (!event.lengthComputable) return;
+      if (!event.lengthComputable || event.total <= 0) return;
       options?.onProgress?.({
-        progress: Math.round((event.loaded / event.total) * 100),
+        progress: Math.min(100, Math.floor((event.loaded / event.total) * 100)),
       });
     });
-    request.onerror = () => reject(new Error("The upload request failed."));
+    request.onerror = () => reject(new Error("Yükleme bağlantısı kesildi. Tekrar göndermeden önce dosya listesini kontrol et."));
+    request.ontimeout = () => reject(new Error("Sunucu 60 saniyede yanıt vermedi. Tekrar göndermeden önce dosya listesini kontrol et."));
     request.onload = () => {
       const payload = (request.response || {}) as { file_id?: unknown; detail?: unknown };
       if (request.status < 200 || request.status >= 300) {
-        reject(new Error(typeof payload.detail === "string" ? payload.detail : "The upload failed."));
+        const renderedError = request.status === 413 ? "Dosya bu yükleme yolunun boyut sınırını aşıyor."
+          : request.status === 503 ? "Yükleme hizmeti şu anda kullanılamıyor."
+          : typeof payload.detail === "string" ? payload.detail : "Sunucu dosyayı kabul etmedi.";
+        reject(new Error(renderedError));
         return;
       }
-      const fileId = typeof payload.file_id === "string" ? payload.file_id : null;
+      const fileId = typeof payload.file_id === "string" && payload.file_id.trim() ? payload.file_id : null;
       if (!fileId) {
         reject(new Error("The upload response did not include a file_id."));
         return;
       }
-      options?.onProgress?.({ progress: 100, fileId });
       resolve({ file_id: fileId });
     };
     request.send(formData);
