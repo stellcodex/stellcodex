@@ -24,12 +24,13 @@ export function getSidebarWidthClass(collapsed: boolean) {
 
 export interface AppSidebarProps {
   collapsed?: boolean;
+  showAdmin?: boolean;
   onToggle?: () => void;
 }
 
-export function AppSidebar({ collapsed = false, onToggle }: AppSidebarProps) {
+export function AppSidebar({ collapsed = false, showAdmin = false, onToggle }: AppSidebarProps) {
   const pathname = usePathname();
-  const primaryItems = primaryNavItems;
+  const primaryItems = primaryNavItems.filter((item) => showAdmin || item.href !== "/admin");
 
   return (
     <aside

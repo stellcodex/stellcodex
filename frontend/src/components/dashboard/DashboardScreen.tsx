@@ -7,6 +7,7 @@ import { AdminFailedJobsTable } from "@/components/admin/AdminFailedJobsTable";
 import { AdminQueuesTable } from "@/components/admin/AdminQueuesTable";
 import { Card } from "@/components/primitives/Card";
 import { EmptyState } from "@/components/primitives/EmptyState";
+import { DashboardOpsContext } from "@/components/shell/AppShell";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { RouteErrorState } from "@/components/states/RouteErrorState";
 import { RouteLoadingState } from "@/components/states/RouteLoadingState";
@@ -23,6 +24,7 @@ import { UploadDropzone } from "./UploadDropzone";
 
 export function DashboardScreen() {
   const router = useRouter();
+  const canReadAdminOps = React.useContext(DashboardOpsContext);
   const { projects, loading: projectsLoading, error: projectsError, refresh: refreshProjects } = useProjects();
   const { items, upload, error: uploadError } = useUpload();
   const [files, setFiles] = React.useState<ReturnType<typeof mapFileRecord>[]>([]);
@@ -47,6 +49,7 @@ export function DashboardScreen() {
   }, []);
 
   const refreshOps = React.useCallback(async () => {
+    if (!canReadAdminOps) return;
     setOpsLoading(true);
     setOpsError(null);
     try {
@@ -60,7 +63,7 @@ export function DashboardScreen() {
     } finally {
       setOpsLoading(false);
     }
-  }, []);
+  }, [canReadAdminOps]);
 
   React.useEffect(() => {
     void refreshFiles();
@@ -70,7 +73,7 @@ export function DashboardScreen() {
     void refreshOps();
   }, [refreshOps]);
 
-  if (projectsLoading && filesLoading && opsLoading) {
+  if (projectsLoading && filesLoading && (!canReadAdminOps || opsLoading)) {
     return <RouteLoadingState title="Loading dashboard" />;
   }
 
@@ -103,9 +106,11 @@ export function DashboardScreen() {
     { label: "Ready", value: String(readyFiles) },
     { label: "Processing", value: String(activeFiles) },
     { label: "Failed", value: String(failedFiles) },
+    ...(canReadAdminOps ? [
     { label: "Queued jobs", value: opsError ? "Unavailable" : String(queuedJobs) },
     { label: "Started jobs", value: opsError ? "Unavailable" : String(startedJobs) },
     { label: "Failed jobs", value: opsError ? "Unavailable" : String(failedJobCount) },
+    ] : []),
   ];
 
   return (
@@ -135,7 +140,7 @@ export function DashboardScreen() {
             </div>
           ))}
         </dl>
-        {opsError ? (
+        {canReadAdminOps && opsError ? (
           <div className="mt-4 rounded-[12px] border border-[#eeeeee] px-4 py-3 text-sm text-[var(--foreground-muted)]">
             Queue and recent job details are not available for this session: {opsError}
           </div>
@@ -147,6 +152,7 @@ export function DashboardScreen() {
       <Card description="Latest files and worker outputs returned by the files API." title="Recent files">
         <RecentFilesTable files={files} />
       </Card>
+      {canReadAdminOps ? <>
       <Card description="The current safe jobs surface comes from admin queue failures only." title="Recent jobs">
         {opsLoading ? (
           <EmptyState description="Recent job data is loading." title="Loading jobs" />
@@ -165,6 +171,7 @@ export function DashboardScreen() {
           <AdminQueuesTable queues={queues} />
         )}
       </Card>
+      </> : null}
     </div>
   );
 }

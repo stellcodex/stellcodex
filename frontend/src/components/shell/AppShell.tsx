@@ -11,6 +11,8 @@ import { useUiStore } from "@/lib/stores/uiStore";
 import { AppHeader } from "./AppHeader";
 import { AppSidebar } from "./AppSidebar";
 
+export const DashboardOpsContext = React.createContext(false);
+
 export const appShellRootClassName = "min-h-screen bg-white text-[var(--foreground-default)]";
 
 export interface AppShellProps {
@@ -44,11 +46,11 @@ export function AppShell({ children, session }: AppShellProps) {
   return (
     <div className={appShellRootClassName} data-sidebar-state={collapsed ? "collapsed" : "expanded"}>
       <div className="grid min-h-screen grid-cols-[auto_minmax(0,1fr)]">
-        <AppSidebar collapsed={collapsed} onToggle={toggleSidebarCollapsed} />
+        <AppSidebar showAdmin={session.role === "admin"} collapsed={collapsed} onToggle={toggleSidebarCollapsed} />
         <div className="min-w-0 bg-white">
           <AppHeader userLabel={session.label} />
           <main className={cn("min-w-0", viewerRoute ? "h-[calc(100vh-73px)] overflow-hidden px-4 py-4" : "px-4 py-6 lg:px-6")}>
-            <div className={cn("w-full", viewerRoute ? "h-full" : "mx-auto max-w-[900px]")}>{children}</div>
+            <div className={cn("w-full", viewerRoute ? "h-full" : "mx-auto max-w-[900px]")}><DashboardOpsContext.Provider value={session.role === "admin"}>{children}</DashboardOpsContext.Provider></div>
           </main>
         </div>
       </div>

@@ -312,7 +312,9 @@ const checks: Array<[string, () => void | Promise<void>]> = [
 
   ["session-expiry-routing-contract", () => {
   assert.equal(shouldHandleSessionExpiry("/projects", 401), true);
-  assert.equal(shouldHandleSessionExpiry("/files/scx_test-file-id", 403), true);
+  assert.equal(shouldHandleSessionExpiry("/files/scx_test-file-id", 403), false);
+  assert.equal(shouldHandleSessionExpiry("/admin/queues", 403), false);
+  assert.equal(shouldHandleSessionExpiry("/admin/queues/failed", 403), false);
   assert.equal(shouldHandleSessionExpiry("/auth/login", 401), false);
   assert.equal(shouldHandleSessionExpiry("/auth/register", 401), false);
   assert.equal(shouldHandleSessionExpiry("/s/token", 403), false);
