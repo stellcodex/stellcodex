@@ -3,6 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { NextRequest } from "next/server";
+import { proxy } from "../proxy";
 
 import { AdminAuditTable } from "../components/admin/AdminAuditTable";
 import { AdminHealthPanel } from "../components/admin/AdminHealthPanel";
@@ -495,6 +497,18 @@ const checks: Array<[string, () => void | Promise<void>]> = [
   assert.match(html, /Event/);
   assert.equal(html.includes("private-bucket"), false);
   assert.equal(html.includes("object_key"), false);
+  }],
+
+  ["production OAuth begins on the callback host, preserving the requested page", async () => {
+    const bare = await proxy(new NextRequest("https://stellcodex.com/sign-in?next=%2Fprojects"));
+    assert.equal(bare.status, 307);
+    assert.equal(bare.headers.get("location"), "https://www.stellcodex.com/sign-in?next=%2Fprojects");
+    for (const origin of ["https://www.stellcodex.com", "http://localhost:3010", "https://preview.example.test"]) {
+      const response = await proxy(new NextRequest(`${origin}/sign-in`));
+      assert.equal(response.headers.get("location"), null);
+    }
+    const post = await proxy(new NextRequest("https://stellcodex.com/sign-in", { method: "POST" }));
+    assert.equal(post.headers.get("location"), null);
   }],
 
   ["viewer-route-shell-contract", () => {

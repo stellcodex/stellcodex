@@ -28,46 +28,23 @@ export function SignInScreen({ authCode, nextPath }: SignInScreenProps) {
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [message, setMessage] = React.useState<string | null>(resolveAuthMessage(authCode));
-  const [googleReady, setGoogleReady] = React.useState(false);
-  const [googleLoading, setGoogleLoading] = React.useState(true);
-  const [googleMessage, setGoogleMessage] = React.useState<string | null>(null);
+  const googleNavigation = React.useRef(false);
+  const [googleStarting, setGoogleStarting] = React.useState(false);
   const [isPending, startTransition] = React.useTransition();
 
   React.useEffect(() => {
-    let active = true;
-
-    async function checkGoogleAvailability() {
-      setGoogleLoading(true);
-      try {
-        const response = await fetch("/google-auth/availability", {
-          cache: "no-store",
-          credentials: "include",
-        });
-        const payload = (await response.json().catch(() => null)) as { available?: unknown; message?: unknown } | null;
-        if (!active) return;
-        const available = payload?.available === true;
-        const detail = typeof payload?.message === "string" ? payload.message : null;
-        setGoogleReady(available);
-        setGoogleMessage(available ? null : detail || "Google sign-in is unavailable.");
-      } catch {
-        if (!active) return;
-        setGoogleReady(false);
-        setGoogleMessage("Google sign-in availability could not be verified.");
-      } finally {
-        if (active) {
-          setGoogleLoading(false);
-        }
-      }
-    }
-
-    void checkGoogleAvailability();
-    return () => {
-      active = false;
+    const restore = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      googleNavigation.current = false;
+      setGoogleStarting(false);
     };
+    window.addEventListener("pageshow", restore);
+    return () => window.removeEventListener("pageshow", restore);
   }, []);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (googleNavigation.current) return;
     setMessage(null);
 
     try {
@@ -83,12 +60,18 @@ export function SignInScreen({ authCode, nextPath }: SignInScreenProps) {
   }
 
   function handleGoogleSignIn() {
-    if (!googleReady) {
-      setMessage(googleMessage || "Google sign-in is unavailable.");
-      return;
-    }
+    if (googleNavigation.current) return;
+    googleNavigation.current = true;
+    setGoogleStarting(true);
+    setMessage(null);
     const search = new URLSearchParams({ next: nextPath });
-    window.location.assign(`${getApiBase()}/auth/google/start?${search.toString()}`);
+    try {
+      window.location.assign(`${getApiBase()}/auth/google/start?${search.toString()}`);
+    } catch {
+      googleNavigation.current = false;
+      setGoogleStarting(false);
+      setMessage("Could not open Google. Try again.");
+    }
   }
 
   return (
@@ -132,17 +115,16 @@ export function SignInScreen({ authCode, nextPath }: SignInScreenProps) {
               </div>
 
               <div className="flex flex-wrap gap-2">
-                <Button disabled={isPending} size="sm" type="submit" variant="primary">
+                <Button disabled={isPending || googleStarting} size="sm" type="submit" variant="primary">
                   {isPending ? "Signing in..." : "Sign in"}
                 </Button>
-                <Button disabled={isPending || googleLoading || !googleReady} onClick={handleGoogleSignIn} size="sm" type="button" variant="secondary">
-                  {googleLoading ? "Checking Google..." : googleReady ? "Continue with Google" : "Google unavailable"}
+                <Button disabled={isPending || googleStarting} onClick={handleGoogleSignIn} size="sm" type="button" variant="secondary">
+                  {googleStarting ? "Opening Google..." : "Continue with Google"}
                 </Button>
               </div>
             </form>
 
             {nextPath !== "/dashboard" ? <div className="text-sm text-[var(--foreground-muted)]">Next: {nextPath}</div> : null}
-            {!googleLoading && googleMessage ? <div className="text-sm text-[var(--foreground-muted)]">{googleMessage}</div> : null}
             {message ? <div className="text-sm text-[var(--foreground-default)]">{message}</div> : null}
           </div>
         </Card>
