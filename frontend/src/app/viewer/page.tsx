@@ -1,4 +1,5 @@
 import { ViewerWorkspace } from "@/components/product/ViewerWorkspace";
+import { ViewerEntry } from "@/components/viewer/ViewerEntry";
 import { AppShell } from "@/components/shell/AppShell";
 import { RouteErrorState } from "@/components/states/RouteErrorState";
 import { mapSessionUser } from "@/lib/mappers/authMappers";
@@ -33,12 +34,7 @@ export default async function ViewerPage({ searchParams }: ViewerPageProps) {
       {fileId ? (
         <ViewerWorkspace fileId={fileId} />
       ) : (
-        <div className="mx-auto max-w-[900px] py-6">
-          <RouteErrorState
-            description="Provide a file_id with /viewer?id={file_id} to open the workstation."
-            title="Viewer unavailable"
-          />
-        </div>
+        <ViewerEntry />
       )}
     </AppShell>
   );
