@@ -28,7 +28,7 @@ from app.models.orchestrator import OrchestratorSession
 from app.queue import get_queue
 from app.services.audit import log_event
 from app.services.file_versions import sync_current_file_version
-from app.services.orchestra_client import sync_orchestrator_file
+from app.services.orchestra_client import notify_orchestrator_file_ready, sync_orchestrator_file
 from app.services.rule_configs import load_hybrid_v1_config
 from app.services.stell_ai_client import decide_with_stell_ai
 from app.services.tenants import ensure_owner_tenant_id
@@ -729,7 +729,7 @@ def convert_file(file_id: str):
             sync_current_file_version(db, f, created_by_user_id=str(f.owner_user_id) if f.owner_user_id else None)
             log_event(db, "job.succeeded", file_id=f.file_id, data={"kind": kind, "mode": mode})
             db.commit()
-            sync_orchestrator_file(f.file_id)
+            notify_orchestrator_file_ready(f.file_id)
             return {"status": "ready", "kind": kind, "mode": mode}
 
         _mark_failed(db, f, "Required artifacts missing for ready contract", stage="finalize")

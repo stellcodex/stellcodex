@@ -36,6 +36,8 @@ export function SignInScreen({ authCode, nextPath }: SignInScreenProps) {
   const [googleLoading, setGoogleLoading] = React.useState(true);
   const [googleMessage, setGoogleMessage] = React.useState<string | null>(null);
   const [isPending, startTransition] = React.useTransition();
+  const [submitting, setSubmitting] = React.useState(false);
+  const busy = isPending || submitting;
 
   React.useEffect(() => {
     let active = true;
@@ -72,6 +74,8 @@ export function SignInScreen({ authCode, nextPath }: SignInScreenProps) {
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
+    setSubmitting(true);
     setMessage(null);
 
     try {
@@ -83,6 +87,8 @@ export function SignInScreen({ authCode, nextPath }: SignInScreenProps) {
       });
     } catch (caughtError) {
       setMessage(caughtError instanceof Error ? caughtError.message : "Sign-in failed.");
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -95,9 +101,9 @@ export function SignInScreen({ authCode, nextPath }: SignInScreenProps) {
   }
 
   return (
-    <main className="min-h-dvh bg-slate-50 px-4 py-6 sm:px-8 lg:grid lg:place-items-center lg:py-10">
+    <main className="min-h-dvh bg-slate-50 px-4 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-8 lg:grid lg:place-items-center lg:py-10">
       <div className="mx-auto grid w-full max-w-md gap-4 lg:max-w-4xl lg:grid-cols-[1fr_1fr] lg:gap-8">
-        <section className="relative overflow-hidden rounded-2xl bg-slate-950 px-5 py-5 text-white sm:px-7 lg:flex lg:min-h-[430px] lg:flex-col lg:justify-between lg:px-8 lg:py-8">
+        <section className="relative overflow-hidden rounded-3xl bg-[radial-gradient(ellipse_at_90%_10%,#193450,#020617_70%)] px-5 py-5 text-white sm:px-7 lg:flex lg:min-h-[430px] lg:flex-col lg:justify-between lg:px-8 lg:py-8">
           <div>
             <span className="inline-flex items-center rounded-lg border border-white/20 px-2.5 py-1 text-xs font-semibold tracking-[0.15em]">STELLCODEX</span>
             <h1 className="mt-4 text-[1.65rem] font-semibold leading-tight tracking-tight lg:text-4xl">{adminMode ? "Administration" : "CAD workspace"}</h1>
@@ -115,12 +121,12 @@ export function SignInScreen({ authCode, nextPath }: SignInScreenProps) {
         <div className="min-w-0 space-y-4 lg:self-center">
 
         <nav aria-label="Sign-in destination" className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-white p-1">
-          <Link aria-current={!adminMode ? "page" : undefined} className={`rounded-lg px-2.5 py-2.5 text-center text-sm font-medium ${!adminMode ? "bg-blue-50 text-blue-800" : "text-slate-600"}`} href="/sign-in">Member sign-in</Link>
-          <Link aria-current={adminMode ? "page" : undefined} className={`rounded-lg px-2.5 py-2.5 text-center text-sm font-medium ${adminMode ? "bg-blue-50 text-blue-800" : "text-slate-600"}`} href="/sign-in?next=%2Fadmin">Admin sign-in</Link>
+          <Link aria-current={!adminMode ? "page" : undefined} className={`rounded-lg px-2.5 py-2.5 text-center text-sm font-medium min-h-11 ${!adminMode ? "bg-blue-50 text-blue-800" : "text-slate-600"}`} href="/sign-in">Member sign-in</Link>
+          <Link aria-current={adminMode ? "page" : undefined} className={`rounded-lg px-2.5 py-2.5 text-center text-sm font-medium min-h-11 ${adminMode ? "bg-blue-50 text-blue-800" : "text-slate-600"}`} href="/sign-in?next=%2Fadmin">Admin sign-in</Link>
         </nav>
         <Card title={adminMode ? "Admin sign-in" : "Member sign-in"}>
           <div className="space-y-4">
-            <Button className="min-h-11 w-full" disabled={isPending || googleLoading || !googleReady} onClick={handleGoogleSignIn} type="button" variant="primary">
+            <Button className="min-h-11 w-full" disabled={busy || googleLoading || !googleReady} onClick={handleGoogleSignIn} type="button" variant="primary">
               {googleLoading ? "Checking Google…" : googleReady ? "Continue with Google" : "Google unavailable"}
             </Button>
             {!googleLoading && googleMessage ? <p className="text-sm text-slate-600" role="status">{googleMessage}</p> : null}
@@ -158,8 +164,8 @@ export function SignInScreen({ authCode, nextPath }: SignInScreenProps) {
                 />
               </div>
 
-              <Button className="min-h-11 w-full" disabled={isPending} type="submit" variant="secondary">
-                {isPending ? "Signing in…" : "Sign in with password"}
+              <Button className="min-h-11 w-full" disabled={busy} type="submit" variant="secondary">
+                {busy ? "Signing in…" : "Sign in with password"}
               </Button>
             </form>
             </details>

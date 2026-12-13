@@ -15,8 +15,8 @@ export interface ViewerToolbarProps {
 export function ViewerToolbar({ file, onOpenShare, onToggleFullscreen }: ViewerToolbarProps) {
   const filePath = `/files/${encodeURIComponent(file.fileId)}`;
   return (
-    <div className="flex min-w-0 items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2">
-      <div className="min-w-0 space-y-1">
+    <div className="viewer-file-toolbar flex min-w-0 items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2">
+      <div className="viewer-file-heading min-w-0 space-y-1">
         <h2 className="truncate text-sm font-semibold text-slate-900 sm:text-base" title={file.originalName}>{file.originalName}</h2>
         <FileStatusBadge status={file.status} />
       </div>

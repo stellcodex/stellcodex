@@ -171,3 +171,31 @@ def test_initial_signature_probe_reads_only_fixed_prefix():
     source.open.assert_called_once_with("rb")
     stream.read.assert_called_once_with(5_000_000)
     source.read_bytes.assert_not_called()
+
+def test_orchestra_outage_does_not_reclassify_converted_geometry(runtime):
+    db, store, _, _ = runtime
+    row = queued_file()
+    row.original_filename = STEP.name
+    db.query.return_value.filter.return_value.first.return_value = row
+    store.download_file.side_effect = lambda _bucket, _key, dest: shutil.copyfile(STEP, dest)
+    store.get_object.return_value = {"Body": MagicMock()}
+    with (
+        patch.object(tasks, "SessionLocal", return_value=db),
+        patch.object(tasks, "get_s3_client", return_value=store),
+        patch.object(tasks, "load_hybrid_v1_config", return_value=({}, "test")),
+        patch.object(tasks, "sync_current_file_version"),
+        patch.object(tasks, "decide_with_stell_ai", return_value={}),
+        patch.object(tasks, "_hybrid_artifacts_if_step", return_value=(None, None)),
+        patch.object(tasks, "_convert_with_occt", side_effect=lambda _src, out: bool(out.write_bytes(mesh_glb()))),
+        patch.object(tasks, "_geometry_meta", return_value={"part_count": 1}),
+        patch.object(tasks, "log_event") as events,
+        patch("app.services.orchestra_client.proxy_orchestra", side_effect=HTTPException(503, "unavailable")) as orchestra,
+        patch.object(files, "_get_file_by_identifier", return_value=row),
+    ):
+        assert tasks.convert_file(row.file_id)["status"] == "ready"
+        orchestra.assert_called_once()
+        assert row.status == "ready"
+        assert row.meta["stage"] == "ready"
+        assert row.meta["decision_json"] == {}
+        assert files.download_gltf(row.file_id, db, PRINCIPAL).media_type == "model/gltf-binary"
+        assert not any(call.args[1] == "job.failed" for call in events.call_args_list)

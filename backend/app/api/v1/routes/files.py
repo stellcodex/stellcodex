@@ -35,7 +35,6 @@ from app.security.deps import get_current_principal, Principal
 from app.services.dxf import load_doc, manifest_from_doc, render_svg
 from app.services.audit import log_event
 from app.services.file_versions import create_new_file_version, list_file_versions as list_version_rows, sync_current_file_version
-from app.services.orchestra_client import sync_orchestrator_file
 from app.services.rule_configs import RuleConfigMissingError, load_hybrid_v1_config
 from app.services.stell_ai_client import decide_with_stell_ai
 from app.services.tenants import ensure_owner_tenant_id
@@ -771,7 +770,6 @@ def _start_upload_processing(db: Session, f: UploadFileModel, principal: Princip
     public_id = _public_file_id(file_id)
     prior_job_id = (f.meta or {}).get("job_id")
     try:
-        sync_orchestrator_file(file_id)
         job_id = enqueue_convert_file(file_id)
         if not isinstance(job_id, str) or not job_id.strip():
             raise RuntimeError("Conversion queue returned no job ID")

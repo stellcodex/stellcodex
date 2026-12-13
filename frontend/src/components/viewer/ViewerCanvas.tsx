@@ -246,16 +246,16 @@ export function ViewerCanvas({
   }
 
   return (
-    <div className="flex h-full min-h-[330px] flex-col overflow-hidden rounded-[12px] border border-[#eeeeee] bg-white">
-      <div aria-label="3D view controls" role="group" className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 bg-white p-2">
-        <button aria-label="Zoom in" className="min-h-11 min-w-11 rounded-lg border px-2" onClick={() => setZoomRequest({ direction: "in" })} type="button">+</button>
-        <button aria-label="Zoom out" className="min-h-11 min-w-11 rounded-lg border px-2" onClick={() => setZoomRequest({ direction: "out" })} type="button">−</button>
+    <div className="viewer-canvas-frame flex h-full min-h-[330px] flex-col xl:min-h-0 overflow-hidden rounded-[12px] border border-[#eeeeee] bg-white">
+      <div aria-label="3D view controls" role="group" className="viewer-controls flex flex-wrap items-center gap-1 border-b border-slate-200 bg-white p-2 sm:gap-1.5">
+        <button aria-label="Zoom in" className="min-h-11 min-w-11 rounded-lg border border-slate-200 bg-slate-50 px-2 text-base font-semibold hover:bg-sky-50" onClick={() => setZoomRequest({ direction: "in" })} type="button">+</button>
+        <button aria-label="Zoom out" className="min-h-11 min-w-11 rounded-lg border border-slate-200 bg-slate-50 px-2 text-base font-semibold hover:bg-sky-50" onClick={() => setZoomRequest({ direction: "out" })} type="button">−</button>
         {onFitModel ? <button className="min-h-11 rounded-lg border border-slate-200 px-2.5 text-sm" onClick={onFitModel} type="button">Fit</button> : null}
         <button aria-pressed={section.enabled} className={`min-h-11 rounded-lg border px-2.5 text-sm ${section.enabled ? "border-blue-200 bg-blue-50 text-blue-800" : "border-slate-200"}`} onClick={() => setSection((value) => ({ ...value, enabled: !value.enabled }))} type="button">Section</button>
         {onFitSelection ? <button className="min-h-11 rounded-lg border border-slate-200 px-2.5 text-sm" onClick={onFitSelection} type="button">Fit selection</button> : null}
-        {onResetView ? <button className="min-h-11 rounded-lg border border-slate-200 px-2.5 text-sm" onClick={() => { setSection({ enabled: false, axis: "z", position: 50 }); onResetView(); }} type="button">Reset</button> : null}
+        {onResetView ? <button aria-label="Reset view" title="Reset view" className="grid min-h-11 min-w-11 place-items-center rounded-lg border border-slate-200 text-slate-700 hover:bg-sky-50" onClick={() => { setSection({ enabled: false, axis: "z", position: 50 }); onResetView(); }} type="button"><svg aria-hidden="true" className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 11a9 9 0 1 1 2.2 7M3 5v6h6" /></svg></button> : null}
         {section.enabled ? (
-          <div className="flex w-full flex-wrap items-center gap-2">
+          <div className="viewer-section-settings flex w-full flex-wrap items-center gap-2">
             <select aria-label="Section axis" className="min-h-11 rounded-lg border px-2" value={section.axis} onChange={(event) => setSection((value) => ({ ...value, axis: event.target.value as SectionAxis }))}>
               <option value="x">X</option><option value="y">Y</option><option value="z">Z</option>
             </select>
@@ -263,7 +263,7 @@ export function ViewerCanvas({
           </div>
         ) : null}
       </div>
-      <div className="min-h-[280px] flex-1 bg-slate-50">
+      <div className="viewer-canvas-preview min-h-[clamp(240px,43svh,460px)] flex-1 bg-slate-50 md:min-h-[280px] xl:min-h-0">
       <Canvas camera={{ position: [10, 10, 10], fov: 45 }} fallback={<ErrorState description="Try a browser with WebGL enabled." title="3D graphics unavailable" />} style={{ touchAction: "none" }}>
         <React.Suspense fallback={<Html center>Loading model...</Html>}>
           <ModelScene

@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   description: "Deterministic manufacturing decision platform",
 };
 
-export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#f8fafc" };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#f8fafc" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

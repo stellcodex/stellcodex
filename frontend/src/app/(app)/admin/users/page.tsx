@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { AdminUsersTable } from "@/components/admin/AdminUsersTable";
 import { Button } from "@/components/primitives/Button";
@@ -20,6 +20,13 @@ export default function AdminUsersPage() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  const confirmation = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!target || !confirmation.current) return;
+    confirmation.current.focus({ preventScroll: true });
+    confirmation.current.scrollIntoView({ block: "nearest" });
+  }, [target]);
 
   async function confirmAccessChange() {
     if (!target || busy) return;
@@ -64,7 +71,7 @@ export default function AdminUsersPage() {
         <p className="mb-3 text-sm text-[var(--foreground-muted)]" role="status">{matching.length} of {items.length} loaded accounts</p>
         {notice ? <p className="mb-3 rounded-lg bg-emerald-50 p-2 text-sm text-emerald-900" role="status">{notice}</p> : null}
         {target ? (
-          <section aria-label="Confirm access change" className="mb-3 rounded-lg border border-slate-200 p-3">
+          <section ref={confirmation} tabIndex={-1} aria-label="Confirm access change" className="mb-3 scroll-mb-[calc(5rem+env(safe-area-inset-bottom))] scroll-mt-16 rounded-lg border border-slate-200 p-3 md:scroll-mb-4">
             <h2 className="text-sm font-semibold">{target.suspended ? "Restore access?" : "Suspend access?"}</h2>
             <p className="my-2 break-all text-sm text-slate-700">{target.email}</p>
             {!target.suspended ? <p className="mb-2 text-sm text-slate-600">This member will lose access until you restore it.</p> : null}

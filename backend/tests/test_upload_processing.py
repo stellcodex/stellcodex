@@ -39,7 +39,6 @@ def runtime():
         patch.object(files, "_check_upload_rate"),
         patch.object(files, "sync_current_file_version") as sync_version,
         patch.object(files, "log_event"),
-        patch.object(files, "sync_orchestrator_file"),
         patch("app.workers.tasks.enqueue_convert_file") as enqueue,
         patch("app.queue.cad_retry_redis"),
         patch("rq.job.Job.fetch"),
@@ -270,3 +269,14 @@ def test_busy_recovery_lock_does_not_fork_a_second_job(runtime):
     storage.head_object.assert_not_called()
     fetch.assert_not_called()
     enqueue.assert_not_called()
+
+def test_upload_queues_without_waiting_for_orchestra(runtime):
+    db, store, enqueue, _ = runtime
+    enqueue.return_value = "healthy-cad-job"
+    with patch("app.services.orchestra_client.proxy_orchestra", side_effect=TimeoutError) as orchestra:
+        result = files.direct_upload(intake_file(), None, None, db, PRINCIPAL)
+    assert result.file_id == FILE_ID
+    assert result.status == "queued"
+    enqueue.assert_called_once_with(FILE_ID)
+    store.upload_fileobj.assert_called_once()
+    orchestra.assert_not_called()

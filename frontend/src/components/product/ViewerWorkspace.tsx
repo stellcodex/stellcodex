@@ -14,6 +14,7 @@ import { usePolling } from "@/lib/hooks/usePolling";
 import { useRequiredInputs } from "@/lib/hooks/useRequiredInputs";
 import { useShares } from "@/lib/hooks/useShares";
 import { useViewerData } from "@/lib/hooks/useViewerData";
+import { cn } from "@/lib/utils";
 import { useViewerStore } from "@/lib/stores/viewerStore";
 
 import { AssemblyTree } from "../viewer/AssemblyTree";
@@ -58,11 +59,13 @@ export function ViewerWorkspace({ fileId }: ViewerWorkspaceProps) {
     toggleHiddenNode,
   } = useViewerStore();
   const [shareDialogOpen, setShareDialogOpen] = React.useState(false);
+  const [inspector, setInspector] = React.useState<"assembly" | "analysis" | null>(null);
   const [fitSequence, setFitSequence] = React.useState(0);
   const [fitMode, setFitMode] = React.useState<"model" | "selection" | "reset" | null>(null);
   const containerRef = React.useRef<HTMLDivElement | null>(null);
 
   React.useEffect(() => {
+    setInspector(null);
     setSelectedNodeIds([]);
     setIsolatedNodeId(null);
     setSearchQuery("");
@@ -108,18 +111,18 @@ export function ViewerWorkspace({ fileId }: ViewerWorkspaceProps) {
         file={viewer.file}
         onOpenShare={() => setShareDialogOpen(true)}
         onToggleFullscreen={() => {
-          if (!containerRef.current) return;
+          if (!containerRef.current || !document.fullscreenEnabled) return;
           if (document.fullscreenElement) {
-            void document.exitFullscreen();
+            void document.exitFullscreen().catch(() => {});
           } else {
-            void containerRef.current.requestFullscreen();
+            void containerRef.current.requestFullscreen().catch(() => {});
           }
         }}
       />
 
-      <div className="min-h-0 flex-1 md:overflow-auto">
-        <div className="grid min-h-full grid-cols-1 xl:grid-cols-[280px_minmax(0,1fr)_340px]">
-          <aside className="order-2 min-h-0 xl:order-none border-r border-[#eeeeee] bg-white">
+      <div className="min-h-0 flex-1 md:overflow-auto xl:overflow-hidden">
+        <div className="viewer-grid grid min-h-full min-w-0 grid-cols-1 xl:h-full xl:min-h-0 xl:grid-cols-[240px_minmax(0,1fr)_300px] xl:grid-rows-[minmax(0,1fr)]">
+          <aside id="viewer-assembly" className={cn("viewer-inspector-pane order-3 min-h-0 min-w-0 border-t border-slate-200 bg-white xl:order-none xl:block xl:overflow-y-auto xl:border-r xl:border-t-0", inspector !== "assembly" && "hidden")}>
             <div className="flex h-full min-h-0 flex-col gap-4 px-4 py-4">
               <Card title="Assembly">
                 <div className="space-y-3 text-sm">
@@ -150,7 +153,7 @@ export function ViewerWorkspace({ fileId }: ViewerWorkspaceProps) {
             </div>
           </aside>
 
-          <section className="order-1 min-h-[360px] bg-white p-2 xl:order-none xl:p-4">
+          <section className="viewer-stage order-1 min-h-[360px] min-w-0 bg-white p-2 sm:p-3 xl:order-none xl:min-h-0">
             <ViewerCanvas
               fitMode={fitMode}
               fitSequence={fitSequence}
@@ -170,7 +173,16 @@ export function ViewerWorkspace({ fileId }: ViewerWorkspaceProps) {
             />
           </section>
 
-          <aside className="order-3 min-h-0 xl:order-none overflow-y-auto border-l border-[#eeeeee] bg-white px-4 py-4">
+          <div className="viewer-inspector-switch order-2 grid grid-cols-2 gap-2 px-2 pb-2 sm:px-3 xl:hidden" aria-label="Viewer side panels" role="group">
+            {(["assembly", "analysis"] as const).map((panel) => (
+              <button key={panel} type="button" aria-expanded={inspector === panel} aria-controls={`viewer-${panel}`}
+                className={cn("min-h-11 rounded-xl border px-3 text-sm font-medium", inspector === panel ? "border-sky-200 bg-sky-50 text-sky-900" : "border-slate-200 text-slate-700")}
+                onClick={() => setInspector(inspector === panel ? null : panel)}>
+                {panel === "assembly" ? "Assembly" : "Analysis"}
+              </button>
+            ))}
+          </div>
+          <aside id="viewer-analysis" className={cn("viewer-inspector-pane order-4 min-h-0 min-w-0 overflow-y-auto border-t border-slate-200 bg-white p-4 xl:order-none xl:block xl:border-l xl:border-t-0", inspector !== "analysis" && "hidden")}>
             <ViewerIntelligencePanel
               decision={decision}
               decisionError={decisionError}

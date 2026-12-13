@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { WorkspaceIcon } from "./WorkspaceIcon";
 import * as React from "react";
 import { usePathname, useRouter } from "next/navigation";
 
@@ -91,9 +93,10 @@ export function AppHeader({ userLabel }: AppHeaderProps) {
   }
 
   return (
-    <header className="sticky top-0 z-[var(--z-sticky)] border-b border-[#eee] bg-white">
+    <header className="workspace-header sticky top-0 z-[var(--z-sticky)] border-b border-[#eee] bg-white pt-[env(safe-area-inset-top)]">
       <div className="flex min-h-14 items-center justify-between gap-2 px-3 py-2 sm:px-4 lg:px-6">
-        <div className="min-w-0">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <Link href="/dashboard" aria-label="StellCodex home" className="grid size-8 shrink-0 place-items-center rounded-lg bg-slate-950 text-sky-300 md:hidden"><WorkspaceIcon name="viewer" className="size-5" /></Link>
           <div className="truncate text-base font-semibold text-[var(--foreground-strong)] sm:text-lg">{context.title}</div>
         </div>
 
