@@ -188,6 +188,14 @@ def viewer_contract():
     )
 
 
+def _project_updated_sort_key(value: datetime | None) -> float:
+    if value is None:
+        return float("-inf")
+    # Older rows are returned by the ORM as UTC without a time zone.
+    utc_value = value if value.utcoffset() is not None else value.replace(tzinfo=timezone.utc)
+    return utc_value.timestamp()
+
+
 @router.get("/projects", response_model=list[ProjectOut])
 def list_projects(
     db: Session = Depends(get_db),
@@ -214,7 +222,7 @@ def list_projects(
                 files=[_serialize_project_file(row) for row in files],
             )
         )
-    items.sort(key=lambda item: item.updated_at or datetime(1970, 1, 1, tzinfo=timezone.utc), reverse=True)
+    items.sort(key=lambda item: _project_updated_sort_key(item.updated_at), reverse=True)
     return items
 
 
