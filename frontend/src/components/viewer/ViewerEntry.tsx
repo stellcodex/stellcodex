@@ -35,9 +35,9 @@ export function ViewerEntry() {
         <p className="text-sm text-slate-600">Hazır bir model seç, yeni bir dosya yükle veya örnekle başla.</p>
       </header>
       <div className="flex flex-wrap gap-3">
-        <Link className="rounded-lg bg-slate-900 px-4 py-3 text-sm font-semibold text-white" href="/ornek-cad">3B örneği aç</Link>
+        <Link className="rounded-lg bg-slate-900 px-4 py-3 text-sm font-semibold text-white" href="/ornek-cad" style={{ color: "#ffffff", backgroundColor: "#0f172a" }}>3B örneği aç</Link>
         <a className="rounded-lg border border-slate-300 px-4 py-3 text-sm font-medium" href="#dosya-yukle">Dosya yükle</a>
-        <Link className="rounded-lg border border-slate-300 px-4 py-3 text-sm font-medium" href="/files">Dosyalarıma git</Link>
+        <Link className="rounded-lg border border-slate-300 px-4 py-3 text-sm font-medium" href="/projects">Çelik Gezgini’ne git</Link>
       </div>
       <ViewerUpload />
       <div aria-live="polite" className="rounded-lg border border-slate-200 p-4">
