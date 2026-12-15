@@ -645,6 +645,54 @@ class BackendCoreClosureContractTests(unittest.TestCase):
             payload = [item.model_dump() for item in platform_contract_routes.list_projects(db=db, principal=self.current_principal)]
         self.assertEqual(payload[0]["files"][0]["file_id"], self._public_file_id(legacy_file_id))
 
+    def test_projects_owner_isolation(self) -> None:
+        own_file = self._seed_file(meta={"project_id": "member-project"})
+        other_file = self._seed_file(
+            owner_user_id=self.other_uuid,
+            meta={"project_id": "other-project"},
+        )
+        other_principal = Principal(
+            typ="user", user_id=str(self.other_uuid), role="member"
+        )
+        cases = [
+            (self.current_principal, "member-project", own_file, "other-project"),
+            (other_principal, "other-project", other_file, "member-project"),
+        ]
+        for principal, project_id, file_id, denied_id in cases:
+            with self.subTest(project=project_id):
+                with self._db() as db:
+                    items = platform_contract_routes.list_projects(
+                        db=db, principal=principal
+                    )
+                    payload = {item.id: item.model_dump() for item in items}
+                    self.assertEqual(set(payload), {project_id, "default"})
+                    self.assertEqual(payload[project_id]["file_count"], 1)
+                    self.assertEqual(
+                        payload[project_id]["files"][0]["file_id"],
+                        self._public_file_id(file_id),
+                    )
+                    self.assertEqual(payload["default"]["files"], [])
+                    with self.assertRaises(HTTPException) as denied:
+                        platform_contract_routes.get_project(
+                            project_id=denied_id, db=db, principal=principal
+                        )
+                    self.assertEqual(denied.exception.status_code, 404)
+
+    def test_projects_empty_user_has_only_default(self) -> None:
+        self._seed_file(
+            owner_user_id=self.other_uuid,
+            meta={"project_id": "private-project"},
+        )
+        with self._db() as db:
+            items = platform_contract_routes.list_projects(
+                db=db, principal=self.current_principal
+            )
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0].id, "default")
+        self.assertEqual(items[0].file_count, 0)
+        self.assertEqual(items[0].files, [])
+        self.assertIsNone(items[0].updated_at)
+
     def test_product_status_fail_closes_legacy_revision_urls(self) -> None:
         file_id = self._seed_file()
 
