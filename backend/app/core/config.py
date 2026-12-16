@@ -90,6 +90,7 @@ class Settings(BaseSettings):
         default=None,
         validation_alias=AliasChoices("STELLCODEX_S3_ENDPOINT_URL", "MINIO_ENDPOINT"),
     )
+    s3_aws_default_credentials: bool = Field(default=False, validation_alias="STELLCODEX_S3_AWS_DEFAULT_CREDENTIALS")
     s3_region: Optional[str] = Field(default=None, validation_alias="STELLCODEX_S3_REGION")
     s3_bucket: Optional[str] = Field(
         default=None,
@@ -129,10 +130,19 @@ class Settings(BaseSettings):
 
     @property
     def s3_enabled(self) -> bool:
+        if self.s3_aws_default_credentials:
+            return bool(self.s3_bucket and self.s3_region)
         return all([self.s3_endpoint_url, self.s3_bucket, self.s3_access_key_id, self.s3_secret_access_key])
 
     @model_validator(mode="after")
     def _ensure_jwt_secret(self):
+        if self.s3_aws_default_credentials:
+            if not self.s3_bucket or not self.s3_region:
+                raise ValueError("AWS S3 mode requires bucket and region")
+            if self.s3_endpoint_url or self.s3_access_key_id or self.s3_secret_access_key or self.public_s3_base_url:
+                raise ValueError("AWS S3 mode cannot use endpoint overrides or explicit storage keys")
+            if not self.s3_verify_tls:
+                raise ValueError("AWS S3 mode requires TLS verification")
         if not self.jwt_secret:
             raise ValueError("JWT secret env missing: set JWT_SECRET or SECRET_KEY")
         db_url = str(self.database_url)

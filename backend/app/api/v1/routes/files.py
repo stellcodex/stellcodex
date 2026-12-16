@@ -714,7 +714,7 @@ def _load_rule_context(db: Session, project_id: str) -> tuple[dict[str, Any], st
     try:
         return load_hybrid_v1_config(db, project_id=project_id)
     except RuleConfigMissingError as exc:
-        raise HTTPException(status_code=503, detail=str(exc))
+        raise HTTPException(status_code=503, detail=str(exc)) from None
 
 
 def _serialize_file_out(f: UploadFileModel) -> FileOut:
@@ -914,12 +914,12 @@ async def direct_upload(
             db.commit()
         print(
             f"enqueue_success file_id={f.file_id} queue=cad job_id={job_id} "
-            f"redis_url={settings.REDIS_URL} route=/api/v1/files/upload"
+            f"route=/api/v1/files/upload"
         )
     except Exception as exc:
         print(
             f"enqueue_failed file_id={f.file_id} queue=cad job_id=None "
-            f"redis_url={settings.REDIS_URL} route=/api/v1/files/upload error={exc}"
+            f"route=/api/v1/files/upload error_type={type(exc).__name__}"
         )
         job_id = None
 
@@ -1008,12 +1008,12 @@ def complete_upload(
             db.commit()
         print(
             f"enqueue_success file_id={f.file_id} queue=cad job_id={job_id} "
-            f"redis_url={settings.REDIS_URL} route=/api/v1/files/{normalized_file_id}/complete"
+            f"route=/api/v1/files/{normalized_file_id}/complete"
         )
     except Exception as exc:
         print(
             f"enqueue_failed file_id={f.file_id} queue=cad job_id=None "
-            f"redis_url={settings.REDIS_URL} route=/api/v1/files/{normalized_file_id}/complete error={exc}"
+            f"route=/api/v1/files/{normalized_file_id}/complete error_type={type(exc).__name__}"
         )
         # If worker queue is down, keep status queued; client can retry later.
         job_id = None
