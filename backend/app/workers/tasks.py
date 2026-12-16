@@ -348,12 +348,45 @@ def _scan_file_for_virus(input_path: Path) -> str:
     return "clean"
 
 
+def _valid_converted_glb(path: Path) -> bool:
+    """Check binary glTF framing without loading a potentially large CAD mesh."""
+    try:
+        with path.open("rb") as stream:
+            header = stream.read(12)
+            if len(header) != 12:
+                return False
+            magic, version, total = struct.unpack("<4sII", header)
+            if magic != b"glTF" or version != 2 or total != path.stat().st_size:
+                return False
+            chunk = stream.read(8)
+            if len(chunk) != 8:
+                return False
+            json_size, chunk_type = struct.unpack("<I4s", chunk)
+            if chunk_type != b"JSON" or json_size < 4 or json_size % 4 or 20 + json_size + 8 > total:
+                return False
+            stream.seek(json_size, os.SEEK_CUR)
+            chunk = stream.read(8)
+            if len(chunk) != 8:
+                return False
+            binary_size, chunk_type = struct.unpack("<I4s", chunk)
+            return (
+                chunk_type == b"BIN\x00"
+                and binary_size > 0
+                and binary_size % 4 == 0
+                and stream.tell() + binary_size == total
+            )
+    except OSError:
+        return False
+
+
 def _convert_with_assimp(input_path: Path, output_path: Path) -> bool:
     if not _tool_exists("assimp"):
         return False
     try:
+        # Each attempt must create its own output; never reuse a stale artefact.
+        output_path.unlink(missing_ok=True)
         _run(["assimp", "export", str(input_path), str(output_path), "-f", "glb"], timeout=settings.conversion_timeout_seconds)
-        return output_path.exists() and output_path.stat().st_size > 0
+        return _valid_converted_glb(output_path)
     except Exception:
         return False
 
@@ -362,8 +395,10 @@ def _convert_with_occt(input_path: Path, output_path: Path) -> bool:
     if not _tool_exists("occt-convert"):
         return False
     try:
+        # Each attempt must create its own output; never reuse a stale artefact.
+        output_path.unlink(missing_ok=True)
         _run(["occt-convert", str(input_path), str(output_path)], timeout=settings.conversion_timeout_seconds)
-        return output_path.exists() and output_path.stat().st_size > 0
+        return _valid_converted_glb(output_path)
     except Exception:
         return False
 
@@ -539,12 +574,10 @@ def _pipeline_3d(f: UploadFile, input_path: Path, mode: str, s3) -> dict:
             converted = _convert_with_occt(input_path, out_glb) or _convert_with_assimp(input_path, out_glb)
         else:
             converted = _convert_with_assimp(input_path, out_glb)
-        if converted:
-            gltf_key = f"converted/{f.file_id}/model.glb"
-            _upload_file(s3, f.bucket, gltf_key, out_glb, "model/gltf-binary")
-        else:
-            # deterministic fallback: keep public contract complete and mark conversion fallback.
-            gltf_key = f.object_key
+        if not converted:
+            raise RuntimeError("CAD conversion failed: no valid binary glTF output")
+        gltf_key = f"converted/{f.file_id}/model.glb"
+        _upload_file(s3, f.bucket, gltf_key, out_glb, "model/gltf-binary")
 
     estimated_part_count = _estimate_step_part_count(input_path) if ext in STEP_EXTS else 1
     geometry_meta = _geometry_meta(input_path, ext, part_count=estimated_part_count)
