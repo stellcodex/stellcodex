@@ -21,7 +21,6 @@ from app.services.auth_access import revoke_token
 from app.workers.tasks import (
     enqueue_convert_file,
     enqueue_mesh2d3d_export,
-    enqueue_moldcodes_export,
 )
 
 router = APIRouter(tags=["platform-contract"])
@@ -322,15 +321,12 @@ def job_moldcodes_export(
     data: MoldcodesExportIn,
     principal: Principal = Depends(get_current_principal),
 ):
-    return JobEnqueueOut(
-        job_id=enqueue_moldcodes_export(
-            owner_sub=_owner_key(principal),
-            owner_user_id=str(principal.user_id) if principal.user_id else None,
-            owner_anon_sub=principal.owner_sub,
-            is_anonymous=principal.typ == "guest",
-            project_id=data.project_id,
-            category=data.category,
-            family=data.family,
-            params=data.params,
-        )
+    # Preserve authentication and input validation, but do not enqueue a job
+    # that can only produce a geometriless placeholder STEP.
+    raise HTTPException(
+        status_code=status.HTTP_501_NOT_IMPLEMENTED,
+        detail={
+            "code": "MOLDCODES_STEP_UNAVAILABLE",
+            "message": "MoldCodes STEP dışa aktarma henüz kullanılabilir değil.",
+        },
     )

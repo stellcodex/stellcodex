@@ -918,93 +918,9 @@ def moldcodes_export_job(
     family: str,
     params: dict | None = None,
 ):
-    db = SessionLocal()
-    try:
-        safe_project_id = (project_id or "default").strip() or "default"
-        safe_category = (category or "plates").strip() or "plates"
-        safe_family = (family or "standard").strip() or "standard"
-        payload = params if isinstance(params, dict) else {}
-        export_name = f"{safe_category}-{safe_family}-{uuid4().hex[:8]}"
-        object_key = f"exports/{safe_project_id}/{export_name}.step"
-        step_payload = (
-            "ISO-10303-21;\n"
-            "HEADER;\n"
-            "FILE_DESCRIPTION(('STELLCODEX MoldCodes export'),'2;1');\n"
-            f"FILE_NAME('{export_name}.step','{_now().isoformat()}',('STELLCODEX'),('STELLCODEX'),'Codex','STELLCODEX','');\n"
-            "FILE_SCHEMA(('CONFIG_CONTROL_DESIGN'));\n"
-            "ENDSEC;\n"
-            "DATA;\n"
-            f"/* category={safe_category}; family={safe_family}; params={json.dumps(payload, ensure_ascii=True)} */\n"
-            "ENDSEC;\n"
-            "END-ISO-10303-21;\n"
-        ).encode("utf-8")
-        thumb_key = f"thumbnails/{safe_project_id}/{export_name}.png"
-        thumb_payload = _load_thumb_bytes()
-        s3 = get_s3_client(settings)
-        _upload_bytes(s3, settings.s3_bucket, object_key, step_payload, "application/step")
-        _upload_bytes(s3, settings.s3_bucket, thumb_key, thumb_payload, "image/png")
-        parsed_owner_user_id = None
-        if owner_user_id:
-          try:
-              parsed_owner_user_id = UUID(owner_user_id)
-          except Exception:
-              parsed_owner_user_id = None
-        tenant_id = ensure_owner_tenant_id(db, owner_sub)
-        _cfg, rule_version = load_hybrid_v1_config(db, project_id=safe_project_id)
-        generated = UploadFile(
-            owner_sub=owner_sub,
-            tenant_id=tenant_id,
-            owner_user_id=parsed_owner_user_id,
-            owner_anon_sub=owner_anon_sub,
-            is_anonymous=is_anonymous,
-            privacy="private",
-            bucket=settings.s3_bucket,
-            object_key=object_key,
-            original_filename=f"{export_name}.step",
-            content_type="application/step",
-            size_bytes=len(step_payload),
-            status="ready",
-            visibility="private",
-            folder_key=f"project/{safe_project_id}/3d/brep",
-            thumbnail_key=thumb_key,
-            decision_json=decide_with_stell_ai(
-                project_id=safe_project_id,
-                mode="brep",
-                rule_version=rule_version,
-            ),
-            meta={
-                "kind": "3d",
-                "mode": "brep",
-                "project_id": safe_project_id,
-                "rule_version": rule_version,
-                "generated_by": "moldcodes_export",
-                "category": safe_category,
-                "family": safe_family,
-                "params": payload,
-                "stage": "ready",
-                "progress_percent": 100,
-                "progress": "ready",
-            },
-            created_at=_now(),
-            updated_at=_now(),
-        )
-        db.add(generated)
-        db.flush()
-        sync_current_file_version(db, generated, created_by_user_id=str(generated.owner_user_id) if generated.owner_user_id else None)
-        log_event(
-            db,
-            "moldcodes.export.completed",
-            actor_user_id=parsed_owner_user_id,
-            actor_anon_sub=owner_anon_sub,
-            file_id=generated.file_id,
-            data={"project_id": safe_project_id, "category": safe_category, "family": safe_family},
-        )
-        db.commit()
-        db.refresh(generated)
-        sync_orchestrator_file(generated.file_id)
-        return {"status": "ok", "file_id": generated.file_id}
-    finally:
-        db.close()
+    # Previously queued jobs still resolve this callable. Stop before any
+    # database row, object, thumbnail, or success event can be created.
+    raise NotImplementedError("MOLDCODES_STEP_UNAVAILABLE")
 
 
 def retention_purge():
@@ -1128,23 +1044,8 @@ def enqueue_moldcodes_export(
     family: str,
     params: dict | None = None,
 ) -> str:
-    q = get_queue("cad")
-    job = q.enqueue(
-        moldcodes_export_job,
-        owner_sub,
-        owner_user_id,
-        owner_anon_sub,
-        is_anonymous,
-        project_id,
-        category,
-        family,
-        params or {},
-        job_timeout=settings.conversion_timeout_seconds + 60,
-        result_ttl=DEFAULT_RESULT_TTL_SECONDS,
-        ttl=DEFAULT_JOB_TTL_SECONDS,
-        retry=Retry(max=2),
-    )
-    return job.get_id()
+    # Keep the internal entry point fail-closed for callers outside this API.
+    raise NotImplementedError("MOLDCODES_STEP_UNAVAILABLE")
 
 
 def enqueue_generate_thumbnails(file_id: str) -> str:
