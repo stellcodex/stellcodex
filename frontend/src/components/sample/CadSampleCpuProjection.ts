@@ -32,7 +32,8 @@ export function projectDemo(scene: Object3D, options: {
     const result: Vector3[] = [];
     for (let i = 0; i < vertices.length; i++) {
       const a = vertices[i], b = vertices[(i + 1) % vertices.length];
-      const keepA = a.x <= at, keepB = b.x <= at;
+      // Three.js keeps the non-negative side of the WebGL +X clipping plane.
+      const keepA = a.x >= at, keepB = b.x >= at;
       if (keepA) result.push(a);
       if (keepA !== keepB) result.push(a.clone().lerp(b, (at - a.x) / (b.x - a.x)));
     }

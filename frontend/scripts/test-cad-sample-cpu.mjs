@@ -31,6 +31,15 @@ for(const [name,b64] of cases){
    const selected=projectDemo(g.scene,{...start,selected:"Plaka-1"});
    assert.equal(selected.facets.filter(x=>x.selected).length,120);
    assert.equal(selected.facets.filter(x=>!x.selected).length,120);
+   // At the centered WebGL +X plane, only Plaka-2 survives, even when rotated.
+   for (const turn of [0,Math.PI/6]) {
+     const negative = projectDemo(g.scene,{...start,turn,section:50,selected:"Plaka-1"});
+     const positive = projectDemo(g.scene,{...start,turn,section:50,selected:"Plaka-2"});
+     assert.equal(negative.facets.length,120);
+     assert(negative.facets.every(x=>!x.selected));
+     assert.equal(positive.facets.length,120);
+     assert(positive.facets.every(x=>x.selected));
+   }
  }
  assert.throws(()=>projectDemo(g.scene,{...start,zoom:Infinity}),/Invalid demo view/);
  assert.throws(()=>projectDemo(new Group(),start),/Empty demo model/);
