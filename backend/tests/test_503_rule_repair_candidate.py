@@ -1,0 +1,135 @@
+"""Isolated regression tests; PostgreSQL integration is a separate release gate."""
+import ast
+from hashlib import sha256
+import importlib.util
+import json
+from pathlib import Path
+import sys
+from types import ModuleType, SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+def load(name, file):
+    spec = importlib.util.spec_from_file_location(name, file)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+repair = load("repair", ROOT / "scripts/repair_rule_configs.py")
+config = load("app.core.hybrid_v1_config", ROOT / "app/core/hybrid_v1_config.py")
+
+def loader():
+    orm = ModuleType("sqlalchemy.orm")
+    orm.Session = object
+    models = ModuleType("app.models.rule_config")
+    models.RuleConfig = SimpleNamespace(enabled=SimpleNamespace(is_=lambda v: v))
+    with patch.dict(sys.modules, {"sqlalchemy.orm": orm, "app.models.rule_config": models}):
+        return load("candidate_loader", ROOT / "app/services/rule_configs.py")
+
+rules = loader()
+
+# Synthetic test data only. Never a production seed.
+fixture = dict(materials=["TEST"], draft_min_deg=2, wall_mm_min=2,
+               wall_mm_max=5, runner_mode_default="cold", hot_runner="needs_approval",
+               version="TEST-v99")
+def encoded(data=fixture):
+    raw = json.dumps(data).encode()
+    return raw, sha256(raw).hexdigest()
+
+class FakeDB:
+    def __init__(self, rows=(), fail=False):
+        self.rows, self.fail, self.rolled_back = rows, fail, False
+    def query(self, *x): return self
+    def filter(self, *x): return self
+    def all(self):
+        if self.fail: raise RuntimeError("postgresql://private-secret")
+        return self.rows
+    def rollback(self): self.rolled_back = True
+
+def rule(payload):
+    return SimpleNamespace(key="hybrid_v1", value_json=payload,
+                           scope="global", scope_id=None,
+                           version=payload.get("version", "v0.0"))
+
+class TestRuleRepair(unittest.TestCase):
+    def test_valid_document(self):
+        self.assertEqual(repair.validate_document(*encoded()), fixture)
+    def test_wrong_hash(self):
+        with self.assertRaises(repair.RepairError):
+            repair.validate_document(encoded()[0], "0"*64)
+    def test_invalid_thresholds(self):
+        for payload in [dict(fixture, wall_mm_min=10),dict(fixture, draft_min_deg=True),
+                        dict(fixture, draft_min_deg=float("nan")),dict(fixture, version="v0.0"),
+                        dict(fixture, version=""),dict(fixture, materials=[])]:
+            with self.subTest(payload=payload), self.assertRaises(repair.RepairError):
+                repair.validate_document(*encoded(payload))
+    def test_missing_field(self):
+        payload = dict(fixture); del payload["materials"]
+        with self.assertRaises(repair.RepairError):
+            repair.validate_document(*encoded(payload))
+    def test_duplicate_json(self):
+        raw=b'{"version":"v1","version":"v2"}'
+        with self.assertRaisesRegex(repair.RepairError,"Duplicate"):
+            repair.validate_document(raw,sha256(raw).hexdigest())
+    def test_wrong_database_guard(self):
+        url="postgresql://user:secret@test.example/db"
+        repair.checked_target(url,"test.example","db")
+        for host, db in [("wrong.example","db"),("test.example","other")]:
+            with self.assertRaises(repair.RepairError):
+                repair.checked_target(url,host,db)
+    def test_unavailable_distinct_from_empty(self):
+        db=FakeDB(fail=True)
+        with self.assertRaisesRegex(rules.RuleConfigMissingError,"database query failed") as cm:
+            rules.load_hybrid_v1_config(db)
+        self.assertTrue(db.rolled_back)
+        self.assertNotIn("private-secret",str(cm.exception))
+        with self.assertRaisesRegex(rules.RuleConfigMissingError,"is empty"):
+            rules.load_hybrid_v1_config(FakeDB())
+    def test_missing_version_is_closed(self):
+        payload=dict(fixture); del payload["version"]
+        with self.assertRaisesRegex(rules.RuleConfigMissingError,"missing rule_version"):
+            rules.load_hybrid_v1_config(FakeDB([rule(payload)]))
+    def test_placeholder_version_is_closed(self):
+        with self.assertRaisesRegex(rules.RuleConfigMissingError,"missing rule_version"):
+            rules.load_hybrid_v1_config(FakeDB([rule(dict(fixture,version="v0.0"))]))
+    def test_valid_configuration(self):
+        out, version=rules.load_hybrid_v1_config(FakeDB([rule(fixture)]))
+        self.assertEqual(out,fixture)
+        self.assertEqual(version,fixture["version"])
+    def test_route_logs_do_not_print_secrets(self):
+        route=(ROOT/"app/api/v1/routes/files.py").read_text()
+        ast.parse(route)
+        logs=[line for line in route.splitlines() if "redis_url=" in line or "error_type=" in line]
+        self.assertEqual(len(logs),2)
+        self.assertTrue(all("error_type={type(exc).__name__}" in line for line in logs))
+    def test_seed_is_idempotent_and_refuses_other_rows(self):
+        class Cur:
+            def __init__(self, rows): self.rows=rows; self.sql=[]
+            def execute(self, sql, args=()):
+                self.sql.append(sql)
+                if "INSERT INTO" in sql:
+                    self.rows=[("hybrid_v1",json.loads(args[1]),True)]
+            def fetchall(self): return self.rows
+        with patch.object(repair,"table_columns",return_value=repair.CANONICAL),patch.object(repair,"verify_canonical"):
+            cur=Cur([])
+            self.assertIn("inserted",repair.seed(cur,fixture))
+            self.assertIn("already present",repair.seed(cur,fixture))
+            self.assertEqual(sum("INSERT INTO" in s for s in cur.sql),1)
+            cur=Cur([("hybrid_v1",dict(fixture,version="other"),True)])
+            with self.assertRaisesRegex(repair.RepairError,"refusing"):
+                repair.seed(cur,fixture)
+            self.assertFalse(any("INSERT INTO" in s for s in cur.sql))
+    def test_nonempty_legacy_refuses_schema_mutation(self):
+        class Cur:
+            def __init__(self): self.sql=[]
+            def execute(self, sql, args=()): self.sql.append(sql)
+        cur=Cur()
+        with patch.object(repair,"table_columns",return_value=repair.LEGACY[0]), patch.object(repair,"existing_rows",return_value=1):
+            with self.assertRaisesRegex(repair.RepairError,"contains rows"):
+                repair.migrate(cur)
+        self.assertFalse(any("ALTER TABLE" in s or "CREATE TABLE" in s for s in cur.sql))
+
+if __name__=="__main__":
+    unittest.main(verbosity=2)

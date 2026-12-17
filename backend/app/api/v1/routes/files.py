@@ -714,7 +714,7 @@ def _load_rule_context(db: Session, project_id: str) -> tuple[dict[str, Any], st
     try:
         return load_hybrid_v1_config(db, project_id=project_id)
     except RuleConfigMissingError as exc:
-        raise HTTPException(status_code=503, detail=str(exc))
+        raise HTTPException(status_code=503, detail=str(exc)) from None
 
 
 def _serialize_file_out(f: UploadFileModel) -> FileOut:
@@ -776,11 +776,11 @@ def initiate_upload(
     owner_sub = principal.owner_sub or principal.user_id or ""
     if not owner_sub:
         raise HTTPException(status_code=401, detail="Unauthorized")
+    _cfg, rule_version = _load_rule_context(db, "default")
     tenant_id = ensure_owner_tenant_id(db, owner_sub)
     bucket = settings.s3_bucket
     key = _safe_object_key(owner_sub)
     kind, mode = _derive_kind_mode(data.filename)
-    _cfg, rule_version = load_hybrid_v1_config(db, project_id="default")
     file_meta = _base_file_meta(project_id="default", kind=kind, mode=mode, rule_version=rule_version)
     decision_json = file_meta["decision_json"]
 
@@ -854,12 +854,12 @@ async def direct_upload(
     owner_sub = principal.owner_sub or principal.user_id or ""
     if not owner_sub:
         raise HTTPException(status_code=401, detail="Unauthorized")
+    effective_project_id = (project_id or projectId or "default").strip() or "default"
+    _cfg, rule_version = _load_rule_context(db, effective_project_id)
     tenant_id = ensure_owner_tenant_id(db, owner_sub)
     bucket = settings.s3_bucket
     key = _safe_object_key(owner_sub)
     kind, mode = _derive_kind_mode(upload.filename)
-    effective_project_id = (project_id or projectId or "default").strip() or "default"
-    _cfg, rule_version = _load_rule_context(db, effective_project_id)
     file_meta = _base_file_meta(
         project_id=effective_project_id,
         kind=kind,
@@ -914,12 +914,12 @@ async def direct_upload(
             db.commit()
         print(
             f"enqueue_success file_id={f.file_id} queue=cad job_id={job_id} "
-            f"redis_url={settings.REDIS_URL} route=/api/v1/files/upload"
+            f"route=/api/v1/files/upload"
         )
     except Exception as exc:
         print(
             f"enqueue_failed file_id={f.file_id} queue=cad job_id=None "
-            f"redis_url={settings.REDIS_URL} route=/api/v1/files/upload error={exc}"
+            f"route=/api/v1/files/upload error_type={type(exc).__name__}"
         )
         job_id = None
 
@@ -1008,12 +1008,12 @@ def complete_upload(
             db.commit()
         print(
             f"enqueue_success file_id={f.file_id} queue=cad job_id={job_id} "
-            f"redis_url={settings.REDIS_URL} route=/api/v1/files/{normalized_file_id}/complete"
+            f"route=/api/v1/files/{normalized_file_id}/complete"
         )
     except Exception as exc:
         print(
             f"enqueue_failed file_id={f.file_id} queue=cad job_id=None "
-            f"redis_url={settings.REDIS_URL} route=/api/v1/files/{normalized_file_id}/complete error={exc}"
+            f"route=/api/v1/files/{normalized_file_id}/complete error_type={type(exc).__name__}"
         )
         # If worker queue is down, keep status queued; client can retry later.
         job_id = None

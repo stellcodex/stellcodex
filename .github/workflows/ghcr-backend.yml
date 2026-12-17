@@ -88,6 +88,8 @@ jobs:
         with:
           context: ./backend
           file: ./backend/Dockerfile.worker
+          build-args: |
+            FREECAD_SHA256=${{ vars.FREECAD_1_0_2_SHA256 }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
