@@ -1,0 +1,44 @@
+name: CAD native backend review (no publish)
+on:
+  push:
+    branches: [review/native-cad-backend-20261217]
+permissions:
+  contents: read
+jobs:
+  native-backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      PYTHON_BASE_IMAGE: docker.io/library/python:3.11-slim-trixie@sha256:807598ca5fc229ee3c3df79960185d05138befcd43ebc337d0a0ac3d19612285
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate backend inputs only
+        run: python3 backend/tools/cad_build_inputs.py validate backend
+      - name: Build local image
+        run: >
+          docker build --pull --no-cache --platform linux/amd64
+          --build-arg "PYTHON_BASE_IMAGE=$PYTHON_BASE_IMAGE"
+          -t scx-backend-review:local -f backend/Dockerfile.backend backend
+      - name: Check linkage and run native STEP conversion without dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' scx-backend-review:local)" = linux/amd64
+          out="$(mktemp -d)"
+          trap 'rm -rf "$out"' EXIT
+          case_dir="$PWD/backend/tools/cad-build-review"
+          docker run --rm --network none --read-only --cap-drop=ALL \
+            --security-opt=no-new-privileges --user "$(id -u):$(id -g)" \
+            --tmpfs /tmp:rw,nosuid,nodev,size=32m \
+            -v "$case_dir:/fixture:ro" -v "$out:/result:rw" \
+            --entrypoint /bin/sh scx-backend-review:local -ec '
+              bin=/usr/local/bin/occt-convert
+              test -x "$bin"
+              links=$(ldd "$bin")
+              printf "%s\n" "$links"
+              case "$links" in *"not found"*) exit 1;; esac
+              "$bin" /fixture/coupon-100x70x30.step /result/result.glb
+            '
+          python3 "$case_dir/check_glb.py" "$out/result.glb"
