@@ -1,0 +1,29 @@
+name: CAD review only
+on:
+  push:
+    branches:
+      - review/cad-demo-cpu-20261217
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Check both CAD model geometries and controls
+        working-directory: frontend
+        run: node scripts/test-cad-sample-cpu.mjs
+      - name: Type-check and build frontend only
+        working-directory: frontend
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: npm run build

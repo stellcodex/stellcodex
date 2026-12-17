@@ -2,9 +2,11 @@
 
 import * as React from "react";
 import Image from "next/image";
+import { CadSampleFallback, type CadSampleFailure } from "./CadSampleFallback";
 
 const loadScene = () => import("./CadSampleScene");
 const CadSampleScene = React.lazy(loadScene);
+const CadSampleCpuScene = React.lazy(() => import("./CadSampleCpuScene"));
 
 class SampleBoundary extends React.Component<{onFailure: () => void; children: React.ReactNode}, {failed: boolean}> {
   state = {failed: false};
@@ -19,7 +21,10 @@ export type SampleDimensions = readonly [number, number, number];
 
 export function CadSample() {
   const [opened,setOpened] = React.useState(false);
+  const [renderer,setRenderer] = React.useState<"webgl"|"cpu">("webgl");
+  const rendererRef = React.useRef<"webgl"|"cpu">("webgl");
   const [phase,setPhase] = React.useState<"standing"|"loading"|"ready"|"unavailable">("standing");
+  const [failure,setFailure] = React.useState<CadSampleFailure>("load");
   const [mode,setMode] = React.useState<SampleMode>("part");
   const [selected,setSelected] = React.useState<SampleOccurrence | null>(null);
   const [dimensions,setDimensions] = React.useState<SampleDimensions | null>(null);
@@ -30,27 +35,46 @@ export function CadSample() {
   const exportActive = React.useRef(false);
   const [exportState,setExportState] = React.useState<"idle"|"working"|"sent"|"failed">("idle");
 
+  const useCpu = React.useCallback(() => {
+    if (rendererRef.current !== "webgl") return false;
+    rendererRef.current = "cpu";
+    setRenderer("cpu");
+    setPhase("loading");
+    return true;
+  }, []);
   const onReady = React.useCallback((value: SampleDimensions | null) => {
+    if (rendererRef.current !== renderer) return;
     setDimensions(value);
     setPhase("ready");
+  }, [renderer]);
+  const onFailure = React.useCallback((reason: CadSampleFailure) => {
+    setFailure(reason);
+    setPhase("unavailable");
   }, []);
-  const onFailure = React.useCallback(() => setPhase("unavailable"), []);
+  const onSceneFailure = React.useCallback(() => {
+    if (rendererRef.current !== renderer) return;
+    if (!useCpu()) onFailure("load");
+  }, [onFailure, renderer, useCpu]);
   React.useEffect(() => {
     if (phase !== "loading") return;
-    const timer = window.setTimeout(onFailure, 25_000);
+    const timer = window.setTimeout(() => {
+      if (rendererRef.current !== renderer) return;
+      if (!useCpu()) onFailure("timeout");
+    }, 25_000);
     return () => window.clearTimeout(timer);
-  }, [phase,onFailure]);
+  }, [phase,onFailure,renderer,useCpu]);
 
   function openSample() {
     setOpened(true);
+    // A WebGL-disabled browser can still inspect the pinned demo geometry.
     try {
       const probe = document.createElement("canvas").getContext("webgl2");
-      if (!probe) return onFailure();
-      probe.getExtension("WEBGL_lose_context")?.loseContext();
-      setPhase("loading");
+      if (!probe) useCpu();
+      else probe.getExtension("WEBGL_lose_context")?.loseContext();
     } catch {
-      onFailure();
+      useCpu();
     }
+    setPhase("loading");
   }
 
   function showMode(next: SampleMode) {
@@ -125,9 +149,13 @@ export function CadSample() {
           ) : null}
           {opened && phase !== "unavailable" ? (
             <div className={"absolute inset-0 " + (phase === "ready" ? "" : "opacity-0")}>
-              <SampleBoundary key={mode} onFailure={onFailure}>
+              <SampleBoundary key={renderer + ':' + mode} onFailure={onSceneFailure}>
                 <React.Suspense fallback={null}>
-                  <CadSampleScene canvasRef={canvasRef} mode={mode} onReady={onReady} scale={scale} section={section} selected={selected} turn={turn} />
+                  {renderer === "cpu" ? (
+                    <CadSampleCpuScene mode={mode} onReady={onReady} scale={scale} section={section} selected={selected} turn={turn} />
+                  ) : (
+                    <CadSampleScene canvasRef={canvasRef} mode={mode} onReady={onReady} scale={scale} section={section} selected={selected} turn={turn} />
+                  )}
                 </React.Suspense>
               </SampleBoundary>
             </div>
@@ -136,10 +164,11 @@ export function CadSample() {
         <figcaption aria-live="polite" className="min-h-6 text-sm text-slate-600">
           {phase === "standing" ? "Önceden oluşturulmuş görünüm. 3B model yalnızca istersen yüklenir." : null}
           {phase === "loading" ? "3B örnek yükleniyor…" : null}
+          {phase === "ready" && renderer === "cpu" ? " Temel görünüm (WebGL gerektirmez). PNG dışa aktarma bu modda yok. " : null}
           {phase === "ready" ? mode === "assembly"
             ? "Montaj: Aynı örnek parçanın iki ayrı yerleşimi."
             : "3B örnek açık. Parçayı döndür veya yakınlaştır." : null}
-          {phase === "unavailable" ? "Bu tarayıcıda 3B örnek açılamadı. Hazır görseli inceleyebilirsin." : null}
+          {phase === "unavailable" ? <CadSampleFallback reason={failure} mode={mode} /> : null}
         </figcaption>
       </figure>
       {!opened ? (
@@ -167,7 +196,9 @@ export function CadSample() {
           <button className="min-h-11 rounded-lg border border-slate-300 px-4 text-sm disabled:opacity-50" disabled={scale >= 1.6} onClick={() => setScale((zoom)=>Math.min(1.6,zoom+0.2))} type="button">Yakınlaştır</button>
           <button className="min-h-11 rounded-lg border border-slate-300 px-4 text-sm disabled:opacity-50" disabled={scale === 1 && turn === 0 && section === null} onClick={() => { setScale(1); setTurn(0); setSection(null); }} type="button">Görünümü sıfırla</button>
           <button aria-pressed={section !== null} className="min-h-11 rounded-lg border border-slate-300 px-4 text-sm aria-pressed:bg-sky-100" onClick={() => setSection((current)=>current === null ? 50 : null)} type="button">Kesit önizleme</button>
-          <button className="min-h-11 rounded-lg border border-slate-300 px-4 text-sm disabled:opacity-50" disabled={exportState === "working"} onClick={downloadPng} type="button">PNG indir</button>
+          {renderer === "webgl" ? (
+            <button className="min-h-11 rounded-lg border border-slate-300 px-4 text-sm disabled:opacity-50" disabled={exportState === "working"} onClick={downloadPng} type="button">PNG indir</button>
+          ) : null}
         </div>
       ) : null}
       {phase === "ready" && section !== null ? (

@@ -6,10 +6,7 @@ import { Box3, Mesh, MeshStandardMaterial, Plane, Vector3 } from "three";
 import type { SampleDimensions, SampleMode, SampleOccurrence } from "./CadSample";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
-const PINNED_MODELS: Readonly<Record<SampleMode,string>> = {
-  part: "/demo-cad/plate-36f2ad9b.glb",
-  assembly: "/demo-cad/assembly-07146cfb.glb",
-};
+import { PINNED_MODELS } from "./cadSampleModels";
 
 type SceneProps = {mode: SampleMode; onReady:(dimensions:SampleDimensions|null)=>void; scale:number; section:number|null; selected:SampleOccurrence|null; turn:number};
 
