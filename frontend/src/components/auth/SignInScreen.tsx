@@ -32,12 +32,24 @@ export function SignInScreen({ authCode, nextPath }: SignInScreenProps) {
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [message, setMessage] = React.useState<string | null>(resolveAuthMessage(authCode));
-  const [googleReady, setGoogleReady] = React.useState(false);
   const [googleLoading, setGoogleLoading] = React.useState(true);
   const [googleMessage, setGoogleMessage] = React.useState<string | null>(null);
   const [isPending, startTransition] = React.useTransition();
   const [submitting, setSubmitting] = React.useState(false);
-  const busy = isPending || submitting;
+  const googleNavigation = React.useRef(false);
+  const passwordSubmitting = React.useRef(false);
+  const [googleStarting, setGoogleStarting] = React.useState(false);
+  const busy = isPending || submitting || googleStarting;
+
+  React.useEffect(() => {
+    const restore = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      googleNavigation.current = false;
+      setGoogleStarting(false);
+    };
+    window.addEventListener("pageshow", restore);
+    return () => window.removeEventListener("pageshow", restore);
+  }, []);
 
   React.useEffect(() => {
     let active = true;
@@ -53,11 +65,9 @@ export function SignInScreen({ authCode, nextPath }: SignInScreenProps) {
         if (!active) return;
         const available = payload?.available === true;
         const detail = typeof payload?.message === "string" ? payload.message : null;
-        setGoogleReady(available);
         setGoogleMessage(available ? null : detail || "Google sign-in is unavailable.");
       } catch {
         if (!active) return;
-        setGoogleReady(false);
         setGoogleMessage("Google sign-in availability could not be verified.");
       } finally {
         if (active) {
@@ -74,7 +84,8 @@ export function SignInScreen({ authCode, nextPath }: SignInScreenProps) {
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || googleNavigation.current || passwordSubmitting.current) return;
+    passwordSubmitting.current = true;
     setSubmitting(true);
     setMessage(null);
 
@@ -88,16 +99,24 @@ export function SignInScreen({ authCode, nextPath }: SignInScreenProps) {
     } catch (caughtError) {
       setMessage(caughtError instanceof Error ? caughtError.message : "Sign-in failed.");
     } finally {
+      passwordSubmitting.current = false;
       setSubmitting(false);
     }
   }
 
   function handleGoogleSignIn() {
-    if (!googleReady) {
-      setMessage(googleMessage || "Google sign-in is unavailable.");
-      return;
+    if (busy || googleNavigation.current || passwordSubmitting.current) return;
+    // Availability is advisory: a transient probe failure cannot block real OAuth.
+    googleNavigation.current = true;
+    setGoogleStarting(true);
+    setMessage(null);
+    try {
+      window.location.assign(googleStartPath(nextPath));
+    } catch {
+      googleNavigation.current = false;
+      setGoogleStarting(false);
+      setMessage("Could not open Google. Try again.");
     }
-    window.location.assign(googleStartPath(nextPath));
   }
 
   return (
@@ -126,8 +145,8 @@ export function SignInScreen({ authCode, nextPath }: SignInScreenProps) {
         </nav>
         <Card title={adminMode ? "Admin sign-in" : "Member sign-in"}>
           <div className="space-y-4">
-            <Button className="min-h-11 w-full" disabled={busy || googleLoading || !googleReady} onClick={handleGoogleSignIn} type="button" variant="primary">
-              {googleLoading ? "Checking Google…" : googleReady ? "Continue with Google" : "Google unavailable"}
+            <Button className="min-h-11 w-full" disabled={busy} onClick={handleGoogleSignIn} type="button" variant="primary">
+              {googleStarting ? "Opening Google…" : "Continue with Google"}
             </Button>
             {!googleLoading && googleMessage ? <p className="text-sm text-slate-600" role="status">{googleMessage}</p> : null}
             {message ? <p className="text-sm text-red-800" role="alert">{message}</p> : null}

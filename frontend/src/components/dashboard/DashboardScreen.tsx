@@ -51,6 +51,7 @@ export function DashboardScreen() {
   };
   const filesUnavailable = filesLoading || Boolean(filesError);
   const summaryItems = [
+    { label: "Projects", value: projectsLoading || projectsError ? "—" : projects.length },
     { label: "Files", value: filesUnavailable ? "—" : files.length },
     { label: "Ready", value: filesUnavailable ? "—" : fileStatusCounts.ready },
     { label: "Processing", value: filesUnavailable ? "—" : fileStatusCounts.processing },

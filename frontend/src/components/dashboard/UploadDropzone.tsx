@@ -19,7 +19,11 @@ export function UploadDropzone({ busy, onUpload, onRetryProcessing, uploads }: U
 
   async function handleFiles(list: FileList | null) {
     if (busy || !list?.[0]) return;
-    await onUpload(list[0]);
+    try {
+      await onUpload(list[0]);
+    } catch {
+      // The caller records the failure in the visible upload queue.
+    }
   }
 
   return (
@@ -58,10 +62,13 @@ export function UploadDropzone({ busy, onUpload, onRetryProcessing, uploads }: U
               <div className="flex items-center justify-between gap-4">
                 <div>
                   <div className="text-sm font-medium">{upload.fileName}</div>
-                  <div className="text-xs text-[var(--foreground-muted)]">
-                    {upload.status === "accepted" ? "Processing accepted. Check the file for readiness."
-                      : upload.status === "retrying" ? "Retrying processing…"
-                      : upload.error || (upload.progress >= 99 ? "Waiting for server confirmation…" : "Uploading…")}
+                  <div aria-live="polite" className="text-xs text-[var(--foreground-muted)]">
+                    {upload.status === "accepted" ? "Dosya alındı. Modelin durumu ayrıca gösterilir."
+                      : upload.status === "retrying" ? "İşlem yeniden başlatılıyor…"
+                      : upload.status === "verifying" ? "Dosya gönderildi. Sunucu yanıtı bekleniyor."
+                      : upload.status === "failed" ? (upload.error || "Dosya yüklenemedi.")
+                      : upload.status === "uploading" ? "Dosya gönderiliyor…"
+                      : "Sırada"}
                   </div>
                 </div>
                 <div className="text-sm font-medium">{upload.progress}%</div>

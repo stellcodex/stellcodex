@@ -6,6 +6,7 @@ import { getAuthHeaders } from "./session";
 export interface UploadProgressEvent {
   progress: number;
   fileId?: string;
+  transferred?: boolean;
 }
 
 export const UPLOAD_PROCESSING_UNAVAILABLE = "processing_unavailable";
@@ -46,8 +47,9 @@ export async function listRecentFiles(limit = 8) {
   return payload.items ?? [];
 }
 
-export async function getFile(fileId: string) {
+export async function getFile(fileId: string, signal?: AbortSignal) {
   return apiJson<RawFileDetail>(`/files/${encodeURIComponent(fileId)}`, {
+    signal,
     headers: await getAuthHeaders(),
   });
 }
@@ -101,17 +103,23 @@ export async function uploadFile(
     request.open("POST", `${getApiBase()}/files/upload`);
     request.withCredentials = true;
     request.responseType = "json";
+    request.timeout = 60_000;
     request.upload.addEventListener("progress", (event) => {
       if (!event.lengthComputable || event.total <= 0) return;
       options?.onProgress?.({
-        progress: Math.min(99, Math.round((event.loaded / event.total) * 100)),
+        progress: Math.min(99, Math.floor((event.loaded / event.total) * 100)),
+        transferred: event.loaded >= event.total,
       });
     });
-    request.onerror = () => reject(new Error("The upload request failed."));
+    request.onerror = () => reject(new Error("Yükleme bağlantısı kesildi. Tekrar göndermeden önce dosya listesini kontrol et."));
+    request.ontimeout = () => reject(new Error("Sunucu 60 saniyede yanıt vermedi. Tekrar göndermeden önce dosya listesini kontrol et."));
     request.onload = () => {
       const payload = (request.response || {}) as { file_id?: unknown; detail?: unknown };
       if (request.status < 200 || request.status >= 300) {
-        reject(processingError(payload.detail) ?? new Error(typeof payload.detail === "string" ? payload.detail : "The upload failed."));
+        const renderedError = request.status === 413 ? "Dosya bu yükleme yolunun boyut sınırını aşıyor."
+          : request.status === 503 ? "Yükleme hizmeti şu anda kullanılamıyor."
+          : typeof payload.detail === "string" ? payload.detail : "Sunucu dosyayı kabul etmedi.";
+        reject(processingError(payload.detail) ?? new Error(renderedError));
         return;
       }
       const fileId = typeof payload.file_id === "string" ? payload.file_id.trim() : null;
@@ -147,11 +155,13 @@ export async function uploadFileVersion(fileId: string, file: File) {
 
 export async function retryUploadProcessing(fileId: string) {
   try {
-    return await apiJson<RawFileSummary>(`/files/${encodeURIComponent(fileId)}/complete`, {
+    const result = await apiJson<RawFileSummary>(`/files/${encodeURIComponent(fileId)}/complete`, {
       method: "POST",
       body: "{}",
       headers: await getAuthHeaders({ headers: { "Content-Type": "application/json" } }),
     });
+    if (result?.file_id !== fileId) throw new Error("İşlem yanıtında dosya kimliği doğrulanamadı.");
+    return result;
   } catch (error) {
     throw (error instanceof ApiError && processingError(error.detail)) || error;
   }

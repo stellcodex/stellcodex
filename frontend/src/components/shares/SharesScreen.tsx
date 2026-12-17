@@ -36,6 +36,8 @@ export function SharesScreen() {
   if (loading) return <RouteLoadingState title="Loading shares" />;
   if (error) return <RouteErrorState actionLabel="Retry" description={error} onAction={() => void refresh()} title="Shares unavailable" />;
 
+  const canCreateShare = files.some((file) => file.fileId === selectedFileId);
+
   const filteredShares = shares.filter((share) => {
     const normalizedQuery = query.trim().toLowerCase();
     if (!normalizedQuery) return true;
@@ -55,7 +57,7 @@ export function SharesScreen() {
               </option>
             ))}
           </Select>
-          <Button onClick={() => setCreateDialogOpen(true)} size="sm" type="button" variant="primary">
+          <Button disabled={!canCreateShare} onClick={() => { if (canCreateShare) setCreateDialogOpen(true); }} size="sm" type="button" variant="primary">
             Create share
           </Button>
         </div>
@@ -69,10 +71,10 @@ export function SharesScreen() {
       <ShareDialog
         onClose={() => setCreateDialogOpen(false)}
         onCreate={async (permission, expiresInSeconds) => {
-          if (!selectedFileId) throw new Error("Select a file before creating a share.");
+          if (!canCreateShare) throw new Error("Select a file before creating a share.");
           await create(selectedFileId, permission, expiresInSeconds);
         }}
-        open={createDialogOpen}
+        open={createDialogOpen && canCreateShare}
       />
     </div>
   );

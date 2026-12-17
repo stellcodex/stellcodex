@@ -9,6 +9,7 @@ export function useUpload() {
   const { clearItem, items, upsertItem } = useUploadStore();
   const [activeFileId, setActiveFileId] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  const retryingIds = React.useRef(new Set<string>());
 
   const upload = React.useCallback(async (file: File, projectId?: string) => {
     const localId = `${file.name}-${Date.now()}`;
@@ -19,22 +20,23 @@ export function useUpload() {
       localId,
       fileName: file.name,
       progress: 0,
-      status: "starting",
+      status: "queued",
     });
     try {
       const result = await uploadFile(file, {
         projectId,
-        onProgress: ({ fileId, progress }) => {
-          lastProgress = progress;
+        onProgress: ({ progress, transferred, fileId }) => {
+          if (fileId) return; // The confirmed response below is the only acceptance gate.
+          lastProgress = Math.max(lastProgress, Math.min(99, progress));
           upsertItem({
             localId,
             fileName: file.name,
-            progress,
-            status: fileId ? "accepted" : "uploading",
-            fileId,
+            progress: lastProgress,
+            status: transferred ? "verifying" : "uploading",
           });
         },
       });
+      upsertItem({ localId, fileName: file.name, progress: 100, status: "accepted", fileId: result.file_id });
       setActiveFileId(result.file_id);
       return result.file_id;
     } catch (caughtError) {
@@ -48,12 +50,13 @@ export function useUpload() {
         fileId: caughtError instanceof UploadProcessingError ? caughtError.fileId : undefined,
         error: message,
       });
-      return null;
+      throw caughtError;
     }
   }, [upsertItem]);
 
   const retryProcessing = React.useCallback(async (item: UploadQueueItem) => {
-    if (!item.fileId) return;
+    if (!item.fileId || retryingIds.current.has(item.fileId)) return;
+    retryingIds.current.add(item.fileId);
     setError(null);
     upsertItem({ ...item, status: "retrying", error: undefined });
     try {
@@ -62,6 +65,8 @@ export function useUpload() {
     } catch (caughtError) {
       const message = caughtError instanceof Error ? caughtError.message : "Processing could not start.";
       upsertItem({ ...item, status: "failed", error: message });
+    } finally {
+      retryingIds.current.delete(item.fileId);
     }
   }, [upsertItem]);
 

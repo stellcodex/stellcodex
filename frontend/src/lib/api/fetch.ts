@@ -47,7 +47,8 @@ export function getApiBase() {
 }
 
 export function shouldHandleSessionExpiry(path: string, status: number) {
-  if (status !== 401 && status !== 403) return false;
+  // A signed-in member can be forbidden from a resource without losing the session.
+  if (status !== 401) return false;
   if (path.startsWith("/auth/login")) return false;
   if (path.startsWith("/auth/register")) return false;
   if (path.startsWith("/auth/google")) return false;

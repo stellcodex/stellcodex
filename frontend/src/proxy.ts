@@ -42,6 +42,14 @@ async function resolveRequestSession(request: NextRequest) {
 export async function proxy(request: NextRequest) {
   const { nextUrl } = request;
   const { pathname, search } = nextUrl;
+  // Starting OAuth on the bare domain would strand the host-only state cookie
+  // when the registered production callback lands on www.
+  if (request.method === "GET" && nextUrl.hostname === "stellcodex.com" && isSignInPath(pathname)) {
+    const canonical = new URL("https://www.stellcodex.com");
+    canonical.pathname = pathname;
+    canonical.search = search;
+    return NextResponse.redirect(canonical, 307);
+  }
   const hasSessionCookie = Boolean(request.cookies.get(SESSION_COOKIE_NAME)?.value);
 
   if (!hasSessionCookie) {

@@ -6,6 +6,8 @@ import path from "node:path";
 import * as React from "react";
 import * as ts from "typescript";
 import { renderToStaticMarkup } from "react-dom/server";
+import { NextRequest } from "next/server";
+import { proxy } from "../proxy";
 
 import { AdminAuditTable } from "../components/admin/AdminAuditTable";
 import { AdminHealthPanel } from "../components/admin/AdminHealthPanel";
@@ -17,9 +19,13 @@ import { VersionsTable } from "../components/files/VersionsTable";
 import { WorkflowSummaryCard } from "../components/files/WorkflowSummaryCard";
 import { ApprovalPanel } from "../components/intelligence/ApprovalPanel";
 import { DecisionPanel } from "../components/intelligence/DecisionPanel";
+import { ExplorerFilePane } from "../components/projects/ExplorerFilePane";
 import { ProjectFilesTable } from "../components/projects/ProjectFilesTable";
+import { ProjectTable } from "../components/projects/ProjectTable";
+import { ViewerEntry } from "../components/viewer/ViewerEntry";
 import { ViewerIntelligencePanel } from "../components/product/ViewerIntelligencePanel";
 import { UploadProcessingError, resolveStepUploadFilename, retryUploadProcessing, uploadFile } from "../lib/api/files";
+import { checkMergedUploadContracts } from "./upload-merge-contracts";
 import { shouldHandleSessionExpiry } from "../lib/api/fetch";
 import { googleStartPath, probeGoogleAvailability } from "../lib/auth/googleAvailability";
 import { sanitizeNextPath } from "../lib/auth/session";
@@ -266,6 +272,7 @@ const checks: Array<[string, () => void | Promise<void>]> = [
   }],
   ["upload waits for a confirmed processing intake", checkUploadConfirmation],
   ["processing retry uses the stored file without reuploading", checkRetryKeepsFileIdentity],
+  ["merged upload preserves Main errors, timeout, cancellation and candidate recovery", checkMergedUploadContracts],
   ["member dashboard does not depend on administrative APIs, including through local imports", () => {
     const entry = path.join(appRoot, "(app)", "dashboard", "page.tsx");
     const options: ts.CompilerOptions = {
@@ -299,6 +306,8 @@ const checks: Array<[string, () => void | Promise<void>]> = [
     assert.match(source, /onRetryProcessing=\{retryProcessing\}/);
     assert.match(source, /listFiles\(/);
     assert.match(source, /useProjects\(/);
+    const shell = fs.readFileSync(path.join(frontendRoot, "components/shell/AppShell.tsx"), "utf8");
+    assert.match(shell, /pathname === "\/dashboard" && session\.role === "admin" \? <AdminDashboardOps/);
   }],
   ["member and admin login links share Google but do not grant a role", () => {
     const source = fs.readFileSync(path.join(frontendRoot, "components/auth/SignInScreen.tsx"), "utf8");
@@ -306,6 +315,8 @@ const checks: Array<[string, () => void | Promise<void>]> = [
     assert.ok(source.includes('href="/sign-in"'));
     assert.ok(source.includes('href="/sign-in?next=%2Fadmin"'));
     assert.ok(source.includes("googleStartPath(nextPath)"));
+    assert.ok(source.includes("googleNavigation.current = true"));
+    assert.ok(source.includes('window.addEventListener("pageshow", restore)'));
     assert.ok(adminLayout.includes('session.role !== "admin"'));
   }],
 
@@ -513,7 +524,9 @@ const checks: Array<[string, () => void | Promise<void>]> = [
 
   ["session-expiry-routing-contract", () => {
   assert.equal(shouldHandleSessionExpiry("/projects", 401), true);
-  assert.equal(shouldHandleSessionExpiry("/files/scx_test-file-id", 403), true);
+  assert.equal(shouldHandleSessionExpiry("/files/scx_test-file-id", 403), false);
+  assert.equal(shouldHandleSessionExpiry("/admin/queues", 403), false);
+  assert.equal(shouldHandleSessionExpiry("/admin/queues/failed", 403), false);
   assert.equal(shouldHandleSessionExpiry("/auth/login", 401), false);
   assert.equal(shouldHandleSessionExpiry("/auth/register", 401), false);
   assert.equal(shouldHandleSessionExpiry("/s/token", 403), false);
@@ -544,11 +557,16 @@ const checks: Array<[string, () => void | Promise<void>]> = [
 
   ["viewer without a model offers file selection and upload", () => {
     const viewer = fs.readFileSync(path.join(appRoot, "viewer", "page.tsx"), "utf8");
+    const entry = fs.readFileSync(path.join(frontendRoot, "components", "viewer", "ViewerEntry.tsx"), "utf8");
     const dashboard = fs.readFileSync(path.join(frontendRoot, "components", "dashboard", "DashboardScreen.tsx"), "utf8");
     const files = fs.readFileSync(path.join(appRoot, "(app)", "files", "page.tsx"), "utf8");
     assert.ok(files.includes("RecentFilesTable"));
-    assert.ok(viewer.includes('href="/files"'));
-    assert.ok(viewer.includes('href="/dashboard#model-upload"'));
+    assert.ok(viewer.includes("<ViewerEntry />"));
+    // #60 supersedes the old dashboard redirect: select and upload in Viewer.
+    assert.ok(entry.includes('href="#dosya-yukle"'));
+    assert.ok(entry.includes("<ViewerUpload />"));
+    assert.ok(entry.includes("readyModels"));
+    assert.ok(entry.includes("/viewer`"));
     assert.ok(dashboard.includes('id="model-upload"'));
     assert.ok(!viewer.includes("Provide a file_id"));
   }],
@@ -778,6 +796,45 @@ const checks: Array<[string, () => void | Promise<void>]> = [
   assert.match(html, /Event/);
   assert.equal(html.includes("private-bucket"), false);
   assert.equal(html.includes("object_key"), false);
+  }],
+
+  ["production OAuth begins on the callback host, preserving the requested page", async () => {
+    const bare = await proxy(new NextRequest("https://stellcodex.com/sign-in?next=%2Fprojects"));
+    assert.equal(bare.status, 307);
+    assert.equal(bare.headers.get("location"), "https://www.stellcodex.com/sign-in?next=%2Fprojects");
+    for (const origin of ["https://www.stellcodex.com", "http://localhost:3010", "https://preview.example.test"]) {
+      const response = await proxy(new NextRequest(`${origin}/sign-in`));
+      assert.equal(response.headers.get("location"), null);
+    }
+    const post = await proxy(new NextRequest("https://stellcodex.com/sign-in", { method: "POST" }));
+    assert.equal(post.headers.get("location"), null);
+  }],
+
+  ["viewer keeps new uploads on the same screen", () => {
+    const html = renderToStaticMarkup(<ViewerEntry />);
+    assert.match(html, /href="#dosya-yukle"/);
+    assert.match(html, /id="dosya-yukle"/);
+    assert.doesNotMatch(html, /href="\/dashboard"/);
+    const entrySource = fs.readFileSync(path.join(frontendRoot, "components/viewer/ViewerUpload.tsx"), "utf8");
+    assert.match(entrySource, /cause instanceof UploadProcessingError/);
+    assert.match(entrySource, /retryUploadProcessing\(retryId\)/);
+    assert.match(entrySource, /setFile\(null\)/);
+  }],
+
+  ["project folders open the real project route", () => {
+    const html = renderToStaticMarkup(<ProjectTable projects={[{ projectId: "test/project", name: "Örnek proje", fileCount: 2, updatedAt: null, files: [] }]} />);
+    assert.match(html, /Proje klasörleri/);
+    assert.match(html, /href="\/projects\/test%2Fproject"/);
+    assert.match(html, /2 dosya/);
+    assert.doesNotMatch(html, /test\/project/);
+  }],
+
+  ["explorer opens with real file rows and no speculative actions", () => {
+    const html = renderToStaticMarkup(<ExplorerFilePane files={[{ fileId: "fixture-id", originalFilename: "Hazır.model.step", status: "ready", kind: "3d", mode: null, createdAt: null }]} onShare={() => undefined} />);
+    assert.match(html, /Hazır.model.step/);
+    assert.match(html, /aria-controls="explorer-details"/);
+    assert.match(html, /Listeden bir dosya seç/);
+    assert.doesNotMatch(html, /href="[^"]*fixture-id|>3B aç<|>Paylaş</);
   }],
 
   ["viewer-route-shell-contract", () => {

@@ -4,7 +4,7 @@ export interface UploadQueueItem {
   localId: string;
   fileName: string;
   progress: number;
-  status: "starting" | "uploading" | "accepted" | "failed" | "retrying";
+  status: "queued" | "uploading" | "verifying" | "accepted" | "failed" | "retrying";
   fileId?: string;
   error?: string;
 }
