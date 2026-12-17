@@ -8,7 +8,7 @@ import { ErrorState } from "@/components/primitives/ErrorState";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { RouteErrorState } from "@/components/states/RouteErrorState";
 import { RouteLoadingState } from "@/components/states/RouteLoadingState";
-import { getFile, listFileVersions, uploadFileVersion } from "@/lib/api/files";
+import { UploadProcessingError, getFile, listFileVersions, retryUploadProcessing, uploadFileVersion } from "@/lib/api/files";
 import { mapFileRecord, mapFileVersionRecord } from "@/lib/mappers/fileMappers";
 
 import { VersionsTable } from "./VersionsTable";
@@ -25,6 +25,7 @@ export function FileVersionsScreen({ fileId }: FileVersionsScreenProps) {
   const [error, setError] = React.useState<string | null>(null);
   const [uploading, setUploading] = React.useState(false);
   const [uploadError, setUploadError] = React.useState<string | null>(null);
+  const [processingPending, setProcessingPending] = React.useState(false);
 
   const refresh = React.useCallback(async () => {
     setLoading(true);
@@ -45,14 +46,32 @@ export function FileVersionsScreen({ fileId }: FileVersionsScreenProps) {
   }, [refresh]);
 
   async function handleUpload(fileToUpload: File | null | undefined) {
-    if (!fileToUpload) return;
+    if (!fileToUpload || uploading) return;
     setUploadError(null);
+    setProcessingPending(false);
     setUploading(true);
     try {
       await uploadFileVersion(fileId, fileToUpload);
       await refresh();
     } catch (caughtError) {
+      setProcessingPending(caughtError instanceof UploadProcessingError);
       setUploadError(caughtError instanceof Error ? caughtError.message : "The new version upload failed.");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+
+  async function retryProcessing() {
+    if (uploading) return;
+    setUploading(true);
+    setUploadError(null);
+    try {
+      await retryUploadProcessing(fileId);
+      setProcessingPending(false);
+      await refresh();
+    } catch (caughtError) {
+      setUploadError(caughtError instanceof Error ? caughtError.message : "Processing could not start.");
     } finally {
       setUploading(false);
     }
@@ -78,8 +97,8 @@ export function FileVersionsScreen({ fileId }: FileVersionsScreenProps) {
             <Link href={`/files/${encodeURIComponent(file.fileId)}`}>
               <Button variant="secondary">Back to file</Button>
             </Link>
-            <Button onClick={() => inputRef.current?.click()} variant="primary">
-              {uploading ? "Uploading version..." : "Upload new version"}
+            <Button disabled={uploading} onClick={() => inputRef.current?.click()} variant="primary">
+              {uploading ? (processingPending ? "Retrying processing..." : "Uploading version...") : "Upload new version"}
             </Button>
             <input
               className="hidden"
@@ -98,10 +117,10 @@ export function FileVersionsScreen({ fileId }: FileVersionsScreenProps) {
 
       {uploadError ? (
         <ErrorState
-          actionLabel="Retry"
+          actionLabel={processingPending ? "Retry processing" : "Retry upload"}
           description={uploadError}
-          onAction={() => inputRef.current?.click()}
-          title="Version upload failed"
+          onAction={processingPending ? () => void retryProcessing() : () => inputRef.current?.click()}
+          title={processingPending ? "Version stored; processing not started" : "Version upload failed"}
         />
       ) : null}
 

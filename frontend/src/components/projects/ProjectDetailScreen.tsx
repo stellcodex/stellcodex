@@ -18,7 +18,7 @@ export function ProjectDetailScreen({ projectId }: ProjectDetailScreenProps) {
 }
 
 function ProjectFolder({ projectId }: ProjectDetailScreenProps) {
-  const { project, loading, error, refresh } = useProjectDetail(projectId);
+  const { project, workflowSummary, loading, error, refresh } = useProjectDetail(projectId);
   const { allProjects: projects, loading: foldersLoading, error: foldersError } = useProjects();
   const [shareFileId, setShareFileId] = React.useState<string | null>(null);
   const [shareNotice, setShareNotice] = React.useState<{ url: string; copy: "idle" | "ok" | "manual" } | null>(null);
@@ -54,6 +54,9 @@ function ProjectFolder({ projectId }: ProjectDetailScreenProps) {
                 <button aria-expanded={showUpload} className="rounded bg-slate-900 px-3 py-2 text-sm font-medium text-white" onClick={() => setShowUpload((value) => !value)} type="button">{showUpload ? "Yüklemeyi gizle" : "Dosya yükle"}</button>
                 <button className="rounded border border-slate-300 px-3 py-2 text-sm" disabled={loading} onClick={() => void refresh()} type="button">Yenile</button>
               </div>
+              {workflowSummary ? <p className="text-xs text-slate-600" aria-label="İş akışı özeti">
+                Hazır: {workflowSummary.readyCount} · İşleniyor: {workflowSummary.processingCount} · Başarısız: {workflowSummary.failedCount}
+              </p> : null}
               {showUpload ? <ViewerUpload fixedProject={{ id: project.projectId, name: project.name }} onAccepted={() => { void refresh(); }} /> : null}
               {shareNotice ? <div className="flex flex-wrap items-center gap-2 rounded border border-slate-200 p-2 text-sm" role="status">
                 <span>{shareNotice.copy === "ok" ? "Bağlantı kopyalandı." : shareNotice.copy === "manual" ? "Otomatik kopyalanamadı. Adresi seçip kopyalayabilirsin." : "Paylaşım bağlantısı hazır."}</span>

@@ -1,10 +1,36 @@
 import type { RawFileDetail, RawFileManifest, RawFileStatus, RawFileSummary, RawFileVersion } from "@/lib/contracts/files";
 
-import { apiFetch, apiJson, getApiBase } from "./fetch";
+import { ApiError, apiFetch, apiJson, getApiBase } from "./fetch";
 import { getAuthHeaders } from "./session";
 
 export interface UploadProgressEvent {
   progress: number;
+  fileId?: string;
+  transferred?: boolean;
+}
+
+export const UPLOAD_PROCESSING_UNAVAILABLE = "processing_unavailable";
+export const CAD_CONVERSION_FAILED = "cad_conversion_failed";
+
+export class UploadProcessingError extends Error {
+  constructor(message: string, readonly fileId: string) {
+    super(message);
+    this.name = "UploadProcessingError";
+  }
+}
+
+function processingError(detail: unknown): UploadProcessingError | null {
+  if (!detail || typeof detail !== "object") return null;
+  const value = detail as { code?: unknown; message?: unknown; file_id?: unknown };
+  if (value.code !== UPLOAD_PROCESSING_UNAVAILABLE || typeof value.file_id !== "string" || !value.file_id.trim()) {
+    return null;
+  }
+  return new UploadProcessingError(
+    typeof value.message === "string" && value.message.trim()
+      ? value.message
+      : "File saved, but processing could not start.",
+    value.file_id.trim(),
+  );
 }
 
 export async function listFiles() {
@@ -46,6 +72,17 @@ export async function getFileManifest(fileId: string) {
   });
 }
 
+const textWrappedStep = /\.(?:step|stp)\.txt$/i;
+
+export async function resolveStepUploadFilename(file: File) {
+  if (!textWrappedStep.test(file.name)) return file.name;
+  const header = await file.slice(0, 256).text();
+  if (!/^\s*ISO-10303-21;/i.test(header)) {
+    throw new Error("This file is named like a STEP download but has no STEP header. Export or select the original STEP file.");
+  }
+  return file.name.slice(0, -4);
+}
+
 export async function uploadFile(
   file: File,
   options?: {
@@ -54,7 +91,11 @@ export async function uploadFile(
   },
 ) {
   const formData = new FormData();
-  formData.append("upload", file);
+  if (textWrappedStep.test(file.name)) {
+    formData.append("upload", file, await resolveStepUploadFilename(file));
+  } else {
+    formData.append("upload", file);
+  }
   if (options?.projectId) formData.append("projectId", options.projectId);
 
   return new Promise<{ file_id: string }>((resolve, reject) => {
@@ -66,7 +107,8 @@ export async function uploadFile(
     request.upload.addEventListener("progress", (event) => {
       if (!event.lengthComputable || event.total <= 0) return;
       options?.onProgress?.({
-        progress: Math.min(100, Math.floor((event.loaded / event.total) * 100)),
+        progress: Math.min(99, Math.floor((event.loaded / event.total) * 100)),
+        transferred: event.loaded >= event.total,
       });
     });
     request.onerror = () => reject(new Error("Yükleme bağlantısı kesildi. Tekrar göndermeden önce dosya listesini kontrol et."));
@@ -77,14 +119,15 @@ export async function uploadFile(
         const renderedError = request.status === 413 ? "Dosya bu yükleme yolunun boyut sınırını aşıyor."
           : request.status === 503 ? "Yükleme hizmeti şu anda kullanılamıyor."
           : typeof payload.detail === "string" ? payload.detail : "Sunucu dosyayı kabul etmedi.";
-        reject(new Error(renderedError));
+        reject(processingError(payload.detail) ?? new Error(renderedError));
         return;
       }
-      const fileId = typeof payload.file_id === "string" && payload.file_id.trim() ? payload.file_id : null;
+      const fileId = typeof payload.file_id === "string" ? payload.file_id.trim() : null;
       if (!fileId) {
         reject(new Error("The upload response did not include a file_id."));
         return;
       }
+      options?.onProgress?.({ progress: 100, fileId });
       resolve({ file_id: fileId });
     };
     request.send(formData);
@@ -93,13 +136,35 @@ export async function uploadFile(
 
 export async function uploadFileVersion(fileId: string, file: File) {
   const formData = new FormData();
-  formData.append("upload", file);
+  if (textWrappedStep.test(file.name)) {
+    formData.append("upload", file, await resolveStepUploadFilename(file));
+  } else {
+    formData.append("upload", file);
+  }
 
-  return apiJson<RawFileSummary>(`/files/${encodeURIComponent(fileId)}/new-version`, {
-    method: "POST",
-    body: formData,
-    headers: await getAuthHeaders(),
-  });
+  try {
+    return await apiJson<RawFileSummary>(`/files/${encodeURIComponent(fileId)}/new-version`, {
+      method: "POST",
+      body: formData,
+      headers: await getAuthHeaders(),
+    });
+  } catch (error) {
+    throw (error instanceof ApiError && processingError(error.detail)) || error;
+  }
+}
+
+export async function retryUploadProcessing(fileId: string) {
+  try {
+    const result = await apiJson<RawFileSummary>(`/files/${encodeURIComponent(fileId)}/complete`, {
+      method: "POST",
+      body: "{}",
+      headers: await getAuthHeaders({ headers: { "Content-Type": "application/json" } }),
+    });
+    if (result?.file_id !== fileId) throw new Error("İşlem yanıtında dosya kimliği doğrulanamadı.");
+    return result;
+  } catch (error) {
+    throw (error instanceof ApiError && processingError(error.detail)) || error;
+  }
 }
 
 export async function fetchBlobUrl(path: string) {

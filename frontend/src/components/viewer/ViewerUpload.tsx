@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import * as React from "react";
-import { uploadFile } from "@/lib/api/files";
+import { UploadProcessingError, retryUploadProcessing, uploadFile } from "@/lib/api/files";
 import { listProjects } from "@/lib/api/projects";
 import type { RawProject } from "@/lib/contracts/projects";
 
@@ -14,9 +14,11 @@ export function ViewerUpload({ fixedProject, onAccepted }: { fixedProject?: { id
   const targetProjectId = fixedProject?.id ?? projectId;
   const [file, setFile] = React.useState<File | null>(null);
   const [progress, setProgress] = React.useState(0);
+  const [transferred, setTransferred] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
   const [receipt, setReceipt] = React.useState<string | null>(null);
+  const [retryId, setRetryId] = React.useState<string | null>(null);
   const uploadLock = React.useRef(false);
   const fileInput = React.useRef<HTMLInputElement>(null);
 
@@ -38,15 +40,46 @@ export function ViewerUpload({ fixedProject, onAccepted }: { fixedProject?: { id
     setBusy(true);
     setError("");
     setReceipt(null);
+    setRetryId(null);
     setProgress(0);
+    setTransferred(false);
     try {
-      const result = await uploadFile(file, { projectId: targetProjectId, onProgress: ({ progress: percent }) => setProgress((old) => Math.max(old, percent)) });
+      const result = await uploadFile(file, { projectId: targetProjectId, onProgress: ({ progress: percent, transferred: sent }) => {
+        setProgress((old) => Math.max(old, percent));
+        if (sent) setTransferred(true);
+      } });
       setReceipt(result.file_id);
       setFile(null);
       if (fileInput.current) fileInput.current.value = "";
       onAccepted?.();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Dosya yüklenemedi.");
+      if (cause instanceof UploadProcessingError) {
+        // The server already saved the original. Retry processing, not upload.
+        setRetryId(cause.fileId);
+        setReceipt(cause.fileId);
+        setFile(null);
+        if (fileInput.current) fileInput.current.value = "";
+        onAccepted?.();
+      }
+    } finally {
+      uploadLock.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function retry() {
+    if (uploadLock.current || !retryId) return;
+    uploadLock.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      await retryUploadProcessing(retryId);
+      setProgress(100);
+      setRetryId(null);
+      onAccepted?.();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "İşlem yeniden başlatılamadı.");
     } finally {
       uploadLock.current = false;
       setBusy(false);
@@ -75,8 +108,9 @@ export function ViewerUpload({ fixedProject, onAccepted }: { fixedProject?: { id
           <button className="min-h-11 w-fit rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white disabled:opacity-50" disabled={!file || !targetProjectId || busy} type="submit">Yüklemeyi başlat</button>
         </form>
       ) : null}
-      {busy ? <p className="mt-3 text-sm" role="status">{progress >= 100 ? "Dosya gönderildi. Sunucu yanıtı bekleniyor." : `Dosya gönderiliyor: %${progress}`}</p> : null}
+      {busy ? <p className="mt-3 text-sm" role="status">{retryId ? "İşlem yeniden başlatılıyor…" : transferred ? "Dosya gönderildi. Sunucu yanıtı bekleniyor." : `Dosya gönderiliyor: %${progress}`}</p> : null}
       {error ? <p className="mt-3 break-words text-sm text-red-800" role="alert">{error}</p> : null}
+      {retryId ? <button className="mt-3 min-h-11 rounded-lg border border-slate-300 px-3 text-sm" disabled={busy} onClick={() => void retry()} type="button">Dosyayı yeniden yüklemeden işlemi tekrar dene</button> : null}
       {receipt ? <p className="mt-3 text-sm" role="status">Dosya alındı. Model henüz hazır olmayabilir. <Link className="font-semibold underline" href={`/files/${encodeURIComponent(receipt)}`}>Dosyanın durumunu aç</Link></p> : null}
     </section>
   );

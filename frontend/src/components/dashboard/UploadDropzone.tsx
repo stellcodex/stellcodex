@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 
 import { Button } from "@/components/primitives/Button";
 import { Panel } from "@/components/primitives/Panel";
@@ -10,13 +11,14 @@ export interface UploadDropzoneProps {
   busy?: boolean;
   uploads: UploadQueueItem[];
   onUpload: (file: File) => Promise<void>;
+  onRetryProcessing?: (item: UploadQueueItem) => Promise<void>;
 }
 
-export function UploadDropzone({ busy, onUpload, uploads }: UploadDropzoneProps) {
+export function UploadDropzone({ busy, onUpload, onRetryProcessing, uploads }: UploadDropzoneProps) {
   const inputRef = React.useRef<HTMLInputElement | null>(null);
 
   async function handleFiles(list: FileList | null) {
-    if (!list?.[0]) return;
+    if (busy || !list?.[0]) return;
     try {
       await onUpload(list[0]);
     } catch {
@@ -26,35 +28,21 @@ export function UploadDropzone({ busy, onUpload, uploads }: UploadDropzoneProps)
 
   return (
     <Panel
-      description="Upload a real manufacturing file and let the worker queue drive status, viewer readiness, and decision flow."
-      title="Upload intake"
+      description="Choose a CAD file to open it in the viewer."
+      title="Upload a file"
     >
       <div
-        className="rounded-[var(--radius-lg)] border border-dashed border-[var(--border-strong)] bg-[var(--background-subtle)] px-6 py-10 text-center"
-        onClick={() => inputRef.current?.click()}
+        className="rounded-xl border border-dashed border-blue-200 bg-blue-50/60 p-3 sm:p-5"
         onDragOver={(event) => event.preventDefault()}
         onDrop={(event) => {
           event.preventDefault();
           void handleFiles(event.dataTransfer.files);
         }}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-            inputRef.current?.click();
-          }
-        }}
-        role="button"
-        tabIndex={0}
       >
-        <div className="text-lg font-semibold text-[var(--foreground-strong)]">
-          {busy ? "Uploading file..." : "Drop a CAD file here or browse"}
-        </div>
-        <p className="mx-auto mt-2 max-w-xl text-sm text-[var(--foreground-muted)]">
-          STEP, STL, DXF, PDF, image, and supported archive flows go through the real backend upload contract. No local-only mode is used.
-        </p>
-        <Button className="mt-5" variant="primary">
-          Select file
+        <Button className="min-h-11 w-full sm:w-auto" onClick={() => inputRef.current?.click()} disabled={busy} variant="primary">
+          {busy ? "Uploading…" : "Choose file"}
         </Button>
+        <p className="mt-2 text-xs leading-relaxed text-slate-600">STEP, STL, DXF and PDF. On desktop, you can also drop a file here.</p>
         <input
           className="hidden"
           onChange={(event) => {
@@ -62,6 +50,7 @@ export function UploadDropzone({ busy, onUpload, uploads }: UploadDropzoneProps)
             event.currentTarget.value = "";
           }}
           ref={inputRef}
+          aria-label="CAD file"
           type="file"
         />
       </div>
@@ -74,7 +63,8 @@ export function UploadDropzone({ busy, onUpload, uploads }: UploadDropzoneProps)
                 <div>
                   <div className="text-sm font-medium">{upload.fileName}</div>
                   <div aria-live="polite" className="text-xs text-[var(--foreground-muted)]">
-                    {upload.status === "success" ? "Dosya alındı. Modelin durumu ayrıca gösterilir."
+                    {upload.status === "accepted" ? "Dosya alındı. Modelin durumu ayrıca gösterilir."
+                      : upload.status === "retrying" ? "İşlem yeniden başlatılıyor…"
                       : upload.status === "verifying" ? "Dosya gönderildi. Sunucu yanıtı bekleniyor."
                       : upload.status === "failed" ? (upload.error || "Dosya yüklenemedi.")
                       : upload.status === "uploading" ? "Dosya gönderiliyor…"
@@ -83,6 +73,16 @@ export function UploadDropzone({ busy, onUpload, uploads }: UploadDropzoneProps)
                 </div>
                 <div className="text-sm font-medium">{upload.progress}%</div>
               </div>
+              {upload.fileId && (upload.status === "accepted" || upload.status === "failed") ? (
+                <div className="mt-2 flex items-center gap-3 text-sm">
+                  <Link className="underline" href={`/files/${encodeURIComponent(upload.fileId)}`}>Open file</Link>
+                  {upload.status === "failed" && onRetryProcessing ? (
+                    <Button onClick={() => void onRetryProcessing(upload)} variant="secondary">
+                      Retry processing
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
               <div className="mt-2 h-2 rounded-full bg-[var(--background-muted)]">
                 <div className="h-full rounded-full bg-[var(--accent-default)]" style={{ width: `${upload.progress}%` }} />
               </div>
