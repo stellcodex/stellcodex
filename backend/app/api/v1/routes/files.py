@@ -1070,13 +1070,13 @@ def complete_upload(
         return _retry_expired_conversion(db, f, principal)
 
     _check_uploaded_object(f)
-    if _cad_conversion_failed(f):
-        f.gltf_key = None
-        f.thumbnail_key = None
-
     kind, mode = _derive_kind_mode(f.original_filename, meta)
     effective_project_id = str(meta.get("project_id") or "default")
     _cfg, rule_version = _load_rule_context(db, effective_project_id)
+    # A rejected rule check must not modify the current file or its assets.
+    if _cad_conversion_failed(f):
+        f.gltf_key = None
+        f.thumbnail_key = None
     f.status = "queued"
     f.folder_key = f.folder_key or _derive_folder_key(f.original_filename, meta)
     f.meta = {

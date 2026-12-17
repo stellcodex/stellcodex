@@ -65,6 +65,7 @@ jobs:
             backend/tests/test_format_registry_contract.py \
             backend/tests/test_hybrid_v1_geometry_merge_policy.py \
             backend/tests/test_upload_processing.py \
+            backend/tests/test_cad_retry_rule_gate.py \
             backend/tests/test_stell_ai_contract.py
 
   frontend-release-gate:
