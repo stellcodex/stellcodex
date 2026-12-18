@@ -116,7 +116,10 @@ export async function uploadFile(
     request.onload = () => {
       const payload = (request.response || {}) as { file_id?: unknown; detail?: unknown };
       if (request.status < 200 || request.status >= 300) {
+        const storageUnavailable = payload.detail && typeof payload.detail === "object"
+          && "code" in payload.detail && payload.detail.code === "upload_storage_unavailable";
         const renderedError = request.status === 413 ? "Dosya bu yükleme yolunun boyut sınırını aşıyor."
+          : storageUnavailable ? "Dosyanın depoya kaydedildiği doğrulanamadı. Yeniden yüklemeyi dene."
           : request.status === 503 ? "Yükleme hizmeti şu anda kullanılamıyor."
           : typeof payload.detail === "string" ? payload.detail : "Sunucu dosyayı kabul etmedi.";
         reject(processingError(payload.detail) ?? new Error(renderedError));

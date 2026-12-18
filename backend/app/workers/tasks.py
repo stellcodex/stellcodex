@@ -430,6 +430,8 @@ def _generate_thumbnail_png(file_id: str, bucket: str, s3) -> str:
 
 
 def _generate_cad_previews(f: UploadFile, model_path: Path, s3) -> dict:
+    if not has_glb_geometry(model_path, embedded_only=True):
+        return {}
     blender = shutil.which(settings.blender_bin) or shutil.which("blender")
     if not blender:
         logger.warning("CAD preview renderer unavailable for %s", f.file_id)

@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
+from botocore.exceptions import ConnectionClosedError
 from fastapi import HTTPException
 from redis.exceptions import ConnectionError as RedisConnectionError, LockError
 from rq.exceptions import NoSuchJobError
@@ -91,6 +92,22 @@ def test_direct_queue_error_persists_failure_and_retry_uses_same_file(runtime):
     assert enqueue.call_count == 2
     storage.head_object.assert_called_once()
     storage.upload_fileobj.assert_called_once()
+
+
+def test_direct_storage_failure_is_visible_and_does_not_enqueue(runtime):
+    db, storage, enqueue, sync_version = runtime
+    storage.upload_fileobj.side_effect = ConnectionClosedError(endpoint_url="http://private-storage")
+    with pytest.raises(HTTPException) as failure:
+        files.direct_upload(intake_file(), None, None, db, PRINCIPAL)
+
+    assert failure.value.status_code == 503
+    assert failure.value.detail["code"] == "upload_storage_unavailable"
+    assert "private-storage" not in str(failure.value.detail)
+    row = db.add.call_args_list[0].args[0]
+    assert row.status == "failed"
+    assert row.meta["stage"] == "upload_storage_unavailable"
+    assert sync_version.call_args.args[1] is row
+    enqueue.assert_not_called()
 
 
 def test_empty_job_acknowledgement_is_not_success(runtime):

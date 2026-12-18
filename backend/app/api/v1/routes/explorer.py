@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from itertools import accumulate
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.format_registry import get_rule_for_filename
 from app.core.ids import normalize_scx_id
+from app.core.viewer_assets import preview_angle_keys, preview_thumbnail_key
 from app.db.session import get_db
 from app.models.file import UploadFile
 from app.security.deps import Principal, get_current_principal
@@ -75,20 +77,17 @@ def _folder_key(row: UploadFile) -> str:
     return row.folder_key or f"project/{project_id}/{kind}/{mode}"
 
 
-def _preview_urls(row: UploadFile) -> list[str] | None:
+def _preview_urls(row: UploadFile, thumbnail_url: str | None) -> list[str] | None:
     if row.status != "ready":
         return None
     meta = row.meta if isinstance(row.meta, dict) else {}
     public_id = _public_file_id(row.file_id)
-    if isinstance(meta.get("preview_jpg_keys"), list):
-        keys = [k for k in meta["preview_jpg_keys"] if isinstance(k, str) and k]
-        if keys:
-            return [f"/api/v1/files/{public_id}/preview/{idx}" for idx in range(len(keys))]
+    keys = preview_angle_keys(row.file_id, meta.get("preview_jpg_keys"))
+    if keys:
+        return [f"/api/v1/files/{public_id}/preview/{idx}" for idx in keys]
     if isinstance(meta.get("pdf_key"), str):
         return [f"/api/v1/files/{public_id}/pdf"]
-    if row.thumbnail_key:
-        return [f"/api/v1/files/{public_id}/thumbnail"]
-    return None
+    return [thumbnail_url] if thumbnail_url else None
 
 
 def _bbox_meta(row: UploadFile) -> dict[str, Any] | None:
@@ -137,12 +136,7 @@ def explorer_tree(
         parts = key.split("/")
         if len(parts) < 4:
             continue
-        prefixes = [
-            "/".join(parts[:2]),
-            "/".join(parts[:3]),
-            "/".join(parts[:4]),
-        ]
-        for prefix in prefixes:
+        for prefix in list(accumulate(parts, lambda parent, child: f"{parent}/{child}"))[1:]:
             counts[prefix] = counts.get(prefix, 0) + 1
 
     folders: list[ExplorerFolderOut] = []
@@ -152,7 +146,7 @@ def explorer_tree(
         folders.append(
             ExplorerFolderOut(
                 folder_key=key,
-                parent_key=parent_key,
+                parent_key=parent_key if parent_key in counts else None,
                 label=parts[-1],
                 item_count=counts[key],
             )
@@ -179,7 +173,7 @@ def explorer_list(
         if _project_id(row) != project_id:
             continue
         key = _folder_key(row)
-        if folder_key and key != folder_key:
+        if folder_key and key != folder_key and not key.startswith(f"{folder_key}/"):
             continue
         kind, mode = _kind_mode(row)
         if filter_value and filter_value not in {kind.lower(), mode.lower()}:
@@ -189,6 +183,9 @@ def explorer_list(
             continue
         ext = Path(name).suffix.lower().lstrip(".")
         public_id = _public_file_id(row.file_id)
+        thumbnail_url = None
+        if row.status == "ready" and preview_thumbnail_key(row.file_id, row.thumbnail_key, is_cad=kind == "3d"):
+            thumbnail_url = f"/api/v1/files/{public_id}/thumbnail"
         items.append(
             ExplorerItemOut(
                 file_id=public_id,
@@ -199,11 +196,11 @@ def explorer_list(
                 size=int(row.size_bytes),
                 created_at=row.created_at,
                 status=row.status,
-                thumb_url=(f"/api/v1/files/{public_id}/thumbnail" if row.thumbnail_key else None),
-                preview_urls=_preview_urls(row),
+                thumb_url=thumbnail_url,
+                preview_urls=_preview_urls(row, thumbnail_url),
                 bbox_meta=_bbox_meta(row),
                 part_count=_part_count(row),
-                open_url=f"/view/{public_id}",
+                open_url=f"/files/{public_id}",
             )
         )
 

@@ -75,7 +75,7 @@ Bu dosya repodaki tanımlardan üretilir. Kurulu veya çalışan bileşenleri do
   - `FROM python:3.11.9-slim`
 - `backend/Dockerfile.backend` SHA-256: `efa1f8d063ab10c233fc721a55af7e2e88bb8f73c40b025f373550ab8b7526a5`
   - `FROM python:3.11-slim-trixie`
-- `backend/Dockerfile.worker` SHA-256: `baa5cdf2e367afd2b1ec2e907745642d8d1ab6eecfdd2531eb365669b3e11af2`
+- `backend/Dockerfile.worker` SHA-256: `58529ce66837ea7bbfbc6bca82e8f15f454aecc246ec836254afa75f66fff634`
   - `FROM python:3.11-slim-trixie`
   - `ENV BLENDER_VERSION=4.5.6`
   - `ENV FREECAD_VERSION=1.0.2`

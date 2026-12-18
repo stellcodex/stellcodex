@@ -10,7 +10,8 @@ import zipfile
 from typing import Any
 from uuid import UUID, uuid4
 
-from botocore.exceptions import ClientError
+from boto3.exceptions import S3UploadFailedError
+from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import APIRouter, HTTPException, Depends, Form, UploadFile, File as FastAPIFile, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -28,7 +29,14 @@ from app.core.format_registry import (
 )
 from app.core.ids import format_scx_file_id, normalize_scx_file_id, normalize_scx_id
 from app.core.storage import get_s3_client, get_s3_presign_client
-from app.core.viewer_assets import CAD_CONVERSION_FAILED, CAD_CONVERSION_MESSAGE, is_source_mislabeled, model_content_type
+from app.core.viewer_assets import (
+    CAD_CONVERSION_FAILED,
+    CAD_CONVERSION_MESSAGE,
+    is_source_mislabeled,
+    model_content_type,
+    preview_angle_keys,
+    preview_thumbnail_key,
+)
 from app.db.session import get_db
 from app.models.file import UploadFile as UploadFileModel
 from app.security.deps import get_current_principal, Principal
@@ -614,9 +622,16 @@ def _build_file_urls(f: UploadFileModel) -> tuple[str | None, str | None, str | 
 
 
 def _file_thumbnail_url(f: UploadFileModel) -> str | None:
-    if not f.thumbnail_key or (_effective_status(f) or "").lower() != "ready":
+    if not _visible_thumbnail_key(f):
         return None
     return f"/api/v1/files/{_public_file_id(f.file_id)}/thumbnail"
+
+
+def _visible_thumbnail_key(f: UploadFileModel) -> str | None:
+    if _effective_status(f) != "ready":
+        return None
+    rule = get_rule_for_filename(f.original_filename)
+    return preview_thumbnail_key(f.file_id, f.thumbnail_key, is_cad=bool(rule and rule.kind == "3d"))
 
 
 def _file_mode(f: UploadFileModel) -> str | None:
@@ -633,13 +648,13 @@ def _preview_urls(f: UploadFileModel) -> list[str]:
         return []
     meta = f.meta or {}
     urls: list[str] = []
-    preview_keys = meta.get("preview_jpg_keys")
-    if isinstance(preview_keys, list):
-        for idx, _key in enumerate(preview_keys):
+    preview_keys = preview_angle_keys(f.file_id, meta.get("preview_jpg_keys"))
+    if preview_keys:
+        for idx in preview_keys:
             urls.append(f"/api/v1/files/{_public_file_id(f.file_id)}/preview/{idx}")
     elif isinstance(meta.get("pdf_key"), str):
         urls.append(f"/api/v1/files/{_public_file_id(f.file_id)}/pdf")
-    elif f.thumbnail_key:
+    elif _visible_thumbnail_key(f):
         urls.append(f"/api/v1/files/{_public_file_id(f.file_id)}/thumbnail")
     return urls
 
@@ -927,6 +942,7 @@ def direct_upload(
         raise HTTPException(status_code=401, detail="Unauthorized")
     effective_project_id = (project_id or projectId or "default").strip() or "default"
     _cfg, rule_version = _load_rule_context(db, effective_project_id)
+    s3 = s3_client()
     tenant_id = ensure_owner_tenant_id(db, owner_sub)
     bucket = settings.s3_bucket
     key = _safe_object_key(owner_sub)
@@ -965,13 +981,20 @@ def direct_upload(
     sync_current_file_version(db, f, created_by_user_id=principal.user_id)
     db.commit()
 
-    s3 = s3_client()
-    s3.upload_fileobj(
-        upload.file,
-        bucket,
-        key,
-        ExtraArgs={"ContentType": content_type},
-    )
+    try:
+        s3.upload_fileobj(upload.file, bucket, key, ExtraArgs={"ContentType": content_type})
+    except (BotoCoreError, ClientError, S3UploadFailedError) as exc:
+        code = "upload_storage_unavailable"
+        message = "File upload could not be confirmed by storage. Try uploading again."
+        public_id = _public_file_id(f.file_id)
+        log.warning("Upload storage failed (file_id=%s, error_type=%s)", public_id, type(exc).__name__)
+        f.status = "failed"
+        f.updated_at = _now()
+        f.meta = {**(f.meta or {}), "error": message, "stage": code, "progress": "failed"}
+        sync_current_file_version(db, f, created_by_user_id=principal.user_id)
+        log_event(db, "upload.storage_failed", file_id=f.file_id, data={"stage": code})
+        db.commit()
+        raise HTTPException(status_code=503, detail={"code": code, "message": message}) from None
 
     _start_upload_processing(db, f, principal)
 
@@ -1388,10 +1411,9 @@ def file_status(
     derivatives: list[str] = []
     if state == "succeeded" and model_content_type(f.original_filename, f.object_key, f.gltf_key):
         derivatives.append("gltf")
-    if f.thumbnail_key:
+    if _visible_thumbnail_key(f):
         derivatives.append("thumbnail")
-    preview_keys = (f.meta or {}).get("preview_jpg_keys")
-    if isinstance(preview_keys, list) and preview_keys:
+    if state == "succeeded" and preview_angle_keys(f.file_id, (f.meta or {}).get("preview_jpg_keys")):
         derivatives.append("preview_jpg")
     if isinstance((f.meta or {}).get("assembly_meta_key"), str):
         derivatives.append("assembly_meta")
@@ -1522,10 +1544,11 @@ def download_thumbnail(
     if not f:
         raise HTTPException(status_code=404, detail="File not found")
     _assert_file_access(f, principal)
-    if not f.thumbnail_key:
+    key = _visible_thumbnail_key(f)
+    if not key:
         raise HTTPException(status_code=404, detail="Thumbnail not found")
     s3 = s3_client()
-    obj = s3.get_object(Bucket=f.bucket, Key=f.thumbnail_key)
+    obj = s3.get_object(Bucket=f.bucket, Key=key)
     stream = obj["Body"].iter_chunks()
     return StreamingResponse(stream, media_type="image/png")
 
@@ -1542,11 +1565,8 @@ def download_preview_jpg(
     if not f:
         raise HTTPException(status_code=404, detail="File not found")
     _assert_file_access(f, principal)
-    previews = (f.meta or {}).get("preview_jpg_keys")
-    if not isinstance(previews, list) or index < 0 or index >= len(previews):
-        raise HTTPException(status_code=404, detail="Preview not found")
-    key = previews[index]
-    if not isinstance(key, str) or not key:
+    key = preview_angle_keys(f.file_id, (f.meta or {}).get("preview_jpg_keys")).get(index)
+    if _effective_status(f) != "ready" or not key:
         raise HTTPException(status_code=404, detail="Preview not found")
     s3 = s3_client()
     obj = s3.get_object(Bucket=f.bucket, Key=key)

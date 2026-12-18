@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from fastapi import HTTPException
 
-from app.api.v1.routes import files, share
+from app.api.v1.routes import explorer, files, share
 from app.core.viewer_assets import CAD_CONVERSION_FAILED, has_glb_geometry
 from app.workers import tasks
 from tests.test_upload_processing import FILE_ID, PRINCIPAL, queued_file, runtime
@@ -16,7 +16,7 @@ from tests.test_upload_processing import FILE_ID, PRINCIPAL, queued_file, runtim
 STEP = Path(__file__).parent / "fixtures" / "stellcodex-test-plate-40x30x10-dia10.step"
 
 
-def mesh_glb(with_geometry=True):
+def mesh_glb(with_geometry=True, *, image_uri=None):
     data = struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0)
     doc = {
         "asset": {"version": "2.0"},
@@ -30,6 +30,8 @@ def mesh_glb(with_geometry=True):
         "scenes": [{"nodes": [0]}] if with_geometry else [{"nodes": []}],
         "scene": 0,
     }
+    if image_uri:
+        doc["images"] = [{"uri": image_uri}]
     chunk = json.dumps(doc).encode("ascii")
     chunk += b" " * (-len(chunk) % 4)
     return (
@@ -175,6 +177,37 @@ def test_native_model_passthrough_keeps_original_and_type(runtime, tmp_path, ext
     with patch.object(files, "_get_file_by_identifier", return_value=row):
         assert files.download_gltf(row.file_id, db, PRINCIPAL).media_type == mime
     store.upload_file.assert_not_called()
+
+
+def test_renderer_skips_external_glb_resources(tmp_path):
+    model = tmp_path / "model.glb"
+    model.write_bytes(mesh_glb(image_uri="external.png"))
+    assert has_glb_geometry(model)
+    with patch.object(tasks.shutil, "which", return_value="blender"), patch.object(tasks, "_run") as render:
+        assert tasks._generate_cad_previews(queued_file(), model, MagicMock()) == {}
+    render.assert_not_called()
+
+
+def test_explorer_parent_folder_links_to_file_and_excludes_stock_previews(runtime):
+    db, _, _, _ = runtime
+    row = queued_file()
+    row.status = "ready"
+    row.original_filename = STEP.name
+    row.gltf_key = "converted/model.glb"
+    row.folder_key = "project/demo/3d/brep"
+    row.thumbnail_key = f"thumbnails/{row.file_id}/thumb.png"
+    row.meta = {"project_id": "demo", "preview_jpg_keys": [f"previews/{row.file_id}/preview_iso.jpg", "rendered/angle.jpg"]}
+    db.query.return_value.filter.return_value.all.return_value = [row]
+    db.query.return_value.filter.return_value.order_by.return_value.all.return_value = [row]
+
+    tree = explorer.explorer_tree("demo", db, PRINCIPAL)
+    assert tree.folders[0].parent_key is None
+    result = explorer.explorer_list("demo", "project/demo", None, "newest", None, db, PRINCIPAL)
+    assert result.total == 1
+    item = result.items[0]
+    assert item.open_url == f"/files/{item.file_id}"
+    assert item.thumb_url is None
+    assert item.preview_urls == [f"/api/v1/files/{item.file_id}/preview/1"]
 
 
 def test_legacy_source_is_not_advertised_in_model_endpoints(runtime):

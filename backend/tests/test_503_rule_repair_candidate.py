@@ -115,6 +115,7 @@ class TestRuleRepair(unittest.TestCase):
         }
         self.assertEqual(set(calls), {
             "Upload processing could not start (file_id=%s, error_type=%s)",
+            "Upload storage failed (file_id=%s, error_type=%s)",
             "CAD queue check unavailable (file_id=%s, error_type=%s)",
         })
         for call in calls.values():
