@@ -2,6 +2,7 @@
 
 - smoke_test.sh: basic health/openapi
 - smoke_gate.sh: end-to-end regression gate (upload -> status -> view -> share + jpg/dxf/step checks)
+- release_preflight.py: read-only browser-origin API and Google callback checks; see [the release checklist](../docs/YAYIN-KONTROLU.md)
 - release_gate.sh: V10 blocking checks + optional upload + share contract validation
 - e2e_smoke.sh: authenticated end-to-end smoke flow for upload, agent, share, and frontend route checks
 - leak_scan_repo.sh: public-contract forbidden token scan for `docs/contracts` and `schemas`

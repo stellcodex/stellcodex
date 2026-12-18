@@ -15,12 +15,13 @@ export async function startOrchestrator(fileId: string) {
   });
 }
 
-export async function getDecision(params: { fileId?: string; sessionId?: string }) {
+export async function getDecision(params: { fileId?: string; sessionId?: string }, signal?: AbortSignal) {
   const query = new URLSearchParams();
   if (params.fileId) query.set("file_id", params.fileId);
   if (params.sessionId) query.set("session_id", params.sessionId);
   return apiJson<RawOrchestratorSession>(`/orchestrator/decision?${query.toString()}`, {
     headers: await getAuthHeaders(),
+    signal,
   });
 }
 

@@ -21,7 +21,7 @@ export function StatePanel({ decision }: StatePanelProps) {
         </div>
         <div className="flex justify-between items-center">
           <span className="text-[var(--foreground-soft)]">Approval</span>
-          <FileStatusBadge status={decision?.approvalRequired ? "awaiting approval" : "pass"} />
+          <FileStatusBadge status={decision?.approvalRequired === true ? "awaiting approval" : decision?.approvalRequired === false ? "not required" : "Unknown"} />
         </div>
       </div>
     </Panel>

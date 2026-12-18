@@ -94,6 +94,13 @@ DETAIL_STATUS="$(json_field "${TMP_DIR}/detail.json" "status")"
 [[ -n "${DETAIL_STATUS}" ]] || fail "file detail missing status"
 pass "file detail loaded"
 
+echo "stage=file_analysis"
+ANALYSIS_HTTP="$(curl -sS -o "${TMP_DIR}/analysis.json" -w "%{http_code}" "${AUTH[@]}" "${API_BASE}/stell-ai/analysis/${FILE_ID}" || true)"
+[[ "${ANALYSIS_HTTP}" == "200" ]] || fail "file analysis http=${ANALYSIS_HTTP}"
+ANALYSIS_ID="$(json_field "${TMP_DIR}/analysis.json" "file_id")"
+[[ "${ANALYSIS_ID}" == "${FILE_ID}" ]] || fail "file analysis returned a different file id"
+pass "file analysis matches uploaded file"
+
 echo "stage=agent_run"
 cat > "${TMP_DIR}/agent.json" <<JSON
 {"agent_id":"data_analysis_agent","file_id":"${FILE_ID}","prompt":"quick smoke summary","include_web_context":false}
@@ -102,7 +109,9 @@ AGENT_HTTP="$(curl -sS -o "${TMP_DIR}/agent_out.json" -w "%{http_code}" "${AUTH[
 [[ "${AGENT_HTTP}" == "200" ]] || fail "agent run http=${AGENT_HTTP}"
 AGENT_STATUS="$(json_field "${TMP_DIR}/agent_out.json" "status")"
 [[ "${AGENT_STATUS}" == "ok" ]] || fail "agent run status=${AGENT_STATUS}"
-pass "agent run ok"
+AGENT_FILE_ID="$(json_field "${TMP_DIR}/agent_out.json" "file_id")"
+[[ "${AGENT_FILE_ID}" == "${FILE_ID}" ]] || fail "agent run returned a different file id"
+pass "agent run matches uploaded file"
 
 echo "stage=share_create"
 curl -sS -X POST "${API_BASE}/files/${FILE_ID}/share" "${AUTH[@]}" \

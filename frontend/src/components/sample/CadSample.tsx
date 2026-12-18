@@ -106,7 +106,7 @@ export function CadSample() {
   }
 
   return (
-    <main lang="tr" className="mx-auto min-h-screen max-w-3xl space-y-5 px-4 py-6 text-slate-900 sm:px-8">
+    <main lang="tr" translate="no" className="mx-auto min-h-screen max-w-3xl space-y-5 px-4 py-6 text-slate-900 sm:px-8">
       <header className="space-y-2">
         <p className="text-sm font-medium text-slate-600">StellCodex · Örnek parça</p>
         <h1 className="text-2xl font-semibold sm:text-3xl">Delikli plakayı incele</h1>

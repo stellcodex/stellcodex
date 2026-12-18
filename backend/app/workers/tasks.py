@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import re
@@ -10,9 +11,12 @@ import subprocess
 import tempfile
 import zipfile
 from datetime import datetime, timedelta, timezone
+from hashlib import sha256
 from pathlib import Path
 from uuid import UUID, uuid4
 
+from boto3.exceptions import S3UploadFailedError
+from botocore.exceptions import BotoCoreError, ClientError
 from rq import Retry
 from rq.job import Job
 
@@ -20,6 +24,7 @@ from app.core.config import settings
 from app.core.format_registry import get_rule_for_filename
 from app.core.hybrid_v1_rules import run_hybrid_v1_step_pipeline
 from app.core.storage import get_s3_client
+from app.core.viewer_assets import CAD_CONVERSION_FAILED, CAD_CONVERSION_MESSAGE, has_glb_geometry, is_source_mislabeled
 from app.db.session import SessionLocal
 from app.models.file import UploadFile
 from app.models.job_failure import JobFailure
@@ -27,15 +32,15 @@ from app.models.orchestrator import OrchestratorSession
 from app.queue import get_queue
 from app.services.audit import log_event
 from app.services.file_versions import sync_current_file_version
-from app.services.orchestra_client import sync_orchestrator_file
+from app.services.orchestra_client import notify_orchestrator_file_ready, sync_orchestrator_file
 from app.services.rule_configs import load_hybrid_v1_config
 from app.services.stell_ai_client import decide_with_stell_ai
 from app.services.tenants import ensure_owner_tenant_id
 
 DEFAULT_RESULT_TTL_SECONDS = 3600
 DEFAULT_JOB_TTL_SECONDS = 3600
-PREVIEW_ANGLES = ("iso_front", "iso_back", "top")
 STEP_EXTS = {"step", "stp"}
+logger = logging.getLogger(__name__)
 EICAR_SIGNATURE = b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
 
 FALLBACK_JPG = bytes.fromhex(
@@ -342,18 +347,52 @@ def _set_progress(db, f: UploadFile, *, stage: str, percent: int, hint: str, sta
 
 
 def _scan_file_for_virus(input_path: Path) -> str:
-    chunk = input_path.read_bytes()[:5_000_000]
+    with input_path.open("rb") as source:
+        chunk = source.read(5_000_000)
     if EICAR_SIGNATURE in chunk:
         return "infected"
     return "clean"
+
+
+def _valid_converted_glb(path: Path) -> bool:
+    """Check binary glTF framing without loading a potentially large CAD mesh."""
+    try:
+        with path.open("rb") as stream:
+            header = stream.read(12)
+            if len(header) != 12:
+                return False
+            magic, version, total = struct.unpack("<4sII", header)
+            if magic != b"glTF" or version != 2 or total != path.stat().st_size:
+                return False
+            chunk = stream.read(8)
+            if len(chunk) != 8:
+                return False
+            json_size, chunk_type = struct.unpack("<I4s", chunk)
+            if chunk_type != b"JSON" or json_size < 4 or json_size % 4 or 20 + json_size + 8 > total:
+                return False
+            stream.seek(json_size, os.SEEK_CUR)
+            chunk = stream.read(8)
+            if len(chunk) != 8:
+                return False
+            binary_size, chunk_type = struct.unpack("<I4s", chunk)
+            return (
+                chunk_type == b"BIN\x00"
+                and binary_size > 0
+                and binary_size % 4 == 0
+                and stream.tell() + binary_size == total
+            )
+    except OSError:
+        return False
 
 
 def _convert_with_assimp(input_path: Path, output_path: Path) -> bool:
     if not _tool_exists("assimp"):
         return False
     try:
+        # Each attempt must create its own output; never reuse a stale artefact.
+        output_path.unlink(missing_ok=True)
         _run(["assimp", "export", str(input_path), str(output_path), "-f", "glb"], timeout=settings.conversion_timeout_seconds)
-        return output_path.exists() and output_path.stat().st_size > 0
+        return _valid_converted_glb(output_path)
     except Exception:
         return False
 
@@ -362,9 +401,27 @@ def _convert_with_occt(input_path: Path, output_path: Path) -> bool:
     if not _tool_exists("occt-convert"):
         return False
     try:
+        # Each attempt must create its own output; never reuse a stale artefact.
+        output_path.unlink(missing_ok=True)
         _run(["occt-convert", str(input_path), str(output_path)], timeout=settings.conversion_timeout_seconds)
-        return output_path.exists() and output_path.stat().st_size > 0
+        return _valid_converted_glb(output_path)
     except Exception:
+        return False
+
+
+def _convert_with_parasolid(input_path: Path, output_path: Path) -> bool:
+    # An installed adapter accepts: INPUT_X_T_OR_X_B OUTPUT_GLB.
+    if not settings.parasolid_converter_bin:
+        return False
+    binary = shutil.which(settings.parasolid_converter_bin)
+    if not binary:
+        logger.warning("Configured Parasolid converter is unavailable")
+        return False
+    try:
+        _run([binary, str(input_path), str(output_path)], timeout=settings.conversion_timeout_seconds)
+        return has_glb_geometry(output_path, embedded_only=True)
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.warning("Parasolid converter failed (%s)", type(exc).__name__)
         return False
 
 
@@ -383,21 +440,52 @@ def _convert_with_soffice(input_path: Path, out_dir: Path) -> Path | None:
     return candidate if candidate.exists() and candidate.stat().st_size > 0 else None
 
 
-def _generate_preview_jpgs(file_id: str, bucket: str, s3) -> list[str]:
-    preview_bytes = _load_preview_bytes()
-    keys: list[str] = []
-    for angle in PREVIEW_ANGLES:
-        key = f"previews/{file_id}/preview_{angle}.jpg"
-        _upload_bytes(s3, bucket, key, preview_bytes, "image/jpeg")
-        keys.append(key)
-    return keys
-
-
 def _generate_thumbnail_png(file_id: str, bucket: str, s3) -> str:
     thumb_bytes = _load_thumb_bytes()
     key = f"thumbnails/{file_id}/thumb.png"
     _upload_bytes(s3, bucket, key, thumb_bytes, "image/png")
     return key
+
+
+def _generate_cad_previews(f: UploadFile, model_path: Path, s3) -> dict:
+    if not has_glb_geometry(model_path, embedded_only=True):
+        return {}
+    blender = shutil.which(settings.blender_bin) or shutil.which("blender")
+    if not blender:
+        logger.warning("CAD preview renderer unavailable for %s", f.file_id)
+        return {}
+
+    thumbnail = model_path.parent / "thumbnail.png"
+    views = [model_path.parent / f"view-{index}.jpg" for index in range(3)]
+    images = [(thumbnail, b"\x89PNG\r\n\x1a\n")]
+    images.extend((view, b"\xff\xd8\xff") for view in views)
+    try:
+        _run(
+            [blender, "--background", "--factory-startup", "--disable-autoexec", "--threads", "2",
+             "--python-exit-code", "1", "--python", str(Path(__file__).with_name("render_cad_previews.py")),
+             "--", str(model_path), str(model_path.parent)],
+            timeout=min(settings.blender_timeout_seconds, 45),
+        )
+        for image, signature in images:
+            with image.open("rb") as stream:
+                if stream.read(len(signature)) != signature:
+                    raise ValueError("Invalid CAD preview image")
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        logger.warning("CAD preview render failed for %s (%s)", f.file_id, type(exc).__name__)
+        return {}
+
+    revision = sha256(f.object_key.encode()).hexdigest()
+    prefix = f"thumbnails/{f.file_id}/{revision}"
+    thumb_key = f"{prefix}/{thumbnail.name}"
+    view_keys = [f"{prefix}/{view.name}" for view in views]
+    try:
+        _upload_file(s3, f.bucket, thumb_key, thumbnail, "image/png")
+        for view, key in zip(views, view_keys, strict=True):
+            _upload_file(s3, f.bucket, key, view, "image/jpeg")
+    except (OSError, BotoCoreError, ClientError, S3UploadFailedError) as exc:
+        logger.warning("CAD preview upload failed for %s (%s)", f.file_id, type(exc).__name__)
+        return {}
+    return {"thumbnail_key": thumb_key, "preview_jpg_keys": view_keys}
 
 
 def _pipeline_doc(f: UploadFile, input_path: Path, s3) -> dict:
@@ -526,25 +614,31 @@ def _pipeline_archive(f: UploadFile, input_path: Path, s3) -> dict:
     }
 
 
+class CadConversionFailed(Exception):
+    pass
+
+
 def _pipeline_3d(f: UploadFile, input_path: Path, mode: str, s3) -> dict:
     ext = _ext(f.original_filename)
-    out_glb = Path(input_path.parent) / "model.glb"
-    gltf_key: str | None = None
+    out_glb = input_path.parent / "model.glb"
 
     if ext in {"glb", "gltf"} and mode == "visual_only":
         gltf_key = f.object_key
+        preview_model = input_path if ext == "glb" else None
     else:
-        converted = False
-        if mode == "brep":
-            converted = _convert_with_occt(input_path, out_glb) or _convert_with_assimp(input_path, out_glb)
+        if mode == "brep" and ext in {"x_t", "x_b"}:
+            converters = (_convert_with_parasolid, _convert_with_occt, _convert_with_assimp)
         else:
-            converted = _convert_with_assimp(input_path, out_glb)
-        if converted:
-            gltf_key = f"converted/{f.file_id}/model.glb"
-            _upload_file(s3, f.bucket, gltf_key, out_glb, "model/gltf-binary")
+            converters = (_convert_with_occt, _convert_with_assimp) if mode == "brep" else (_convert_with_assimp,)
+        for converter in converters:
+            out_glb.unlink(missing_ok=True)
+            if converter(input_path, out_glb) and has_glb_geometry(out_glb):
+                break
         else:
-            # deterministic fallback: keep public contract complete and mark conversion fallback.
-            gltf_key = f.object_key
+            raise CadConversionFailed(CAD_CONVERSION_MESSAGE)
+        gltf_key = f"converted/{f.file_id}/model.glb"
+        _upload_file(s3, f.bucket, gltf_key, out_glb, "model/gltf-binary")
+        preview_model = out_glb
 
     estimated_part_count = _estimate_step_part_count(input_path) if ext in STEP_EXTS else 1
     geometry_meta = _geometry_meta(input_path, ext, part_count=estimated_part_count)
@@ -558,14 +652,12 @@ def _pipeline_3d(f: UploadFile, input_path: Path, mode: str, s3) -> dict:
         "application/json",
     )
 
-    preview_keys = _generate_preview_jpgs(f.file_id, f.bucket, s3)
-    thumb_key = _generate_thumbnail_png(f.file_id, f.bucket, s3)
     return {
         "gltf_key": gltf_key,
-        "thumbnail_key": thumb_key,
+        "thumbnail_key": None,
         "assembly_meta_key": assembly_key,
-        "preview_jpg_keys": preview_keys,
         "geometry_meta_json": geometry_meta,
+        **(_generate_cad_previews(f, preview_model, s3) if preview_model is not None else {}),
     }
 
 
@@ -591,13 +683,8 @@ def _hybrid_artifacts_if_step(
 
 def _is_ready_contract(kind: str, payload: dict, gltf_key: str | None, thumb_key: str | None) -> bool:
     if kind == "3d":
-        previews = payload.get("preview_jpg_keys")
-        return bool(
-            gltf_key
-            and isinstance(payload.get("assembly_meta_key"), str)
-            and isinstance(previews, list)
-            and len(previews) >= 3
-        )
+        # A renderer outage should leave the converted model available in the viewer.
+        return bool(gltf_key and payload.get("assembly_meta_key"))
     if kind == "doc":
         return bool(payload.get("pdf_key") and thumb_key)
     if kind == "archive":
@@ -622,7 +709,7 @@ def convert_file(file_id: str):
             _mark_failed(db, f, rule.reject_reason or "Unsupported file type", stage="validate")
             return {"status": "failed", "reason": "rejected_format"}
 
-        if f.status == "ready":
+        if f.status == "ready" and not is_source_mislabeled(f.original_filename, f.object_key, f.gltf_key):
             return {"status": "ready", "mode": "cached"}
 
         _set_progress(db, f, stage="queued", percent=5, hint="queued", status="running")
@@ -647,7 +734,17 @@ def convert_file(file_id: str):
 
             _set_progress(db, f, stage="pipeline", percent=45, hint="processing", status="running")
             if kind == "3d":
-                result_payload = _pipeline_3d(f, local_path, mode, s3)
+                try:
+                    result_payload = _pipeline_3d(f, local_path, mode, s3)
+                except CadConversionFailed:
+                    f.gltf_key = None
+                    f.thumbnail_key = None
+                    f.meta = {
+                        **{k: v for k, v in (f.meta or {}).items() if k not in {"preview_jpg_keys", "assembly_meta_key", "lods"}},
+                        "virus_scan_status": "clean",
+                    }
+                    _mark_failed(db, f, CAD_CONVERSION_MESSAGE, stage=CAD_CONVERSION_FAILED)
+                    return {"status": "failed", "reason": CAD_CONVERSION_FAILED}
                 geometry_report, dfm_findings = _hybrid_artifacts_if_step(
                     local_path,
                     _ext(f.original_filename),
@@ -671,7 +768,7 @@ def convert_file(file_id: str):
         f.gltf_key = result_payload.get("gltf_key") if isinstance(result_payload.get("gltf_key"), str) else f.gltf_key
         f.thumbnail_key = (
             result_payload.get("thumbnail_key")
-            if isinstance(result_payload.get("thumbnail_key"), str)
+            if kind == "3d" or isinstance(result_payload.get("thumbnail_key"), str)
             else f.thumbnail_key
         )
         geometry = result_payload.get("geometry_meta_json")
@@ -701,7 +798,7 @@ def convert_file(file_id: str):
             result_payload["decision_json"] = decision_json
 
         f.meta = {
-            **meta,
+            **{k: v for k, v in meta.items() if k not in {"error", "error_id"}},
             "kind": kind,
             "mode": mode,
             "project_id": effective_project_id,
@@ -734,7 +831,7 @@ def convert_file(file_id: str):
             sync_current_file_version(db, f, created_by_user_id=str(f.owner_user_id) if f.owner_user_id else None)
             log_event(db, "job.succeeded", file_id=f.file_id, data={"kind": kind, "mode": mode})
             db.commit()
-            sync_orchestrator_file(f.file_id)
+            notify_orchestrator_file_ready(f.file_id)
             return {"status": "ready", "kind": kind, "mode": mode}
 
         _mark_failed(db, f, "Required artifacts missing for ready contract", stage="finalize")
@@ -770,6 +867,27 @@ def generate_thumbnails(file_id: str):
         if not f:
             return {"status": "missing"}
         s3 = get_s3_client(settings)
+        rule = get_rule_for_filename(f.original_filename)
+        if rule and rule.kind == "3d":
+            source_key = f.object_key
+            model_key = f.gltf_key
+            native_glb = _ext(f.original_filename) == "glb" and model_key == source_key
+            if f.status != "ready" or not (native_glb or model_key == f"converted/{file_id}/model.glb"):
+                return {"status": "unavailable"}
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                model_path = Path(tmp_dir) / "model.glb"
+                s3.download_file(f.bucket, model_key, str(model_path))
+                previews = _generate_cad_previews(f, model_path, s3)
+            if not previews:
+                return {"status": "unavailable"}
+            db.refresh(f, with_for_update=True)
+            if f.status != "ready" or f.object_key != source_key or f.gltf_key != model_key:
+                return {"status": "stale"}
+            f.thumbnail_key = previews["thumbnail_key"]
+            f.meta = {**(f.meta or {}), "preview_jpg_keys": previews["preview_jpg_keys"]}
+            sync_current_file_version(db, f, created_by_user_id=str(f.owner_user_id) if f.owner_user_id else None)
+            db.commit()
+            return {"status": "ok", "thumbnail_key": f.thumbnail_key}
         thumb_key = _generate_thumbnail_png(file_id, f.bucket, s3)
         f.thumbnail_key = thumb_key
         db.add(f)

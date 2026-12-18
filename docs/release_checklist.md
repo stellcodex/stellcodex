@@ -20,3 +20,11 @@
 - Log tail
   - `docker logs --tail 120 stellcodex-backend`
   - `docker logs --tail 120 stellcodex-worker`
+
+### Parasolid worker acceptance
+
+When an approved Parasolid reader is installed, set `PARASOLID_CONVERTER_BIN` to
+the worker-local executable. Its CLI receives two positional arguments: the
+original XT/XB path and the output GLB path. It must exit successfully and write
+a GLB with embedded geometry. Validate it with a real Parasolid sample before
+claiming XT/XB conversion support.

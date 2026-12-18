@@ -19,7 +19,7 @@ export function AdminHealthPanel({ items }: AdminHealthPanelProps) {
             <div key={item.component} className="rounded-[var(--radius-md)] border border-[var(--border-muted)] px-4 py-3">
               <div className="text-sm font-medium">{item.component}</div>
               <div className="mt-2">
-                <FileStatusBadge status={item.status} />
+                {item.kind === "count" ? <span className="text-sm">{item.status}</span> : <FileStatusBadge status={item.status} />}
               </div>
             </div>
           ))}

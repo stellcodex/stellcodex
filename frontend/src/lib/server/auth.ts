@@ -6,7 +6,7 @@ import {
   SIGN_IN_ROUTE,
   fetchSessionState,
   normalizeOrigin,
-  resolveApiBase,
+  resolveServerApiBase,
   sanitizeNextPath,
 } from "@/lib/auth/session";
 
@@ -23,7 +23,7 @@ async function resolveRequestOrigin() {
 export async function getServerSession(): Promise<RawSessionState> {
   const cookieStore = await cookies();
   const origin = normalizeOrigin(await resolveRequestOrigin());
-  const apiBase = resolveApiBase(origin);
+  const apiBase = resolveServerApiBase(origin);
   return fetchSessionState(apiBase, cookieStore.toString());
 }
 
