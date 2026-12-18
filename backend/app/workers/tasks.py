@@ -15,6 +15,8 @@ from hashlib import sha256
 from pathlib import Path
 from uuid import UUID, uuid4
 
+from boto3.exceptions import S3UploadFailedError
+from botocore.exceptions import BotoCoreError, ClientError
 from rq import Retry
 from rq.job import Job
 
@@ -407,6 +409,22 @@ def _convert_with_occt(input_path: Path, output_path: Path) -> bool:
         return False
 
 
+def _convert_with_parasolid(input_path: Path, output_path: Path) -> bool:
+    # An installed adapter accepts: INPUT_X_T_OR_X_B OUTPUT_GLB.
+    if not settings.parasolid_converter_bin:
+        return False
+    binary = shutil.which(settings.parasolid_converter_bin)
+    if not binary:
+        logger.warning("Configured Parasolid converter is unavailable")
+        return False
+    try:
+        _run([binary, str(input_path), str(output_path)], timeout=settings.conversion_timeout_seconds)
+        return has_glb_geometry(output_path, embedded_only=True)
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.warning("Parasolid converter failed (%s)", type(exc).__name__)
+        return False
+
+
 def _convert_with_soffice(input_path: Path, out_dir: Path) -> Path | None:
     if not (_tool_exists("soffice") or _tool_exists("libreoffice")):
         return None
@@ -460,9 +478,13 @@ def _generate_cad_previews(f: UploadFile, model_path: Path, s3) -> dict:
     prefix = f"thumbnails/{f.file_id}/{revision}"
     thumb_key = f"{prefix}/{thumbnail.name}"
     view_keys = [f"{prefix}/{view.name}" for view in views]
-    _upload_file(s3, f.bucket, thumb_key, thumbnail, "image/png")
-    for view, key in zip(views, view_keys, strict=True):
-        _upload_file(s3, f.bucket, key, view, "image/jpeg")
+    try:
+        _upload_file(s3, f.bucket, thumb_key, thumbnail, "image/png")
+        for view, key in zip(views, view_keys, strict=True):
+            _upload_file(s3, f.bucket, key, view, "image/jpeg")
+    except (OSError, BotoCoreError, ClientError, S3UploadFailedError) as exc:
+        logger.warning("CAD preview upload failed for %s (%s)", f.file_id, type(exc).__name__)
+        return {}
     return {"thumbnail_key": thumb_key, "preview_jpg_keys": view_keys}
 
 
@@ -602,8 +624,12 @@ def _pipeline_3d(f: UploadFile, input_path: Path, mode: str, s3) -> dict:
 
     if ext in {"glb", "gltf"} and mode == "visual_only":
         gltf_key = f.object_key
+        preview_model = input_path if ext == "glb" else None
     else:
-        converters = (_convert_with_occt, _convert_with_assimp) if mode == "brep" else (_convert_with_assimp,)
+        if mode == "brep" and ext in {"x_t", "x_b"}:
+            converters = (_convert_with_parasolid, _convert_with_occt, _convert_with_assimp)
+        else:
+            converters = (_convert_with_occt, _convert_with_assimp) if mode == "brep" else (_convert_with_assimp,)
         for converter in converters:
             out_glb.unlink(missing_ok=True)
             if converter(input_path, out_glb) and has_glb_geometry(out_glb):
@@ -612,6 +638,7 @@ def _pipeline_3d(f: UploadFile, input_path: Path, mode: str, s3) -> dict:
             raise CadConversionFailed(CAD_CONVERSION_MESSAGE)
         gltf_key = f"converted/{f.file_id}/model.glb"
         _upload_file(s3, f.bucket, gltf_key, out_glb, "model/gltf-binary")
+        preview_model = out_glb
 
     estimated_part_count = _estimate_step_part_count(input_path) if ext in STEP_EXTS else 1
     geometry_meta = _geometry_meta(input_path, ext, part_count=estimated_part_count)
@@ -630,7 +657,7 @@ def _pipeline_3d(f: UploadFile, input_path: Path, mode: str, s3) -> dict:
         "thumbnail_key": None,
         "assembly_meta_key": assembly_key,
         "geometry_meta_json": geometry_meta,
-        **(_generate_cad_previews(f, out_glb, s3) if out_glb.exists() else {}),
+        **(_generate_cad_previews(f, preview_model, s3) if preview_model is not None else {}),
     }
 
 
@@ -842,10 +869,11 @@ def generate_thumbnails(file_id: str):
         s3 = get_s3_client(settings)
         rule = get_rule_for_filename(f.original_filename)
         if rule and rule.kind == "3d":
-            if f.status != "ready" or f.gltf_key != f"converted/{file_id}/model.glb":
-                return {"status": "unavailable"}
             source_key = f.object_key
             model_key = f.gltf_key
+            native_glb = _ext(f.original_filename) == "glb" and model_key == source_key
+            if f.status != "ready" or not (native_glb or model_key == f"converted/{file_id}/model.glb"):
+                return {"status": "unavailable"}
             with tempfile.TemporaryDirectory() as tmp_dir:
                 model_path = Path(tmp_dir) / "model.glb"
                 s3.download_file(f.bucket, model_key, str(model_path))

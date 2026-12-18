@@ -26,6 +26,7 @@ import { ViewerIntelligencePanel } from "./ViewerIntelligencePanel";
 
 export interface ViewerWorkspaceProps {
   fileId: string;
+  returnProjectId?: string;
 }
 
 function filterNodes(query: string, nodes: ViewerNodeRecord[]) {
@@ -41,7 +42,7 @@ function filterNodes(query: string, nodes: ViewerNodeRecord[]) {
     .filter((node): node is NonNullable<typeof node> => Boolean(node));
 }
 
-export function ViewerWorkspace({ fileId }: ViewerWorkspaceProps) {
+export function ViewerWorkspace({ fileId, returnProjectId }: ViewerWorkspaceProps) {
   const { viewer, loading, error, refresh } = useViewerData(fileId);
   const { decision, error: decisionError, loading: decisionLoading, refresh: refreshDecision } = useDecision({ fileId });
   const { report, error: dfmError, refresh: refreshDfm, rerunSupported } = useDfmReport(fileId);
@@ -106,9 +107,10 @@ export function ViewerWorkspace({ fileId }: ViewerWorkspaceProps) {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col rounded-xl border border-slate-200 bg-white" ref={containerRef}>
+    <div className="flex h-full min-h-0 flex-col rounded-xl border border-slate-200 bg-white" ref={containerRef} translate="no">
       <ViewerToolbar
         file={viewer.file}
+        returnProjectId={returnProjectId}
         onOpenShare={() => setShareDialogOpen(true)}
         onToggleFullscreen={() => {
           if (!containerRef.current || !document.fullscreenEnabled) return;

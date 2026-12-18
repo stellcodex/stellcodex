@@ -67,6 +67,7 @@ class Settings(BaseSettings):
 
     # Conversion binaries
     freecad_bin: str = Field(default="/usr/local/bin/freecad", validation_alias="FREECAD_BIN")
+    parasolid_converter_bin: str = Field(default="", validation_alias="PARASOLID_CONVERTER_BIN")
     blender_bin: str = Field(default="/usr/local/bin/blender", validation_alias="BLENDER_BIN")
     conversion_timeout_seconds: int = Field(default=600, validation_alias="CONVERSION_TIMEOUT_SECONDS")
     blender_timeout_seconds: int = Field(default=120, validation_alias="BLENDER_TIMEOUT_SECONDS")

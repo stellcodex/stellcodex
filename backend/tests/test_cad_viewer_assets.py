@@ -6,6 +6,7 @@ import struct
 from unittest.mock import MagicMock, patch
 
 import pytest
+from boto3.exceptions import S3UploadFailedError
 from fastapi import HTTPException
 
 from app.api.v1.routes import explorer, files, share
@@ -124,7 +125,8 @@ def test_empty_primary_mesh_falls_back_to_valid_geometry_without_stock_angles(tm
     assert tasks._is_ready_contract("3d", result, result["gltf_key"], result["thumbnail_key"])
 
 
-def test_converted_model_publishes_rendered_png_and_angle_jpegs(tmp_path):
+@pytest.mark.parametrize("preview_upload_fails", [False, True])
+def test_converted_model_publishes_rendered_png_and_angle_jpegs(tmp_path, preview_upload_fails):
     row = queued_file()
     local_step = tmp_path / "input.step"
     shutil.copyfile(STEP, local_step)
@@ -143,6 +145,8 @@ def test_converted_model_publishes_rendered_png_and_angle_jpegs(tmp_path):
             (tmp_path / f"view-{index}.jpg").write_bytes(b"\xff\xd8\xff" + bytes([index]))
 
     def upload(filename, _bucket, key, ExtraArgs):
+        if preview_upload_fails and key.endswith("/view-1.jpg"):
+            raise S3UploadFailedError("temporary preview storage failure")
         uploads[key] = (ExtraArgs["ContentType"], Path(filename).read_bytes())
 
     store.upload_file.side_effect = upload
@@ -153,6 +157,12 @@ def test_converted_model_publishes_rendered_png_and_angle_jpegs(tmp_path):
     ):
         result = tasks._pipeline_3d(row, local_step, "brep", store)
 
+    if preview_upload_fails:
+        assert result["gltf_key"] in uploads
+        assert result["thumbnail_key"] is None
+        assert "preview_jpg_keys" not in result
+        assert tasks._is_ready_contract("3d", result, result["gltf_key"], None)
+        return
     assert uploads[result["thumbnail_key"]] == ("image/png", b"\x89PNG\r\n\x1a\ntest")
     assert [uploads[key] for key in result["preview_jpg_keys"]] == [
         ("image/jpeg", b"\xff\xd8\xff" + bytes([index])) for index in range(3)
@@ -167,9 +177,18 @@ def test_native_model_passthrough_keeps_original_and_type(runtime, tmp_path, ext
     row.content_type = mime
     local = tmp_path / row.original_filename
     local.write_bytes(mesh_glb() if ext == "glb" else b'{"asset":{"version":"2.0"},"scenes":[{}]}')
-    with patch.object(tasks, "_convert_with_assimp") as converter:
+    with (
+        patch.object(tasks, "_convert_with_assimp") as converter,
+        patch.object(tasks, "_generate_cad_previews", return_value={"thumbnail_key": "rendered/thumb.png"}) as previews,
+    ):
         result = tasks._pipeline_3d(row, local, "visual_only", store)
         converter.assert_not_called()
+        if ext == "glb":
+            previews.assert_called_once_with(row, local, store)
+            assert result["thumbnail_key"] == "rendered/thumb.png"
+        else:
+            previews.assert_not_called()
+            assert result["thumbnail_key"] is None
     row.gltf_key = result["gltf_key"]
     row.meta = result
     row.status = "ready"
@@ -177,6 +196,59 @@ def test_native_model_passthrough_keeps_original_and_type(runtime, tmp_path, ext
     with patch.object(files, "_get_file_by_identifier", return_value=row):
         assert files.download_gltf(row.file_id, db, PRINCIPAL).media_type == mime
     store.upload_file.assert_not_called()
+
+
+def test_ready_native_glb_previews_can_be_regenerated(runtime):
+    db, store, _, _ = runtime
+    row = queued_file()
+    row.original_filename = "native.glb"
+    row.gltf_key = row.object_key
+    row.status = "ready"
+    db.query.return_value.filter.return_value.first.return_value = row
+    db.refresh.side_effect = None
+    store.download_file.side_effect = lambda _bucket, _key, dest: Path(dest).write_bytes(mesh_glb())
+    generated = {"thumbnail_key": "rendered/thumb.png", "preview_jpg_keys": ["rendered/angle.jpg"]}
+    with (
+        patch.object(tasks, "SessionLocal", return_value=db),
+        patch.object(tasks, "get_s3_client", return_value=store),
+        patch.object(tasks, "_generate_cad_previews", return_value=generated),
+        patch.object(tasks, "sync_current_file_version"),
+    ):
+        assert tasks.generate_thumbnails(row.file_id) == {"status": "ok", "thumbnail_key": "rendered/thumb.png"}
+    assert store.download_file.call_args.args[:2] == (row.bucket, row.object_key)
+    assert row.meta["preview_jpg_keys"] == generated["preview_jpg_keys"]
+    db.refresh.assert_called_once_with(row, with_for_update=True)
+
+
+@pytest.mark.parametrize("embedded", [True, False])
+def test_parasolid_adapter_uses_only_valid_embedded_geometry(tmp_path, monkeypatch, embedded):
+    source = tmp_path / "part.x_t"
+    source.write_text("fixture input")
+    row = queued_file()
+    row.original_filename = source.name
+    store = MagicMock()
+    monkeypatch.setattr(tasks.settings, "parasolid_converter_bin", "/opt/xt-adapter")
+
+    def run(command, timeout):
+        assert command[:2] == ["/opt/xt-adapter", str(source)]
+        assert timeout == tasks.settings.conversion_timeout_seconds
+        Path(command[2]).write_bytes(mesh_glb(image_uri=None if embedded else "external.png"))
+
+    with (
+        patch.object(tasks.shutil, "which", side_effect=lambda binary: binary if binary == "/opt/xt-adapter" else None),
+        patch.object(tasks, "_run", side_effect=run),
+        patch.object(tasks, "_convert_with_occt", return_value=False) as fallback,
+        patch.object(tasks, "_convert_with_assimp", return_value=False),
+    ):
+        if embedded:
+            assert tasks._pipeline_3d(row, source, "brep", store)["gltf_key"].endswith("/model.glb")
+            fallback.assert_not_called()
+        else:
+            with pytest.raises(tasks.CadConversionFailed):
+                tasks._pipeline_3d(row, source, "brep", store)
+            fallback.assert_called_once()
+            store.upload_file.assert_not_called()
+    assert source.read_text() == "fixture input"
 
 
 def test_renderer_skips_external_glb_resources(tmp_path):
