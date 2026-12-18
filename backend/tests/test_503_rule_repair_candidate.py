@@ -79,6 +79,27 @@ class TestRuleRepair(unittest.TestCase):
         for host, db in [("wrong.example","db"),("test.example","other")]:
             with self.assertRaises(repair.RepairError):
                 repair.checked_target(url,host,db)
+    def test_uri_target_overrides_rejected(self):
+        base = "postgresql://user:secret@test.example/db"
+        repair.checked_target(base + "?sslmode=require&channel_binding=require", "test.example", "db")
+        for query in ("host=other.example", "hostaddr=127.0.0.1", "dbname=other",
+                      "service=other", "%68ost=other.example", "sslmode=require&sslmode=disable"):
+            with self.subTest(query=query), self.assertRaises(repair.RepairError):
+                repair.checked_target(base + "?" + query, "test.example", "db")
+    def test_effective_target_mismatch_aborts_before_sql(self):
+        from unittest.mock import Mock
+        for effective in ({"host":"other.example","dbname":"db"},
+                          {"host":"test.example","dbname":"other"},
+                          {"host":"test.example","dbname":"db","hostaddr":"127.0.0.1"}):
+            driver = ModuleType("psycopg2")
+            conn = Mock()
+            conn.get_dsn_parameters.return_value = effective
+            driver.connect = Mock(return_value=conn)
+            with self.subTest(effective=effective), patch.dict(sys.modules, {"psycopg2":driver}), patch.dict("os.environ", {"DATABASE_URL":"postgresql://u:p@test.example/db"}), patch.object(sys, "argv", ["repair", "migrate", "--expected-host", "test.example", "--expected-db", "db", "--apply"]):
+                self.assertEqual(repair.main(), 1)
+                conn.cursor.assert_not_called()
+                conn.commit.assert_not_called()
+                conn.close.assert_called_once()
     def test_unavailable_distinct_from_empty(self):
         db=FakeDB(fail=True)
         with self.assertRaisesRegex(rules.RuleConfigMissingError,"database query failed") as cm:
