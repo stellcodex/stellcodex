@@ -13,6 +13,10 @@ VALID_ROLES = {"admin", "member"}
 VALID_AUTH_PROVIDERS = {"google", "local"}
 
 
+class GoogleAccountDisabled(ValueError):
+    pass
+
+
 def _now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -148,7 +152,6 @@ def ensure_seed_user(
     user.auth_provider = "local"
     user.password_hash = password_hash
     user.google_sub = user.google_sub or None
-    set_user_active(user, True)
     db.add(user)
     db.commit()
     db.refresh(user)
@@ -206,13 +209,21 @@ def upsert_google_user(
         db.refresh(user)
         return user
 
+    if not user_is_active(user):
+        raise GoogleAccountDisabled("Google account is disabled")
+    if user.google_sub and user.google_sub != normalized_sub:
+        raise ValueError("Google account is already connected")
+    if user.email != normalized_email:
+        existing = db.query(User).filter(User.email == normalized_email).first()
+        if existing is not None and existing.id != user.id:
+            raise ValueError("Google account email is already in use")
+
     user.email = normalized_email
     if full_name and not user.full_name:
         user.full_name = full_name.strip() or None
     user.google_sub = normalized_sub
     user.auth_provider = "google"
     user.role = "admin" if is_google_admin_email(normalized_email) or normalize_role(user.role) == "admin" else "member"
-    set_user_active(user, True)
     touch_last_login(user)
     db.add(user)
     db.commit()

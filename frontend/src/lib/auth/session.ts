@@ -35,6 +35,23 @@ export function resolveApiBase(origin: string) {
   return `${origin}/api/v1`;
 }
 
+// Server-rendered sessions must reach the configured API service, not the browser-facing port.
+export function resolveServerApiBase(origin: string, backendOrigin = process.env.BACKEND_API_ORIGIN) {
+  if (backendOrigin?.trim()) {
+    try {
+      const parsed = new URL(backendOrigin.trim());
+      if ((parsed.protocol === "http:" || parsed.protocol === "https:") &&
+          !parsed.username && !parsed.password && !parsed.search && !parsed.hash) {
+        const basePath = trimTrailingSlashes(parsed.pathname).replace(/\/api(?:\/v1)?$/, "");
+        return `${parsed.origin}${basePath}/api/v1`;
+      }
+    } catch {
+      // Unset or invalid internal origin uses the existing same-origin route.
+    }
+  }
+  return resolveApiBase(origin);
+}
+
 export function sanitizeNextPath(value: string | null | undefined) {
   const candidate = String(value || "").trim();
   if (!candidate) return null;
@@ -70,6 +87,8 @@ export async function fetchSessionState(apiBase: string, cookieHeader: string | 
   try {
     const response = await fetch(`${apiBase}/auth/me`, {
       cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(4000),
       headers: {
         cookie: cookieHeader,
       },

@@ -12,20 +12,27 @@ log = logging.getLogger("stellcodex.storage")
 
 
 def _build_s3_client(settings: Settings, endpoint_url: str | None, use_ssl: bool):
+    aws_mode = settings.s3_aws_default_credentials
+    if aws_mode:
+        endpoint_url = None
+        use_ssl = True
     boto_cfg = BotoConfig(
         retries={"max_attempts": 2, "mode": "standard"},
         connect_timeout=2,
         read_timeout=4,
-        s3={"addressing_style": "path" if settings.s3_force_path_style else "virtual"},
+        s3={"addressing_style": "path" if settings.s3_force_path_style and not aws_mode else "virtual"},
         signature_version="s3v4",
     )
     session = boto3.session.Session()
+    credentials = {} if aws_mode else {
+        "aws_access_key_id": settings.s3_access_key_id,
+        "aws_secret_access_key": settings.s3_secret_access_key,
+    }
     return session.client(
         "s3",
         endpoint_url=endpoint_url,
         region_name=settings.s3_region,
-        aws_access_key_id=settings.s3_access_key_id,
-        aws_secret_access_key=settings.s3_secret_access_key,
+        **credentials,
         use_ssl=use_ssl,
         verify=settings.s3_verify_tls,
         config=boto_cfg,
@@ -65,6 +72,9 @@ def ensure_bucket_exists(settings: Settings) -> bool:
         return True
     except ClientError as e:
         code = str(e.response.get("Error", {}).get("Code", ""))
+        if settings.s3_aws_default_credentials:
+            log.warning("AWS S3 bucket check unsuccessful; no bucket creation attempted")
+            return False
         if code in {"404", "NoSuchBucket", "NotFound"}:
             try:
                 if settings.s3_region:
@@ -83,5 +93,8 @@ def ensure_bucket_exists(settings: Settings) -> bool:
         log.warning("S3 head_bucket failed (fail-soft): %s", e, exc_info=True)
         return False
     except (EndpointConnectionError, BotoCoreError) as e:
+        if settings.s3_aws_default_credentials:
+            log.warning("AWS S3 unavailable; no bucket creation attempted")
+            return False
         log.warning("S3 unavailable (fail-soft): %s", e, exc_info=True)
         return False

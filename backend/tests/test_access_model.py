@@ -2,6 +2,7 @@ import inspect
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 os.environ.setdefault("DATABASE_URL", "sqlite:///./access-model-test.db")
 os.environ.setdefault("JWT_SECRET", "12345678901234567890123456789012")
@@ -10,6 +11,7 @@ from fastapi import HTTPException, Request, Response
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.api.v1.routes.admin import suspend_user, unsuspend_user
 from app.api.v1.routes.auth import google_start
 from app.api.v1.routes.me import me as me_route
 from app.api.v1.routes.platform_contract import auth_logout as logout_route
@@ -20,7 +22,7 @@ from app.db.base import Base
 from app.models.user import PasswordResetToken, RevokedToken, User
 from app.security.deps import get_optional_principal, require_role
 from app.security.jwt import create_user_token
-from app.services.auth_access import hash_password, set_user_active, upsert_google_user
+from app.services.auth_access import GoogleAccountDisabled, ensure_seed_user, hash_password, set_user_active, upsert_google_user
 
 
 def build_session_factory(database_path: Path) -> tuple[sessionmaker, object]:
@@ -171,6 +173,37 @@ def check_google_admin_whitelist_behavior(session_factory: sessionmaker) -> None
         db.close()
 
 
+def check_google_does_not_restore_suspended_accounts(session_factory: sessionmaker) -> None:
+    db = session_factory()
+    try:
+        user = upsert_google_user(db, email="blocked-google@example.com", google_sub="blocked-sub", full_name="Blocked")
+        set_user_active(user, False)
+        db.commit()
+        try:
+            upsert_google_user(db, email=user.email, google_sub="blocked-sub", full_name="Blocked")
+            raise AssertionError("Google sign-in should not reopen a disabled account")
+        except GoogleAccountDisabled:
+            assert user.is_suspended is True
+            assert user.is_active is False
+        seeded = ensure_seed_user(db, email=user.email, password="TestPassword123!", full_name="Blocked", role="member")
+        assert seeded is not None and seeded.is_suspended is True
+    finally:
+        db.close()
+
+
+def check_google_preserves_existing_identity(session_factory: sessionmaker) -> None:
+    db = session_factory()
+    try:
+        user = upsert_google_user(db, email="linked-google@example.com", google_sub="linked-sub", full_name="Linked")
+        try:
+            upsert_google_user(db, email=user.email, google_sub="unrelated-sub", full_name="Other")
+            raise AssertionError("An existing Google identity should not be silently replaced")
+        except ValueError:
+            assert user.google_sub == "linked-sub"
+    finally:
+        db.close()
+
+
 def check_google_start_uses_redirect_when_env_present() -> None:
     previous_client_id = settings.google_client_id
     previous_client_secret = settings.google_client_secret
@@ -236,6 +269,29 @@ def check_admin_route_authorization(session_factory: sessionmaker) -> None:
         db.close()
 
 
+def check_admin_member_access_and_audit(session_factory: sessionmaker) -> None:
+    member = seed_user(session_factory, email="managed-member@example.com", password="MemberPass123!", role="member")
+    admin = seed_user(session_factory, email="managed-admin@example.com", password="AdminPass123!", role="admin")
+    db = session_factory()
+    try:
+        principal = get_optional_principal(build_request(cookie_token=issue_token(admin)), db=db)
+        assert principal is not None and principal.role == "admin"
+        with patch("app.api.v1.routes.admin.log_event") as logged:
+            suspend_user(str(member.id), db=db, principal=principal)
+            row = db.get(User, member.id)
+            assert row is not None and row.is_suspended and not row.is_active
+            unsuspend_user(str(member.id), db=db, principal=principal)
+            assert not row.is_suspended and row.is_active
+            assert [entry.args[1] for entry in logged.call_args_list] == ["admin.user.suspend", "admin.user.unsuspend"]
+        try:
+            suspend_user(str(admin.id), db=db, principal=principal)
+            raise AssertionError("Administrator accounts must be protected")
+        except HTTPException as exc:
+            assert exc.status_code == 409
+    finally:
+        db.close()
+
+
 def check_public_share_route_remains_public() -> None:
     signature = inspect.signature(resolve_share_short_alias)
     assert "principal" not in signature.parameters
@@ -263,9 +319,12 @@ CHECKS = [
     ("auth-me-role-resolution", check_auth_me_role_resolution),
     ("google-auto-registration-path", check_google_auto_registration_defaults_to_member),
     ("google-admin-whitelist-behavior", check_google_admin_whitelist_behavior),
+    ("google-suspension-persists", check_google_does_not_restore_suspended_accounts),
+    ("google-identity-binding-persists", check_google_preserves_existing_identity),
     ("google-start-uses-env", check_google_start_uses_redirect_when_env_present),
     ("workspace-route-authorization", check_workspace_route_authorization),
     ("admin-route-authorization", check_admin_route_authorization),
+    ("admin-member-access-and-audit", check_admin_member_access_and_audit),
     ("public-share-route-remains-public", check_public_share_route_remains_public),
     ("viewer-auth-behavior-aligned", check_viewer_auth_behavior_aligned),
 ]

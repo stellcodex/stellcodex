@@ -1,6 +1,5 @@
 import Link from "next/link";
 
-import { Table } from "@/components/primitives/Table";
 import { EmptyState } from "@/components/primitives/EmptyState";
 import type { FileRecord } from "@/lib/contracts/ui";
 import { formatBytes, formatDateTime } from "@/lib/utils";
@@ -17,36 +16,23 @@ export function RecentFilesTable({ files }: RecentFilesTableProps) {
   }
 
   return (
-    <Table>
-      <thead className="bg-[var(--background-subtle)] text-left text-xs uppercase tracking-[0.16em] text-[var(--foreground-soft)]">
-        <tr>
-          <th className="px-4 py-3">File</th>
-          <th className="px-4 py-3">Status</th>
-          <th className="px-4 py-3">Size</th>
-          <th className="px-4 py-3">Updated</th>
-          <th className="px-4 py-3" />
-        </tr>
-      </thead>
-      <tbody>
-        {files.map((file) => (
-          <tr key={file.fileId} className="border-t border-[var(--border-muted)]">
-            <td className="px-4 py-3">
-              <div className="font-medium">{file.originalName}</div>
-              <div className="text-xs text-[var(--foreground-muted)]">{file.fileId}</div>
-            </td>
-            <td className="px-4 py-3">
+    <ul aria-label="Recent files" className="divide-y divide-slate-200">
+      {files.map((file) => {
+        const path = `/files/${encodeURIComponent(file.fileId)}`;
+        const ready3D = file.kind === "3d" && ["ready", "succeeded"].includes(file.status.toLowerCase());
+        return (
+          <li className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2.5" key={file.fileId}>
+            <div className="min-w-0 flex-1 basis-28">
+              <Link className="block truncate text-sm font-medium text-slate-900 hover:underline" href={path} title={file.originalName}>{file.originalName}</Link>
+              <p className="mt-0.5 text-xs text-slate-600">{formatBytes(file.sizeBytes)} <span className="hidden sm:inline">· {formatDateTime(file.createdAt)}</span></p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
               <FileStatusBadge status={file.status} />
-            </td>
-            <td className="px-4 py-3">{formatBytes(file.sizeBytes)}</td>
-            <td className="px-4 py-3">{formatDateTime(file.createdAt)}</td>
-            <td className="px-4 py-3 text-right">
-              <Link className="text-sm font-medium" href={`/files/${encodeURIComponent(file.fileId)}`}>
-                Open
-              </Link>
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </Table>
+              {ready3D ? <Link className="inline-flex min-h-11 items-center rounded-lg bg-blue-50 px-2.5 text-xs font-semibold text-blue-800 hover:bg-blue-100" href={`${path}/viewer`}>View in 3D</Link> : null}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

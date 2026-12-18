@@ -1,7 +1,10 @@
+import { resolveServerApiBase } from "../lib/auth/session";
+import { sectionCoordinate, stepZoomDistance } from "../lib/viewer/controls";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import * as React from "react";
+import * as ts from "typescript";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextRequest } from "next/server";
 import { proxy } from "../proxy";
@@ -21,13 +24,16 @@ import { ProjectFilesTable } from "../components/projects/ProjectFilesTable";
 import { ProjectTable } from "../components/projects/ProjectTable";
 import { ViewerEntry } from "../components/viewer/ViewerEntry";
 import { ViewerIntelligencePanel } from "../components/product/ViewerIntelligencePanel";
+import { UploadProcessingError, resolveStepUploadFilename, retryUploadProcessing, uploadFile } from "../lib/api/files";
+import { checkMergedUploadContracts } from "./upload-merge-contracts";
 import { shouldHandleSessionExpiry } from "../lib/api/fetch";
+import { googleStartPath, probeGoogleAvailability } from "../lib/auth/googleAvailability";
 import { sanitizeNextPath } from "../lib/auth/session";
 import { appShellRootClassName } from "../components/shell/AppShell";
-import { getSidebarWidthClass, sidebarActiveItemClassName } from "../components/shell/AppSidebar";
+import { getSidebarWidthClass, getWorkspaceNavItems, isWorkspaceNavActive, sidebarActiveItemClassName } from "../components/shell/AppSidebar";
 import type { RawFileDetail } from "../lib/contracts/files";
 import type { DecisionRecord } from "../lib/contracts/ui";
-import { mapAdminAudit } from "../lib/mappers/adminMappers";
+import { mapAdminAudit, mapAdminHealth } from "../lib/mappers/adminMappers";
 import { mapSessionUser } from "../lib/mappers/authMappers";
 import { countOccurrenceNodes, mapFileRecord, mapFileVersionRecord, mapViewerModel } from "../lib/mappers/fileMappers";
 import { mapPublicShareRecord, mapPublicShareTerminalState } from "../lib/mappers/shareMappers";
@@ -117,7 +123,208 @@ function readWorkspaceSource() {
     .join("\n");
 }
 
+class UploadRequestFixture {
+  static current: UploadRequestFixture;
+  private onProgress?: (event: { lengthComputable: boolean; loaded: number; total: number }) => void;
+  upload = { addEventListener: (_: string, listener: NonNullable<UploadRequestFixture["onProgress"]>) => {
+    this.onProgress = listener;
+  } };
+  onload?: () => void;
+  status = 0;
+  response: unknown;
+
+  constructor() {
+    UploadRequestFixture.current = this;
+  }
+
+  open() {}
+  send() {}
+
+  finishTransfer() {
+    this.onProgress?.({ lengthComputable: true, loaded: 4096, total: 4096 });
+  }
+
+  respond(status: number, body: unknown) {
+    this.status = status;
+    this.response = body;
+    this.onload?.();
+  }
+}
+
+async function checkUploadConfirmation() {
+  const native = globalThis.XMLHttpRequest;
+  globalThis.XMLHttpRequest = UploadRequestFixture as unknown as typeof XMLHttpRequest;
+  try {
+    const file = new File(["STEP"], "fixture.step");
+    const progress: number[] = [];
+    const start = () => {
+      progress.length = 0;
+      const upload = uploadFile(file, { onProgress: ({ progress: value }) => progress.push(value) });
+      UploadRequestFixture.current.finishTransfer();
+      assert.deepEqual(progress, [99]);
+      return upload;
+    };
+
+    const accepted = start();
+    UploadRequestFixture.current.respond(200, { file_id: rawFile.file_id, status: "queued" });
+    assert.deepEqual(await accepted, { file_id: rawFile.file_id });
+    assert.deepEqual(progress, [99, 100]);
+
+    const invalid = start();
+    UploadRequestFixture.current.respond(200, { file_id: "   " });
+    await assert.rejects(invalid, /did not include a file_id/);
+    assert.deepEqual(progress, [99]);
+
+    const unavailable = start();
+    UploadRequestFixture.current.respond(503, {
+      detail: { code: "processing_unavailable", message: "Queue unavailable", file_id: rawFile.file_id },
+    });
+    await assert.rejects(
+      unavailable,
+      (error) => error instanceof UploadProcessingError && error.fileId === rawFile.file_id,
+    );
+    assert.deepEqual(progress, [99]);
+  } finally {
+    globalThis.XMLHttpRequest = native;
+  }
+}
+
+async function checkRetryKeepsFileIdentity() {
+  const native = globalThis.fetch;
+  let retries = 0;
+  globalThis.fetch = async (input, init) => {
+    retries++;
+    assert.ok(String(input).endsWith(`/files/${rawFile.file_id}/complete`));
+    assert.equal(init?.method, "POST");
+    assert.equal(init?.body, "{}");
+    assert.equal(new Headers(init?.headers).get("content-type"), "application/json");
+    return Response.json({ file_id: rawFile.file_id, status: "queued" });
+  };
+  try {
+    assert.equal((await retryUploadProcessing(rawFile.file_id)).file_id, rawFile.file_id);
+    assert.equal(retries, 1);
+  } finally {
+    globalThis.fetch = native;
+  }
+}
+
 const checks: Array<[string, () => void | Promise<void>]> = [
+  ["server auth keeps using the trusted backend when the public port differs", () => {
+    assert.equal(resolveServerApiBase("http://localhost:3420", "http://backend:8000"), "http://backend:8000/api/v1");
+    assert.equal(resolveServerApiBase("https://stellcodex.example", "https://api.stellcodex.example/api/v1"), "https://api.stellcodex.example/api/v1");
+    assert.notEqual(resolveServerApiBase("https://stellcodex.example", "https://name:pass@untrusted.invalid"), "https://untrusted.invalid/api/v1");
+  }],
+  ["mobile STEP download keeps its CAD classification", async () => {
+    assert.equal(await resolveStepUploadFilename(new File(["ISO-10303-21;\nHEADER;"], "lavabo.STEP.txt")), "lavabo.STEP");
+    assert.equal(await resolveStepUploadFilename(new File(["ordinary notes"], "notes.txt")), "notes.txt");
+    await assert.rejects(resolveStepUploadFilename(new File(["not geometry"], "wrong.stp.txt")), /no STEP header/);
+  }],
+  ["viewer zoom buttons and section bounds", () => {
+    assert.equal(stepZoomDistance(10, 10, "in"), 8);
+    assert.equal(stepZoomDistance(10, 10, "out"), 12.5);
+    assert.equal(stepZoomDistance(0.3, 10, "in"), 0.3);
+    assert.equal(stepZoomDistance(200, 10, "out"), 200);
+    assert.equal(sectionCoordinate(2, 12, 50), 7);
+    assert.equal(sectionCoordinate(2, 12, -5), 2);
+    assert.equal(sectionCoordinate(2, 12, 110), 12);
+  }],
+  ["admin health renders mixed component and metric values independently", () => {
+    const items = mapAdminHealth({
+      api: "ok", db: "ok", redis: "fail", rq: "fail", worker: "unknown",
+      storage: "ok", queue_depth: null, failed_jobs: 0, checked_at: "2026-12-12T10:00:00Z",
+    });
+    const html = renderToStaticMarkup(<AdminHealthPanel items={items} />);
+    assert.match(html, /Queue depth/);
+    assert.match(html, /Unavailable/);
+    assert.match(html, /Failed jobs/);
+    assert.match(html, />0</);
+    assert.match(html, />redis</);
+    assert.doesNotMatch(html, /checked_at|2026-12-12/);
+  }],
+  ["Google availability checks the browser route and only accepts the Google authorization redirect", async () => {
+    const origin = "https://stellcodex.example";
+    const ok = await probeGoogleAvailability(origin, async (target, init) => {
+      assert.equal(String(target), origin + googleStartPath("/dashboard"));
+      assert.equal(init?.redirect, "manual");
+      assert.equal(init?.cache, "no-store");
+      return new Response(null, { status: 302, headers: { location: "https://accounts.google.com/o/oauth2/v2/auth" } });
+    });
+    assert.deepEqual(ok, { available: true, message: null });
+    const routedAway = await probeGoogleAvailability(origin, async () =>
+      new Response(null, { status: 302, headers: { location: "/sign-in" } }));
+    assert.equal(routedAway.available, false);
+    const missing = await probeGoogleAvailability(origin, async () => new Response(null, { status: 404 }));
+    assert.equal(missing.available, false);
+    assert.match(missing.message ?? "", /not connected/);
+  }],
+  ["Google availability stops waiting for an unreachable upstream", async () => {
+    const keepAlive = setTimeout(() => {}, 1000);
+    try {
+      const result = await probeGoogleAvailability("https://stellcodex.example", async (_target, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+        }), 10);
+      assert.equal(result.available, false);
+      assert.match(result.message ?? "", /could not be reached/);
+    } finally {
+      clearTimeout(keepAlive);
+    }
+  }],
+  ["upload waits for a confirmed processing intake", checkUploadConfirmation],
+  ["processing retry uses the stored file without reuploading", checkRetryKeepsFileIdentity],
+  ["merged upload preserves Main errors, timeout, cancellation and candidate recovery", checkMergedUploadContracts],
+  ["member dashboard does not depend on administrative APIs, including through local imports", () => {
+    const entry = path.join(appRoot, "(app)", "dashboard", "page.tsx");
+    const options: ts.CompilerOptions = {
+      moduleResolution: ts.ModuleResolutionKind.Bundler,
+      baseUrl: path.dirname(frontendRoot),
+      paths: { "@/*": ["src/*"] },
+    };
+    const seen = new Set<string>();
+    const pending = [entry];
+    while (pending.length) {
+      const file = pending.pop()!;
+      if (seen.has(file)) continue;
+      seen.add(file);
+      const rel = path.relative(frontendRoot, file).split(path.sep).join("/");
+      assert.doesNotMatch(
+        rel,
+        /^(?:components\/admin\/|lib\/api\/admin\.|lib\/hooks\/useAdmin|lib\/mappers\/adminMappers\.)/,
+        `Administrative dependency reachable from member dashboard: ${rel}`,
+      );
+      const imports = ts.preProcessFile(fs.readFileSync(file, "utf8"), true, true).importedFiles;
+      for (const imported of imports) {
+        const target = ts.resolveModuleName(imported.fileName, file, options, ts.sys).resolvedModule?.resolvedFileName;
+        if (target && target.startsWith(frontendRoot + path.sep) && /(?<!\.d)\.tsx?$/.test(target)) {
+          pending.push(target);
+        }
+      }
+    }
+    const screen = path.join(frontendRoot, "components/dashboard/DashboardScreen.tsx");
+    assert.ok(seen.has(screen), "Dashboard screen must be exercised by the import check");
+    const source = fs.readFileSync(screen, "utf8");
+    assert.match(source, /onRetryProcessing=\{retryProcessing\}/);
+    assert.match(source, /listFiles\(/);
+    assert.match(source, /useProjects\(/);
+    const shell = fs.readFileSync(path.join(frontendRoot, "components/shell/AppShell.tsx"), "utf8");
+    assert.match(shell, /pathname === "\/dashboard" && session\.role === "admin" \? <AdminDashboardOps/);
+  }],
+  ["member and admin login links share Google but do not grant a role", () => {
+    const source = fs.readFileSync(path.join(frontendRoot, "components/auth/SignInScreen.tsx"), "utf8");
+    const adminLayout = fs.readFileSync(path.join(appRoot, "(app)", "admin", "layout.tsx"), "utf8");
+    assert.ok(source.includes('href="/sign-in"'));
+    assert.ok(source.includes('href="/sign-in?next=%2Fadmin"'));
+    assert.ok(source.includes("googleStartPath(nextPath)"));
+    assert.ok(source.includes("googleNavigation.current = true"));
+    assert.ok(source.includes('window.addEventListener("pageshow", restore)'));
+    assert.ok(adminLayout.includes('session.role !== "admin"'));
+  }],
+
+  ["admin overview keeps operations links separate from health loading or failure", () => {
+    const source = fs.readFileSync(path.join(frontendRoot, "components/admin/AdminOverviewScreen.tsx"), "utf8");
+    assert.doesNotMatch(source, /if \((loading|error)\) return/);
+    for (const target of ["/admin/users", "/admin/queues", "/admin/audit"]) assert.ok(source.includes(target));
+  }],
   ["public-file-identity", () => {
   const mapped = mapFileRecord({
     ...rawFile,
@@ -337,9 +544,47 @@ const checks: Array<[string, () => void | Promise<void>]> = [
   assert.equal(sidebarActiveItemClassName.includes("accent-default"), false);
   }],
 
+  ["workspace navigation follows the member role and active viewer route", () => {
+    assert.equal(getWorkspaceNavItems("member").some((entry) => entry.href === "/admin"), false);
+    assert.equal(getWorkspaceNavItems(undefined).some((entry) => entry.href === "/admin"), false);
+    assert.equal(getWorkspaceNavItems("admin").some((entry) => entry.href === "/admin"), true);
+    assert.equal(isWorkspaceNavActive("/files/scx_example/viewer", "/viewer"), true);
+    assert.equal(isWorkspaceNavActive("/files/scx_example/viewer", "/files"), false);
+    assert.equal(isWorkspaceNavActive("/files/scx_example", "/files"), true);
+    assert.equal(isWorkspaceNavActive("/files/scx_example", "/viewer"), false);
+    assert.equal(isWorkspaceNavActive("/projects/123", "/projects"), true);
+  }],
+
+  ["viewer without a model offers file selection and upload", () => {
+    const viewer = fs.readFileSync(path.join(appRoot, "viewer", "page.tsx"), "utf8");
+    const entry = fs.readFileSync(path.join(frontendRoot, "components", "viewer", "ViewerEntry.tsx"), "utf8");
+    const dashboard = fs.readFileSync(path.join(frontendRoot, "components", "dashboard", "DashboardScreen.tsx"), "utf8");
+    const files = fs.readFileSync(path.join(appRoot, "(app)", "files", "page.tsx"), "utf8");
+    assert.ok(files.includes("RecentFilesTable"));
+    assert.ok(viewer.includes("<ViewerEntry />"));
+    // #60 supersedes the old dashboard redirect: select and upload in Viewer.
+    assert.ok(entry.includes('href="#dosya-yukle"'));
+    assert.ok(entry.includes("<ViewerUpload />"));
+    assert.ok(entry.includes("readyModels"));
+    assert.ok(entry.includes("/viewer`"));
+    assert.ok(dashboard.includes('id="model-upload"'));
+    assert.ok(!viewer.includes("Provide a file_id"));
+  }],
+
+  ["simple browser workspace keeps upload and genuine 3D tools easy to find", () => {
+    const read = (...pieces: string[]) => fs.readFileSync(path.join(frontendRoot, "components", ...pieces), "utf8");
+    assert.ok(read("dashboard", "UploadDropzone.tsx").includes("Choose file"));
+    assert.ok(!read("dashboard", "UploadDropzone.tsx").includes('role="button"'));
+    const toolbar = read("viewer", "ViewerToolbar.tsx");
+    assert.ok(toolbar.includes(">More</summary>"));
+    assert.ok(!toolbar.includes("{file.fileId}</span>"));
+    const canvas = read("viewer", "ViewerCanvas.tsx");
+    for (const label of ["Zoom in", "Zoom out", "Section position"]) assert.ok(canvas.includes(label));
+  }],
+
   ["sidebar-required-sections", () => {
   const sidebarSource = fs.readFileSync(path.join(frontendRoot, "components", "shell", "AppSidebar.tsx"), "utf8");
-  for (const label of ["Dashboard", "Projects", "Viewer", "Shares", "Admin", "Settings"]) {
+  for (const label of ["Dashboard", "Projects", "Files", "Viewer", "Shares", "Admin", "Settings"]) {
     assert.equal(sidebarSource.includes(label), true);
   }
   }],
@@ -421,6 +666,9 @@ const checks: Array<[string, () => void | Promise<void>]> = [
     <ViewerIntelligencePanel
       decision={decision}
       decisionError={null}
+      decisionLoading={false}
+      inputsLoading={false}
+      onRetryDecision={() => undefined}
       dfm={null}
       dfmError={null}
       fields={[]}
@@ -447,6 +695,53 @@ const checks: Array<[string, () => void | Promise<void>]> = [
   assert.match(html, /Approval/);
   }],
 
+  ["viewer outage hides stale approval controls but keeps file evidence visible", () => {
+    const base = {
+      dfm: null,
+      dfmError: null,
+      fields: [{ key: "material", label: "Material", inputType: "text", required: true }],
+      fileCreatedAt: "2026-03-16T12:00:00Z",
+      fileStateMessage: "Viewer data is ready.",
+      fileStatus: "ready",
+      inputsError: null,
+      inputsLoading: false,
+      onApprove: async () => undefined,
+      onChange: () => undefined,
+      onReject: async () => undefined,
+      onRetryDecision: () => undefined,
+      onSubmit: async () => true,
+      rerunSupported: false,
+      shareCount: 1,
+      values: {},
+    };
+    for (const oldDecision of [null, decision, { ...decision, approvalRequired: false }]) {
+      const html = renderToStaticMarkup(
+        <ViewerIntelligencePanel {...base}
+          decision={oldDecision}
+          decisionError="Decision unavailable. Current approval cannot be verified."
+          decisionLoading={false}
+        />,
+      );
+      assert.match(html, /Viewer data is ready/);
+      assert.match(html, /Activity and evidence/);
+      assert.match(html, /Approval status unknown/);
+      assert.match(html, /Retry decision/);
+      assert.doesNotMatch(html, /No approval required|>pass<|>Approve<|>Reject<|Submit inputs/);
+    }
+    const pending = renderToStaticMarkup(
+      <ViewerIntelligencePanel {...base} decision={decision} decisionError={null} decisionLoading />,
+    );
+    assert.match(pending, /Checking the current decision/);
+    assert.doesNotMatch(pending, />Approve<|>Reject<|Submit inputs/);
+    const recovered = renderToStaticMarkup(
+      <ViewerIntelligencePanel {...base} decision={decision} decisionError={null} decisionLoading={false} />,
+    );
+    assert.match(recovered, />Approve</);
+    assert.match(recovered, />Reject</);
+    assert.match(recovered, /Submit inputs/);
+    assert.doesNotMatch(recovered, /Retry decision|Approval status unknown/);
+  }],
+
   ["dashboard basic render", () => {
   const html = renderToStaticMarkup(
     <div>
@@ -455,7 +750,8 @@ const checks: Array<[string, () => void | Promise<void>]> = [
     </div>,
   );
 
-  assert.match(html, /Upload intake/);
+  assert.match(html, /Upload a file/);
+  assert.match(html, /Choose file/);
   assert.match(html, /Attention queue/);
   }],
 
@@ -519,6 +815,10 @@ const checks: Array<[string, () => void | Promise<void>]> = [
     assert.match(html, /href="#dosya-yukle"/);
     assert.match(html, /id="dosya-yukle"/);
     assert.doesNotMatch(html, /href="\/dashboard"/);
+    const entrySource = fs.readFileSync(path.join(frontendRoot, "components/viewer/ViewerUpload.tsx"), "utf8");
+    assert.match(entrySource, /cause instanceof UploadProcessingError/);
+    assert.match(entrySource, /retryUploadProcessing\(retryId\)/);
+    assert.match(entrySource, /setFile\(null\)/);
   }],
 
   ["project folders open the real project route", () => {

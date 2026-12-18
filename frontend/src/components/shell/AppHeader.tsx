@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { WorkspaceIcon } from "./WorkspaceIcon";
 import * as React from "react";
 import { usePathname, useRouter } from "next/navigation";
 
@@ -51,6 +53,8 @@ function getRouteContext(pathname: string) {
     };
   }
 
+  if (segments[0] === "files" && !segments[1]) return { title: "Files" };
+
   if (segments[0] === "files" && segments[1]) {
     return {
       title: "File",
@@ -89,10 +93,11 @@ export function AppHeader({ userLabel }: AppHeaderProps) {
   }
 
   return (
-    <header className="sticky top-0 z-[var(--z-sticky)] border-b border-[#eee] bg-white">
-      <div className="flex items-center justify-between gap-4 px-4 py-4 lg:px-6">
-        <div className="min-w-0">
-          <div className="text-[18px] font-semibold text-[var(--foreground-strong)]">{context.title}</div>
+    <header className="workspace-header sticky top-0 z-[var(--z-sticky)] border-b border-[#eee] bg-white pt-[env(safe-area-inset-top)]">
+      <div className="flex min-h-14 items-center justify-between gap-2 px-3 py-2 sm:px-4 lg:px-6">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <Link href="/dashboard" aria-label="StellCodex home" className="grid size-8 shrink-0 place-items-center rounded-lg bg-slate-950 text-sky-300 md:hidden"><WorkspaceIcon name="viewer" className="size-5" /></Link>
+          <div className="truncate text-base font-semibold text-[var(--foreground-strong)] sm:text-lg">{context.title}</div>
         </div>
 
         <div className="flex items-center gap-2">
@@ -101,6 +106,7 @@ export function AppHeader({ userLabel }: AppHeaderProps) {
               { id: "settings", label: "Settings", onSelect: () => router.push("/settings") },
               { id: "logout", label: "Logout", onSelect: () => void handleLogout() },
             ]}
+            className="max-w-[108px] [&>summary]:truncate sm:max-w-[240px]"
             label={userLabel}
           />
         </div>

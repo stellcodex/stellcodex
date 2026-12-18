@@ -10,7 +10,8 @@ import zipfile
 from typing import Any
 from uuid import UUID, uuid4
 
-from botocore.exceptions import ClientError
+from boto3.exceptions import S3UploadFailedError
+from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import APIRouter, HTTPException, Depends, Form, UploadFile, File as FastAPIFile, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -28,13 +29,20 @@ from app.core.format_registry import (
 )
 from app.core.ids import format_scx_file_id, normalize_scx_file_id, normalize_scx_id
 from app.core.storage import get_s3_client, get_s3_presign_client
+from app.core.viewer_assets import (
+    CAD_CONVERSION_FAILED,
+    CAD_CONVERSION_MESSAGE,
+    is_source_mislabeled,
+    model_content_type,
+    preview_angle_keys,
+    preview_thumbnail_key,
+)
 from app.db.session import get_db
 from app.models.file import UploadFile as UploadFileModel
 from app.security.deps import get_current_principal, Principal
 from app.services.dxf import load_doc, manifest_from_doc, render_svg
 from app.services.audit import log_event
 from app.services.file_versions import create_new_file_version, list_file_versions as list_version_rows, sync_current_file_version
-from app.services.orchestra_client import sync_orchestrator_file
 from app.services.rule_configs import RuleConfigMissingError, load_hybrid_v1_config
 from app.services.stell_ai_client import decide_with_stell_ai
 from app.services.tenants import ensure_owner_tenant_id
@@ -326,7 +334,7 @@ def _build_lod_map(f: UploadFileModel, include_key: bool = False) -> dict[str, d
             if not isinstance(raw, dict):
                 continue
             key = raw.get("key")
-            if not isinstance(key, str) or not key:
+            if not isinstance(key, str) or not model_content_type(f.original_filename, f.object_key, key):
                 continue
             lod_entry: dict[str, Any] = {
                 "ready": bool(raw.get("ready", False)),
@@ -337,7 +345,7 @@ def _build_lod_map(f: UploadFileModel, include_key: bool = False) -> dict[str, d
                 lod_entry["key"] = key
             lods[lod_name] = lod_entry
 
-    if "lod0" not in lods and f.gltf_key:
+    if "lod0" not in lods and model_content_type(f.original_filename, f.object_key, f.gltf_key):
         lod0_entry: dict[str, Any] = {
             "ready": f.status == "ready",
             "url": f"/api/v1/files/{public_file_id}/gltf",
@@ -590,9 +598,17 @@ def _file_kind(content_type: str, filename: str) -> str:
     return "3d"
 
 
+def _cad_conversion_failed(f: UploadFileModel) -> bool:
+    return (
+        (f.status == "ready" and is_source_mislabeled(f.original_filename, f.object_key, f.gltf_key))
+        or (f.status == "failed" and (f.meta or {}).get("stage") == CAD_CONVERSION_FAILED)
+    )
+
+
 def _build_file_urls(f: UploadFileModel) -> tuple[str | None, str | None, str | None]:
     if (_effective_status(f) or "").lower() != "ready":
-        return None, None, None
+        original = f"/api/v1/files/{_public_file_id(f.file_id)}/content" if _cad_conversion_failed(f) else None
+        return None, None, original
     public_id = _public_file_id(f.file_id)
     meta = f.meta or {}
     if f.gltf_key:
@@ -606,9 +622,16 @@ def _build_file_urls(f: UploadFileModel) -> tuple[str | None, str | None, str | 
 
 
 def _file_thumbnail_url(f: UploadFileModel) -> str | None:
-    if not f.thumbnail_key or (_effective_status(f) or "").lower() != "ready":
+    if not _visible_thumbnail_key(f):
         return None
     return f"/api/v1/files/{_public_file_id(f.file_id)}/thumbnail"
+
+
+def _visible_thumbnail_key(f: UploadFileModel) -> str | None:
+    if _effective_status(f) != "ready":
+        return None
+    rule = get_rule_for_filename(f.original_filename)
+    return preview_thumbnail_key(f.file_id, f.thumbnail_key, is_cad=bool(rule and rule.kind == "3d"))
 
 
 def _file_mode(f: UploadFileModel) -> str | None:
@@ -625,13 +648,13 @@ def _preview_urls(f: UploadFileModel) -> list[str]:
         return []
     meta = f.meta or {}
     urls: list[str] = []
-    preview_keys = meta.get("preview_jpg_keys")
-    if isinstance(preview_keys, list):
-        for idx, _key in enumerate(preview_keys):
+    preview_keys = preview_angle_keys(f.file_id, meta.get("preview_jpg_keys"))
+    if preview_keys:
+        for idx in preview_keys:
             urls.append(f"/api/v1/files/{_public_file_id(f.file_id)}/preview/{idx}")
     elif isinstance(meta.get("pdf_key"), str):
         urls.append(f"/api/v1/files/{_public_file_id(f.file_id)}/pdf")
-    elif f.thumbnail_key:
+    elif _visible_thumbnail_key(f):
         urls.append(f"/api/v1/files/{_public_file_id(f.file_id)}/thumbnail")
     return urls
 
@@ -658,8 +681,11 @@ def _meets_ready_contract(f: UploadFileModel) -> bool:
     kind = _file_kind(f.content_type, f.original_filename)
     meta = f.meta if isinstance(f.meta, dict) else {}
     if kind == "3d":
-        previews = meta.get("preview_jpg_keys")
-        return bool(f.gltf_key and isinstance(meta.get("assembly_meta_key"), str) and isinstance(previews, list) and len(previews) >= 3)
+        return bool(
+            model_content_type(f.original_filename, f.object_key, f.gltf_key)
+            and isinstance(meta.get("assembly_meta_key"), str)
+            and meta["assembly_meta_key"]
+        )
     if kind == "doc":
         return bool(isinstance(meta.get("pdf_key"), str) and f.thumbnail_key)
     if kind == "archive":
@@ -714,7 +740,8 @@ def _load_rule_context(db: Session, project_id: str) -> tuple[dict[str, Any], st
     try:
         return load_hybrid_v1_config(db, project_id=project_id)
     except RuleConfigMissingError as exc:
-        raise HTTPException(status_code=503, detail=str(exc))
+        log.warning("CAD upload stopped at the rule configuration gate: %s", exc)
+        raise HTTPException(status_code=503, detail=str(exc)) from None
 
 
 def _serialize_file_out(f: UploadFileModel) -> FileOut:
@@ -722,7 +749,9 @@ def _serialize_file_out(f: UploadFileModel) -> FileOut:
     previews = _preview_urls(f)
     effective_status = _effective_status(f)
     err = (f.meta or {}).get("error") if effective_status == "failed" else None
-    if effective_status == "failed" and not err and (f.status or "").lower() == "ready":
+    if _cad_conversion_failed(f):
+        err = CAD_CONVERSION_MESSAGE
+    elif effective_status == "failed" and not err and (f.status or "").lower() == "ready":
         err = "Required artifacts missing for ready status"
     return FileOut(
         file_id=_public_file_id(f.file_id),
@@ -743,6 +772,61 @@ def _serialize_file_out(f: UploadFileModel) -> FileOut:
         part_count=_part_count_meta(f),
         error=err,
     )
+
+
+_PROCESSING_UNAVAILABLE = "processing_unavailable"
+_PROCESSING_UNAVAILABLE_MESSAGE = "File saved, but processing could not start. Retry processing without uploading again."
+
+
+def _start_upload_processing(db: Session, f: UploadFileModel, principal: Principal) -> str:
+    """A stored upload is not successful until the conversion queue accepts it."""
+    from app.workers.tasks import enqueue_convert_file
+
+    file_id = f.file_id
+    public_id = _public_file_id(file_id)
+    prior_job_id = (f.meta or {}).get("job_id")
+    try:
+        job_id = enqueue_convert_file(file_id)
+        if not isinstance(job_id, str) or not job_id.strip():
+            raise RuntimeError("Conversion queue returned no job ID")
+    except Exception as exc:
+        log.warning("Upload processing could not start (file_id=%s, error_type=%s)", public_id, type(exc).__name__)
+        db.refresh(f)
+        # A worker can advance the record between enqueue and the caller's
+        # response. Do not overwrite an acknowledged job or later status.
+        meta = f.meta if isinstance(f.meta, dict) else {}
+        acknowledged_job_id = meta.get("job_id")
+        if (
+            isinstance(acknowledged_job_id, str)
+            and acknowledged_job_id.strip()
+            and acknowledged_job_id != prior_job_id
+        ):
+            return acknowledged_job_id
+        if f.status in {"pending", "queued"}:
+            f.status = "failed"
+            f.updated_at = _now()
+            f.meta = {
+                **{key: value for key, value in meta.items() if key != "job_id"},
+                "error": _PROCESSING_UNAVAILABLE_MESSAGE,
+                "stage": _PROCESSING_UNAVAILABLE,
+                "progress": "failed",
+                "progress_percent": 0,
+            }
+            sync_current_file_version(db, f, created_by_user_id=principal.user_id)
+            log_event(db, "upload.processing_failed", file_id=file_id, data={"stage": _PROCESSING_UNAVAILABLE})
+            db.commit()
+        raise HTTPException(
+            status_code=503,
+            detail={"code": _PROCESSING_UNAVAILABLE, "message": _PROCESSING_UNAVAILABLE_MESSAGE, "file_id": public_id},
+        ) from None
+
+    db.refresh(f)
+    meta = f.meta if isinstance(f.meta, dict) else {}
+    if meta.get("job_id") != job_id:
+        f.meta = {**meta, "job_id": job_id}
+        sync_current_file_version(db, f, created_by_user_id=principal.user_id)
+        db.commit()
+    return job_id
 
 
 def _serialize_version_out(row) -> FileVersionOut:
@@ -776,11 +860,11 @@ def initiate_upload(
     owner_sub = principal.owner_sub or principal.user_id or ""
     if not owner_sub:
         raise HTTPException(status_code=401, detail="Unauthorized")
+    _cfg, rule_version = _load_rule_context(db, "default")
     tenant_id = ensure_owner_tenant_id(db, owner_sub)
     bucket = settings.s3_bucket
     key = _safe_object_key(owner_sub)
     kind, mode = _derive_kind_mode(data.filename)
-    _cfg, rule_version = load_hybrid_v1_config(db, project_id="default")
     file_meta = _base_file_meta(project_id="default", kind=kind, mode=mode, rule_version=rule_version)
     decision_json = file_meta["decision_json"]
 
@@ -826,7 +910,9 @@ def initiate_upload(
 
 
 @router.post("/upload", response_model=FileOut)
-async def direct_upload(
+# These handlers use blocking database, storage, and service clients. StellAI can
+# call this API for rules, so run the handlers in FastAPI's worker thread pool.
+def direct_upload(
     upload: UploadFile = FastAPIFile(...),
     project_id: str | None = Form(default=None),
     projectId: str | None = Form(default=None),
@@ -854,12 +940,13 @@ async def direct_upload(
     owner_sub = principal.owner_sub or principal.user_id or ""
     if not owner_sub:
         raise HTTPException(status_code=401, detail="Unauthorized")
+    effective_project_id = (project_id or projectId or "default").strip() or "default"
+    _cfg, rule_version = _load_rule_context(db, effective_project_id)
+    s3 = s3_client()
     tenant_id = ensure_owner_tenant_id(db, owner_sub)
     bucket = settings.s3_bucket
     key = _safe_object_key(owner_sub)
     kind, mode = _derive_kind_mode(upload.filename)
-    effective_project_id = (project_id or projectId or "default").strip() or "default"
-    _cfg, rule_version = _load_rule_context(db, effective_project_id)
     file_meta = _base_file_meta(
         project_id=effective_project_id,
         kind=kind,
@@ -894,34 +981,22 @@ async def direct_upload(
     sync_current_file_version(db, f, created_by_user_id=principal.user_id)
     db.commit()
 
-    s3 = s3_client()
-    s3.upload_fileobj(
-        upload.file,
-        bucket,
-        key,
-        ExtraArgs={"ContentType": content_type},
-    )
-
-    sync_orchestrator_file(f.file_id)
-
     try:
-        from app.workers.tasks import enqueue_convert_file
-        job_id = enqueue_convert_file(f.file_id)
-        if job_id:
-            f.meta = {**(f.meta or {}), "job_id": job_id, "project_id": effective_project_id}
-            db.add(f)
-            sync_current_file_version(db, f, created_by_user_id=principal.user_id)
-            db.commit()
-        print(
-            f"enqueue_success file_id={f.file_id} queue=cad job_id={job_id} "
-            f"redis_url={settings.REDIS_URL} route=/api/v1/files/upload"
-        )
-    except Exception as exc:
-        print(
-            f"enqueue_failed file_id={f.file_id} queue=cad job_id=None "
-            f"redis_url={settings.REDIS_URL} route=/api/v1/files/upload error={exc}"
-        )
-        job_id = None
+        s3.upload_fileobj(upload.file, bucket, key, ExtraArgs={"ContentType": content_type})
+    except (BotoCoreError, ClientError, S3UploadFailedError) as exc:
+        code = "upload_storage_unavailable"
+        message = "File upload could not be confirmed by storage. Try uploading again."
+        public_id = _public_file_id(f.file_id)
+        log.warning("Upload storage failed (file_id=%s, error_type=%s)", public_id, type(exc).__name__)
+        f.status = "failed"
+        f.updated_at = _now()
+        f.meta = {**(f.meta or {}), "error": message, "stage": code, "progress": "failed"}
+        sync_current_file_version(db, f, created_by_user_id=principal.user_id)
+        log_event(db, "upload.storage_failed", file_id=f.file_id, data={"stage": code})
+        db.commit()
+        raise HTTPException(status_code=503, detail={"code": code, "message": message}) from None
+
+    _start_upload_processing(db, f, principal)
 
     log_event(
         db,
@@ -934,6 +1009,64 @@ async def direct_upload(
     db.commit()
 
     return _serialize_file_out(f)
+
+
+def _check_uploaded_object(f: UploadFileModel) -> None:
+    s3 = s3_client()
+    try:
+        head = s3.head_object(Bucket=f.bucket, Key=f.object_key)
+    except ClientError:
+        raise HTTPException(status_code=400, detail="Object not uploaded yet")
+
+    remote_size = int(head.get("ContentLength") or 0)
+    remote_ct = (head.get("ContentType") or "").strip()
+
+    if remote_size and int(f.size_bytes) and remote_size != int(f.size_bytes):
+        raise HTTPException(status_code=400, detail="Uploaded size mismatch")
+    if remote_ct and f.content_type and remote_ct != f.content_type:
+        raise HTTPException(status_code=400, detail="Uploaded content-type mismatch")
+
+
+def _retry_expired_conversion(db: Session, f: UploadFileModel, principal: Principal) -> FileOut:
+    from redis.exceptions import RedisError
+    from rq.exceptions import NoSuchJobError
+    from rq.job import Job
+
+    from app.queue import cad_retry_redis
+
+    public_id = _public_file_id(f.file_id)
+    try:
+        # Serialize explicit retries across API instances. This is only taken on
+        # demand; ordinary list/status reads never depend on Redis.
+        with cad_retry_redis.lock(f"cad:retry:{public_id}", timeout=120, blocking_timeout=1):
+            db.refresh(f)
+            job_id = (f.meta or {}).get("job_id")
+            if f.status != "queued" or not isinstance(job_id, str) or not job_id:
+                return _serialize_file_out(f)
+            object_key = f.object_key
+            try:
+                Job.fetch(job_id, connection=cad_retry_redis)
+            except NoSuchJobError:
+                # Only a confirmed absence authorizes replacing this job.
+                pass
+            else:
+                return _serialize_file_out(f)
+
+            _check_uploaded_object(f)
+            db.refresh(f)
+            if f.status == "queued" and f.object_key == object_key and (f.meta or {}).get("job_id") == job_id:
+                _start_upload_processing(db, f, principal)
+            return _serialize_file_out(f)
+    except RedisError as exc:
+        log.warning("CAD queue check unavailable (file_id=%s, error_type=%s)", public_id, type(exc).__name__)
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": _PROCESSING_UNAVAILABLE,
+                "message": "Could not check the processing queue. Try again without uploading the file.",
+                "file_id": public_id,
+            },
+        ) from None
 
 
 @router.post("/{file_id}/complete", response_model=FileOut)
@@ -954,24 +1087,20 @@ def complete_upload(
         raise HTTPException(status_code=404, detail="File not found")
     _assert_file_access(f, principal)
 
-    s3 = s3_client()
-    try:
-        head = s3.head_object(Bucket=f.bucket, Key=f.object_key)
-    except ClientError:
-        raise HTTPException(status_code=400, detail="Object not uploaded yet")
-
-    remote_size = int(head.get("ContentLength") or 0)
-    remote_ct = (head.get("ContentType") or "").strip()
-
-    if remote_size and int(f.size_bytes) and remote_size != int(f.size_bytes):
-        raise HTTPException(status_code=400, detail="Uploaded size mismatch")
-    if remote_ct and f.content_type and remote_ct != f.content_type:
-        raise HTTPException(status_code=400, detail="Uploaded content-type mismatch")
-
     meta = f.meta if isinstance(f.meta, dict) else {}
+    if f.status in {"running", "processing", "ready", "succeeded"} and not _cad_conversion_failed(f):
+        return _serialize_file_out(f)
+    if f.status == "queued" and meta.get("job_id"):
+        return _retry_expired_conversion(db, f, principal)
+
+    _check_uploaded_object(f)
     kind, mode = _derive_kind_mode(f.original_filename, meta)
     effective_project_id = str(meta.get("project_id") or "default")
     _cfg, rule_version = _load_rule_context(db, effective_project_id)
+    # A rejected rule check must not modify the current file or its assets.
+    if _cad_conversion_failed(f):
+        f.gltf_key = None
+        f.thumbnail_key = None
     f.status = "queued"
     f.folder_key = f.folder_key or _derive_folder_key(f.original_filename, meta)
     f.meta = {
@@ -991,32 +1120,7 @@ def complete_upload(
     db.refresh(f)
     sync_current_file_version(db, f, created_by_user_id=principal.user_id)
     db.commit()
-    sync_orchestrator_file(f.file_id)
-    print(
-        f"upload_completed file_id={f.file_id} object_key={f.object_key} "
-        f"size_bytes={int(f.size_bytes)} content_type={f.content_type} "
-        f"route=/api/v1/files/{normalized_file_id}/complete"
-    )
-
-    try:
-        from app.workers.tasks import enqueue_convert_file
-        job_id = enqueue_convert_file(f.file_id)
-        if job_id:
-            f.meta = {**(f.meta or {}), "job_id": job_id}
-            db.add(f)
-            sync_current_file_version(db, f, created_by_user_id=principal.user_id)
-            db.commit()
-        print(
-            f"enqueue_success file_id={f.file_id} queue=cad job_id={job_id} "
-            f"redis_url={settings.REDIS_URL} route=/api/v1/files/{normalized_file_id}/complete"
-        )
-    except Exception as exc:
-        print(
-            f"enqueue_failed file_id={f.file_id} queue=cad job_id=None "
-            f"redis_url={settings.REDIS_URL} route=/api/v1/files/{normalized_file_id}/complete error={exc}"
-        )
-        # If worker queue is down, keep status queued; client can retry later.
-        job_id = None
+    _start_upload_processing(db, f, principal)
 
     return _serialize_file_out(f)
 
@@ -1115,7 +1219,7 @@ def get_file_versions(
 
 
 @router.post("/{file_id}/new-version", response_model=FileOut)
-async def upload_new_version(
+def upload_new_version(
     file_id: str,
     upload: UploadFile = FastAPIFile(...),
     project_id: str | None = Form(default=None),
@@ -1199,19 +1303,7 @@ async def upload_new_version(
     db.add(f)
     db.commit()
     db.refresh(f)
-    sync_orchestrator_file(f.file_id)
-
-    try:
-        from app.workers.tasks import enqueue_convert_file
-
-        job_id = enqueue_convert_file(f.file_id)
-        if job_id:
-            f.meta = {**(f.meta or {}), "job_id": job_id}
-            db.add(f)
-            sync_current_file_version(db, f, created_by_user_id=principal.user_id)
-            db.commit()
-    except Exception:
-        job_id = None
+    job_id = _start_upload_processing(db, f, principal)
 
     log_event(
         db,
@@ -1251,7 +1343,7 @@ def download_scx(
     if not f:
         raise HTTPException(status_code=404, detail="File not found")
     _assert_file_access(f, principal)
-    if f.status != "ready":
+    if _effective_status(f) != "ready":
         raise HTTPException(status_code=409, detail="File not ready")
 
     lods = _build_lod_map(f, include_key=True)
@@ -1317,12 +1409,11 @@ def file_status(
         state = "queued"
 
     derivatives: list[str] = []
-    if f.gltf_key:
+    if state == "succeeded" and model_content_type(f.original_filename, f.object_key, f.gltf_key):
         derivatives.append("gltf")
-    if f.thumbnail_key:
+    if _visible_thumbnail_key(f):
         derivatives.append("thumbnail")
-    preview_keys = (f.meta or {}).get("preview_jpg_keys")
-    if isinstance(preview_keys, list) and preview_keys:
+    if state == "succeeded" and preview_angle_keys(f.file_id, (f.meta or {}).get("preview_jpg_keys")):
         derivatives.append("preview_jpg")
     if isinstance((f.meta or {}).get("assembly_meta_key"), str):
         derivatives.append("assembly_meta")
@@ -1360,6 +1451,11 @@ def file_status(
         elif state == "failed":
             progress_percent = 100
 
+    if _cad_conversion_failed(f):
+        stage = CAD_CONVERSION_FAILED
+        progress_hint = "failed"
+        derivatives = []
+
     return StatusOut(
         state=state,
         derivatives_available=derivatives,
@@ -1381,7 +1477,7 @@ def enqueue_render(
     if not f:
         raise HTTPException(status_code=404, detail="File not found")
     _assert_file_access(f, principal)
-    if f.status != "ready":
+    if _effective_status(f) != "ready":
         raise HTTPException(status_code=409, detail="File not ready")
 
     from app.workers.tasks import enqueue_render_preset
@@ -1404,7 +1500,7 @@ def download_url(
     if not f:
         raise HTTPException(status_code=404, detail="File not found")
     _assert_file_access(f, principal)
-    if f.status != "ready":
+    if f.status != "ready" and not _cad_conversion_failed(f):
         raise HTTPException(status_code=409, detail="File not ready")
 
     s3 = s3_presign_client()
@@ -1427,13 +1523,14 @@ def download_content(
     if not f:
         raise HTTPException(status_code=404, detail="File not found")
     _assert_file_access(f, principal)
-    if f.status != "ready":
+    if f.status != "ready" and not _cad_conversion_failed(f):
         raise HTTPException(status_code=409, detail="File not ready")
 
     s3 = s3_client()
     obj = s3.get_object(Bucket=f.bucket, Key=f.object_key)
     stream = obj["Body"].iter_chunks()
-    return StreamingResponse(stream, media_type=f.content_type)
+    headers = {"Content-Disposition": "attachment"} if _cad_conversion_failed(f) else None
+    return StreamingResponse(stream, media_type=f.content_type, headers=headers)
 
 
 @router.get("/{file_id}/thumbnail")
@@ -1447,10 +1544,11 @@ def download_thumbnail(
     if not f:
         raise HTTPException(status_code=404, detail="File not found")
     _assert_file_access(f, principal)
-    if not f.thumbnail_key:
+    key = _visible_thumbnail_key(f)
+    if not key:
         raise HTTPException(status_code=404, detail="Thumbnail not found")
     s3 = s3_client()
-    obj = s3.get_object(Bucket=f.bucket, Key=f.thumbnail_key)
+    obj = s3.get_object(Bucket=f.bucket, Key=key)
     stream = obj["Body"].iter_chunks()
     return StreamingResponse(stream, media_type="image/png")
 
@@ -1467,11 +1565,8 @@ def download_preview_jpg(
     if not f:
         raise HTTPException(status_code=404, detail="File not found")
     _assert_file_access(f, principal)
-    previews = (f.meta or {}).get("preview_jpg_keys")
-    if not isinstance(previews, list) or index < 0 or index >= len(previews):
-        raise HTTPException(status_code=404, detail="Preview not found")
-    key = previews[index]
-    if not isinstance(key, str) or not key:
+    key = preview_angle_keys(f.file_id, (f.meta or {}).get("preview_jpg_keys")).get(index)
+    if _effective_status(f) != "ready" or not key:
         raise HTTPException(status_code=404, detail="Preview not found")
     s3 = s3_client()
     obj = s3.get_object(Bucket=f.bucket, Key=key)
@@ -1510,15 +1605,16 @@ def download_gltf(
     if not f:
         raise HTTPException(status_code=404, detail="File not found")
     _assert_file_access(f, principal)
-    if f.status != "ready":
+    if _effective_status(f) != "ready":
         raise HTTPException(status_code=409, detail="File not ready")
-    if not f.gltf_key:
+    content_type = model_content_type(f.original_filename, f.object_key, f.gltf_key)
+    if not content_type:
         raise HTTPException(status_code=404, detail="GLTF not found")
 
     s3 = s3_client()
     obj = s3.get_object(Bucket=f.bucket, Key=f.gltf_key)
     stream = obj["Body"].iter_chunks()
-    return StreamingResponse(stream, media_type="model/gltf-binary")
+    return StreamingResponse(stream, media_type=content_type)
 
 
 @router.get("/{file_id}/lod/{lod_name}")
@@ -1535,7 +1631,7 @@ def download_lod(
     if not f:
         raise HTTPException(status_code=404, detail="File not found")
     _assert_file_access(f, principal)
-    if f.status != "ready":
+    if _effective_status(f) != "ready":
         raise HTTPException(status_code=409, detail="File not ready")
 
     lods = _build_lod_map(f, include_key=True)
@@ -1543,13 +1639,14 @@ def download_lod(
     if not lod:
         raise HTTPException(status_code=404, detail="LOD not found")
     key = lod.get("key")
-    if not isinstance(key, str) or not key:
+    content_type = model_content_type(f.original_filename, f.object_key, key) if isinstance(key, str) else None
+    if not content_type:
         raise HTTPException(status_code=404, detail="LOD key not found")
 
     s3 = s3_client()
     obj = s3.get_object(Bucket=f.bucket, Key=key)
     stream = obj["Body"].iter_chunks()
-    return StreamingResponse(stream, media_type="model/gltf-binary")
+    return StreamingResponse(stream, media_type=content_type)
 
 
 @router.patch("/{file_id}/visibility", response_model=FileOut)

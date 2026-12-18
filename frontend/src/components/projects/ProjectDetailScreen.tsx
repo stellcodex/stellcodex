@@ -18,7 +18,7 @@ export function ProjectDetailScreen({ projectId }: ProjectDetailScreenProps) {
 }
 
 function ProjectFolder({ projectId }: ProjectDetailScreenProps) {
-  const { project, loading, error, refresh } = useProjectDetail(projectId);
+  const { project, workflowSummary, loading, error, refresh } = useProjectDetail(projectId);
   const { allProjects: projects, loading: foldersLoading, error: foldersError } = useProjects();
   const [shareFileId, setShareFileId] = React.useState<string | null>(null);
   const [shareNotice, setShareNotice] = React.useState<{ url: string; copy: "idle" | "ok" | "manual" } | null>(null);
@@ -46,15 +46,20 @@ function ProjectFolder({ projectId }: ProjectDetailScreenProps) {
           </ul>
         </nav>
         <div className="grid min-w-0 content-start gap-3 p-3">
-          {loading ? <p className="text-sm" role="status">Klasör getiriliyor…</p> : null}
-          {error || (!project && !loading) ? <div className="text-sm" role="alert">Klasör açılamadı. <button className="underline" onClick={() => void refresh()} type="button">Tekrar dene</button></div> : null}
-          {project && !error ? (
+          {loading && !project ? <p className="text-sm" role="status">Klasör getiriliyor…</p> : null}
+          {error || (!project && !loading) ? <div className="text-sm" role="alert">{project ? "Klasör güncellenemedi." : "Klasör açılamadı."} <button className="underline" onClick={() => void refresh()} type="button">Tekrar dene</button></div> : null}
+          {project ? (
             <>
               <div aria-label="Klasör işlemleri" className="flex flex-wrap gap-2">
-                <button aria-expanded={showUpload} className="rounded bg-slate-900 px-3 py-2 text-sm font-medium text-white" onClick={() => setShowUpload((value) => !value)} type="button">{showUpload ? "Yüklemeyi gizle" : "Dosya yükle"}</button>
+                <button aria-controls="project-upload-panel" aria-expanded={showUpload} className="rounded bg-slate-900 px-3 py-2 text-sm font-medium text-white" onClick={() => setShowUpload((value) => !value)} type="button">{showUpload ? "Yüklemeyi gizle" : "Dosya yükle"}</button>
                 <button className="rounded border border-slate-300 px-3 py-2 text-sm" disabled={loading} onClick={() => void refresh()} type="button">Yenile</button>
               </div>
-              {showUpload ? <ViewerUpload fixedProject={{ id: project.projectId, name: project.name }} onAccepted={() => { void refresh(); }} /> : null}
+              {workflowSummary ? <p className="text-xs text-slate-600" aria-label="İş akışı özeti">
+                Hazır: {workflowSummary.readyCount} · İşleniyor: {workflowSummary.processingCount} · Başarısız: {workflowSummary.failedCount}
+              </p> : null}
+              <div hidden={!showUpload} id="project-upload-panel">
+                <ViewerUpload fixedProject={{ id: project.projectId, name: project.name }} onAccepted={() => { void refresh(); }} />
+              </div>
               {shareNotice ? <div className="flex flex-wrap items-center gap-2 rounded border border-slate-200 p-2 text-sm" role="status">
                 <span>{shareNotice.copy === "ok" ? "Bağlantı kopyalandı." : shareNotice.copy === "manual" ? "Otomatik kopyalanamadı. Adresi seçip kopyalayabilirsin." : "Paylaşım bağlantısı hazır."}</span>
                 <a className="underline" href={shareNotice.url} rel="noopener noreferrer" target="_blank">Bağlantıyı aç</a>
@@ -68,7 +73,7 @@ function ProjectFolder({ projectId }: ProjectDetailScreenProps) {
                 }} type="button">Kopyala</button>
                 {shareNotice.copy === "manual" ? <input aria-label="Paylaşım adresi" className="min-w-0 flex-1 rounded border border-slate-300 p-1" onFocus={(event) => event.target.select()} readOnly value={shareNotice.url} /> : null}
               </div> : null}
-              <ExplorerFilePane files={project.files} onShare={setShareFileId} />
+              <ExplorerFilePane files={project.files} projectId={project.projectId} onShare={setShareFileId} />
             </>
           ) : null}
         </div>
