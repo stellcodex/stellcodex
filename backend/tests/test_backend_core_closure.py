@@ -1,17 +1,35 @@
+"""Closure contracts using disposable PostgreSQL and the local authority runtimes.
+
+Set CAD_CLOSURE_STELL_AI_ROOT and CAD_CLOSURE_ORCHESTRA_ROOT to the paired
+checkouts, and CAD_CLOSURE_SERVICE_PYTHON if their dependencies are in a
+separate virtual environment. All HTTP listeners bind to loopback.
+"""
+
 from __future__ import annotations
 
 import io
+import os
+import secrets
+import socket
+import subprocess
+import sys
+import time
 import uuid
 import unittest
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Dict, Iterator, List, Optional, Tuple
 from unittest import mock
+from urllib.error import URLError
+from urllib.request import urlopen
 
 from fastapi import HTTPException
 from starlette.datastructures import Headers, UploadFile as StarletteUploadFile
 from starlette.requests import Request
 from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
 import app.models  # noqa: F401
@@ -24,6 +42,7 @@ from app.api.v1.routes import platform_contract as platform_contract_routes
 from app.api.v1.routes import product as product_routes
 from app.api.v1.routes import share as share_routes
 from app.core.config import settings
+from app.core.hybrid_v1_config import hybrid_v1_config_dict
 from app.core.ids import format_scx_file_id
 from app.db.base import Base
 from app.models.audit import AuditEvent
@@ -31,6 +50,7 @@ from app.models.file import UploadFile as UploadFileModel
 from app.models.file_version import FileVersion
 from app.models.job_failure import JobFailure
 from app.models.orchestrator import OrchestratorSession
+from app.models.rule_config import RuleConfig
 from app.models.share import Share
 from app.models.tenant import Tenant
 from app.security.deps import Principal
@@ -84,6 +104,67 @@ class _DummyS3:
         fileobj.seek(0)
 
 
+def _stop_service(process: subprocess.Popen) -> None:
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+
+def _start_services(stack: ExitStack, db_url: str) -> None:
+    backend_root = Path(__file__).resolve().parents[1]
+    python = os.environ.get("CAD_CLOSURE_SERVICE_PYTHON", sys.executable)
+    workdir = stack.enter_context(TemporaryDirectory(prefix="stellcodex-closure-"))
+    services = (
+        (backend_root, "app.main:app", "/api/v1/health", sys.executable),
+        (Path(os.environ["CAD_CLOSURE_STELL_AI_ROOT"]).resolve(), "runtime_app.main:app", "/health", python),
+        (Path(os.environ["CAD_CLOSURE_ORCHESTRA_ROOT"]).resolve(), "runtime_app.main:app", "/health", python),
+    )
+    listeners = []
+    for _ in services:
+        listener = stack.enter_context(socket.socket())
+        listener.bind(("127.0.0.1", 0))
+        listeners.append(listener)
+    backend_url, ai_url, orchestra_url = [
+        f"http://127.0.0.1:{listener.getsockname()[1]}" for listener in listeners
+    ]
+    stack.enter_context(mock.patch.object(settings, "stell_ai_base_url", ai_url))
+    stack.enter_context(mock.patch.object(settings, "orchestra_base_url", orchestra_url))
+    internal_token = secrets.token_hex(32)
+    env = {
+        "PATH": os.defpath,
+        "DATABASE_URL": db_url,
+        "JWT_SECRET": secrets.token_hex(32),
+        "BOOTSTRAP_ADMIN_TOKEN": internal_token,
+        "INTERNAL_SERVICE_TOKEN": internal_token,
+        "BACKEND_INTERNAL_BASE_URL": f"{backend_url}/api/v1/internal/runtime",
+        "STELL_AI_BASE_URL": ai_url,
+        "ORCHESTRA_BASE_URL": orchestra_url,
+    }
+    for (cwd, app, health_path, executable), listener in zip(services, listeners):
+        process = subprocess.Popen(
+            [executable, "-m", "uvicorn", app, "--fd", str(listener.fileno()), "--no-access-log"],
+            cwd=workdir,
+            env={**env, "PYTHONPATH": str(cwd), "PYTHONDONTWRITEBYTECODE": "1"},
+            pass_fds=(listener.fileno(),),
+        )
+        stack.callback(_stop_service, process)
+        health_url = f"http://127.0.0.1:{listener.getsockname()[1]}{health_path}"
+        for _ in range(100):
+            if process.poll() is not None:
+                raise RuntimeError(f"{cwd.name} exited before readiness")
+            try:
+                with urlopen(health_url, timeout=0.5):
+                    break
+            except (URLError, TimeoutError):
+                time.sleep(0.1)
+        else:
+            raise RuntimeError(f"{cwd.name} health check timed out")
+
+
 class BackendCoreClosureContractTests(unittest.TestCase):
     member_uuid = uuid.UUID("00000000-0000-0000-0000-000000000111")
     other_uuid = uuid.UUID("00000000-0000-0000-0000-000000000222")
@@ -92,6 +173,15 @@ class BackendCoreClosureContractTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
+        database = make_url(settings.DATABASE_URL)
+        if database.host not in {"127.0.0.1", "::1", "localhost"} or not (
+            database.database == "test" or (database.database or "").endswith("_test")
+        ):
+            raise ValueError("Backend closure tests require disposable loopback PostgreSQL named test or *_test")
+        for variable in ("CAD_CLOSURE_STELL_AI_ROOT", "CAD_CLOSURE_ORCHESTRA_ROOT"):
+            if not os.environ.get(variable):
+                raise ValueError(f"Set {variable} to the matching local service checkout")
+
         cls.schema_name = f"test_backend_core_{uuid.uuid4().hex[:12]}"
         cls.admin_engine = create_engine(settings.DATABASE_URL)
         with cls.admin_engine.begin() as conn:
@@ -101,11 +191,16 @@ class BackendCoreClosureContractTests(unittest.TestCase):
             settings.DATABASE_URL,
             connect_args={"options": f"-csearch_path={cls.schema_name}"},
         )
+        cls.addClassCleanup(cls._drop_schema)
         Base.metadata.create_all(bind=cls.engine)
         cls.SessionLocal = sessionmaker(bind=cls.engine, autocommit=False, autoflush=False)
+        stack = ExitStack()
+        cls.addClassCleanup(stack.close)
+        scoped_database = database.update_query_dict({"options": f"-csearch_path={cls.schema_name}"})
+        _start_services(stack, scoped_database.render_as_string(hide_password=False))
 
     @classmethod
-    def tearDownClass(cls) -> None:
+    def _drop_schema(cls) -> None:
         cls.engine.dispose()
         with cls.admin_engine.begin() as conn:
             conn.execute(text(f"DROP SCHEMA IF EXISTS {cls.schema_name} CASCADE"))
@@ -115,6 +210,9 @@ class BackendCoreClosureContractTests(unittest.TestCase):
         self._truncate_all()
         type(self).current_principal = Principal(typ="user", user_id=str(self.member_uuid), role="member")
         self.tenant_id = self._create_tenant()
+        with self._db() as db:
+            config = {**hybrid_v1_config_dict(), "version": "v1.0"}
+            db.add(RuleConfig(key="hybrid_v1", value_json=config))
 
     def _truncate_all(self) -> None:
         table_names = ", ".join(f'"{table.name}"' for table in reversed(Base.metadata.sorted_tables))
@@ -212,7 +310,7 @@ class BackendCoreClosureContractTests(unittest.TestCase):
         mode: str = "brep",
         rule_version: str = "v1.0",
     ) -> str:
-        payload = decision_json or build_decision_json(mode=mode, rule_version=rule_version)
+        payload = decision_json if decision_json is not None else build_decision_json(mode=mode, rule_version=rule_version)
         with self._db() as db:
             session = OrchestratorSession(
                 file_id=file_id,
@@ -359,7 +457,7 @@ class BackendCoreClosureContractTests(unittest.TestCase):
                 session_id=session_id,
                 db=db,
                 principal=self.current_principal,
-            ).model_dump()["decision_json"]
+            )["decision_json"]
         self.assertIn("manufacturing_method", payload)
         self.assertIn("mode", payload)
         self.assertIn("confidence", payload)
@@ -367,7 +465,7 @@ class BackendCoreClosureContractTests(unittest.TestCase):
         self.assertTrue(payload["rule_explanations"])
         self.assertIn("decision_fallback_used", payload["conflict_flags"])
 
-    def test_direct_upload_creates_session_and_queue_without_manual_start(self) -> None:
+    def test_direct_upload_queues_and_reconciles_session_without_manual_start(self) -> None:
         dummy_s3 = _DummyS3()
         file_bytes = b"ISO-10303-21;\nHEADER;\nENDSEC;\nEND-ISO-10303-21;\n"
         upload = StarletteUploadFile(
@@ -376,7 +474,9 @@ class BackendCoreClosureContractTests(unittest.TestCase):
             headers=Headers({"content-type": "application/octet-stream"}),
         )
 
-        with mock.patch("app.api.v1.routes.files.s3_client", return_value=dummy_s3), mock.patch(
+        with mock.patch.object(settings, "s3_bucket", "stellcodex-test"), mock.patch(
+            "app.api.v1.routes.files.s3_client", return_value=dummy_s3
+        ), mock.patch(
             "app.workers.tasks.enqueue_convert_file",
             return_value="job-auto-flow",
         ):
@@ -394,11 +494,13 @@ class BackendCoreClosureContractTests(unittest.TestCase):
         self.assertEqual(len(dummy_s3.uploads), 1)
 
         with self._db() as db:
+            row = db.get(UploadFileModel, payload["file_id"])
+            self.assertEqual(row.meta["job_id"], "job-auto-flow")
             decision = orchestrator_routes.get_orchestrator_decision(
                 file_id=payload["file_id"],
                 db=db,
                 principal=self.current_principal,
-            ).model_dump()
+            )
         self.assertEqual(decision["state"], "S0")
         self.assertEqual(decision["file_id"], payload["file_id"])
 
@@ -412,8 +514,6 @@ class BackendCoreClosureContractTests(unittest.TestCase):
         decision_json = build_decision_json(
             mode="brep",
             rule_version="v1.0",
-            geometry_meta=geometry_meta,
-            dfm_findings=dfm_findings,
         )
         file_id = self._seed_file(
             meta={
@@ -429,7 +529,7 @@ class BackendCoreClosureContractTests(unittest.TestCase):
                 file_id=file_id,
                 db=db,
                 principal=self.current_principal,
-            ).model_dump()
+            )
         self.assertEqual(decision_payload["state"], "S6")
         self.assertEqual(decision_payload["decision_json"]["rule_version"], "v1.0")
         self.assertNotIn("decision_fallback_used", decision_payload["decision_json"]["conflict_flags"])
@@ -441,22 +541,23 @@ class BackendCoreClosureContractTests(unittest.TestCase):
             self.assertEqual(session.status_gate, "PASS")
 
     def test_required_inputs_auto_resume_after_submission(self) -> None:
+        decision_json = build_decision_json(mode="visual_only", rule_version="v1.0")
+        decision_json["conflict_flags"] = ["decision_fallback_used"]
         file_id = self._seed_file(
             original_filename="fallback.png",
             content_type="image/png",
             kind="image",
             mode="visual_only",
-            ready_contract=False,
-            meta={"decision_json": {}},
-            decision_json={},
+            decision_json=decision_json,
         )
+        self._seed_session(file_id=file_id, state="S0", decision_json=decision_json, mode="visual_only")
 
         with self._db() as db:
             decision_payload = orchestrator_routes.get_orchestrator_decision(
                 file_id=file_id,
                 db=db,
                 principal=self.current_principal,
-            ).model_dump()
+            )
         session_id = decision_payload["session_id"]
         self.assertEqual(decision_payload["decision_json"]["manufacturing_method"], "unknown")
 
@@ -465,7 +566,7 @@ class BackendCoreClosureContractTests(unittest.TestCase):
                 session_id=session_id,
                 db=db,
                 principal=self.current_principal,
-            ).model_dump()
+            )
         self.assertEqual(required_payload["required_inputs"][0]["key"], "manufacturing_intent")
         self.assertEqual(required_payload["blocked_reasons"][0]["code"], "missing_required_inputs")
 
@@ -478,19 +579,22 @@ class BackendCoreClosureContractTests(unittest.TestCase):
                 ),
                 db=db,
                 principal=self.current_principal,
-            ).model_dump()
+            )
         self.assertEqual(accepted["required_inputs"], [])
         self.assertEqual(accepted["state"], "S6")
+        self.assertEqual(accepted["submitted_inputs"]["manufacturing_intent"], "cnc")
 
         with self._db() as db:
             resumed = orchestrator_routes.get_orchestrator_decision(
                 session_id=session_id,
                 db=db,
                 principal=self.current_principal,
-            ).model_dump()
+            )
+            inputs = orchestrator_routes.get_required_inputs(session_id=session_id, db=db, principal=self.current_principal)
         self.assertEqual(resumed["state"], "S6")
-        self.assertEqual(resumed["decision_json"]["manufacturing_method"], "cnc")
-        self.assertNotIn("decision_fallback_used", resumed["decision_json"]["conflict_flags"])
+        self.assertEqual(inputs["submitted_inputs"]["manufacturing_intent"], "cnc")
+        self.assertEqual(resumed["decision_json"]["manufacturing_method"], "unknown")
+        self.assertIn("decision_fallback_used", resumed["decision_json"]["conflict_flags"])
 
     def test_invalid_state_transition_is_rejected(self) -> None:
         decision_json = build_decision_json(mode="brep", rule_version="v1.0")
@@ -582,10 +686,12 @@ class BackendCoreClosureContractTests(unittest.TestCase):
             )
 
         def _queue_for_name(name: str) -> _DummyQueue:
-            return _DummyQueue({"cad": 2, "drawing": 3, "render": 4}[name])
+            return _DummyQueue({"cad": 2, "drawing": 3, "render": 4, settings.ai_snapshot_queue_name: 1}[name])
 
         dummy_s3 = _DummyS3()
-        with mock.patch("app.api.v1.routes.admin.get_queue", side_effect=_queue_for_name), mock.patch(
+        with mock.patch.object(settings, "redis_url", "redis://127.0.0.1:1/0"), mock.patch(
+            "app.api.v1.routes.admin.get_queue", side_effect=_queue_for_name
+        ), mock.patch(
             "app.api.v1.routes.admin.Worker.all",
             return_value=[object()],
         ), mock.patch(
@@ -600,7 +706,7 @@ class BackendCoreClosureContractTests(unittest.TestCase):
             self.assertEqual(health_payload["api"], "ok")
             self.assertEqual(health_payload["db"], "ok")
             self.assertEqual(health_payload["worker"], "ok")
-            self.assertEqual(health_payload["queue_depth"], 9)
+            self.assertEqual(health_payload["queue_depth"], 10)
             self.assertEqual(health_payload["failed_jobs"], 1)
 
         with self._db() as db:
