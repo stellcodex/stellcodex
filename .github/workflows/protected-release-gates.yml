@@ -83,7 +83,7 @@ jobs:
           chmod 644 "$tls/server.crt"
           docker run -d --name rule-tls-test -p 127.0.0.1:55432:5432 -e POSTGRES_PASSWORD=isolated-test -e POSTGRES_DB=rule_test -v "$tls:/tls:ro" postgres:15 bash -c 'cp /tls/server.* /tmp/; chown postgres:postgres /tmp/server.*; chmod 600 /tmp/server.key; exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/server.crt -c ssl_key_file=/tmp/server.key'
           for i in $(seq 1 60); do
-            if docker exec rule-tls-test pg_isready -U postgres -d rule_test >/dev/null 2>&1; then break; fi
+            if docker exec rule-tls-test pg_isready -h 127.0.0.1 -U postgres -d rule_test >/dev/null 2>&1; then break; fi
             sleep 1
           done
           export PGSSLROOTCERT="$tls/server.crt"
@@ -92,6 +92,13 @@ jobs:
           python -c "import psycopg2,os; c=psycopg2.connect(os.environ['DATABASE_URL'],sslmode='verify-full'); q=c.cursor(); q.execute(\"SELECT to_regclass('public.rule_configs') IS NULL\"); assert q.fetchone()[0]; q.execute('SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()'); assert q.fetchone()[0]"
           python backend/scripts/repair_rule_configs.py migrate --expected-host localhost --expected-db rule_test --apply
           python backend/scripts/repair_rule_configs.py migrate --expected-host localhost --expected-db rule_test
+          printf '%s' '{"version":"TEST-TLS","materials":["TEST"],"draft_min_deg":1,"wall_mm_min":1,"wall_mm_max":3,"runner_mode_default":"cold","hot_runner":"needs_approval"}' > "$tls/rules.json"
+          digest="$(sha256sum "$tls/rules.json" | cut -d' ' -f1)"
+          python backend/scripts/repair_rule_configs.py seed --expected-host localhost --expected-db rule_test --document "$tls/rules.json" --approved-sha256 "$digest"
+          python -c "import psycopg2,os; c=psycopg2.connect(os.environ['DATABASE_URL'],sslmode='verify-full'); q=c.cursor(); q.execute('SELECT count(*) FROM public.rule_configs'); assert q.fetchone()[0]==0"
+          python backend/scripts/repair_rule_configs.py seed --expected-host localhost --expected-db rule_test --document "$tls/rules.json" --approved-sha256 "$digest" --apply
+          python backend/scripts/repair_rule_configs.py seed --expected-host localhost --expected-db rule_test --document "$tls/rules.json" --approved-sha256 "$digest" --apply
+          python -c "import psycopg2,os; c=psycopg2.connect(os.environ['DATABASE_URL'],sslmode='verify-full'); q=c.cursor(); q.execute('SELECT key, enabled FROM public.rule_configs'); assert q.fetchall()==[('hybrid_v1',True)]"
           if PGSSLROOTCERT="$tls/missing.crt" python backend/scripts/repair_rule_configs.py migrate --expected-host localhost --expected-db rule_test --apply; then exit 1; fi
 
   frontend-release-gate:
