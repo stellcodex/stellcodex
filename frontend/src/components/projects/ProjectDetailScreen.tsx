@@ -46,9 +46,9 @@ function ProjectFolder({ projectId }: ProjectDetailScreenProps) {
           </ul>
         </nav>
         <div className="grid min-w-0 content-start gap-3 p-3">
-          {loading ? <p className="text-sm" role="status">Klasör getiriliyor…</p> : null}
-          {error || (!project && !loading) ? <div className="text-sm" role="alert">Klasör açılamadı. <button className="underline" onClick={() => void refresh()} type="button">Tekrar dene</button></div> : null}
-          {project && !error ? (
+          {loading && !project ? <p className="text-sm" role="status">Klasör getiriliyor…</p> : null}
+          {error || (!project && !loading) ? <div className="text-sm" role="alert">{project ? "Klasör güncellenemedi." : "Klasör açılamadı."} <button className="underline" onClick={() => void refresh()} type="button">Tekrar dene</button></div> : null}
+          {project ? (
             <>
               <div aria-label="Klasör işlemleri" className="flex flex-wrap gap-2">
                 <button aria-expanded={showUpload} className="rounded bg-slate-900 px-3 py-2 text-sm font-medium text-white" onClick={() => setShowUpload((value) => !value)} type="button">{showUpload ? "Yüklemeyi gizle" : "Dosya yükle"}</button>

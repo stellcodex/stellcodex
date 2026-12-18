@@ -111,13 +111,50 @@ def test_empty_primary_mesh_falls_back_to_valid_geometry_without_stock_angles(tm
         patch.object(tasks, "_convert_with_occt", side_effect=primary),
         patch.object(tasks, "_convert_with_assimp", side_effect=fallback),
         patch.object(tasks, "_geometry_meta", return_value={"part_count": 1}),
+        patch.object(tasks.shutil, "which", return_value=None),
     ):
         result = tasks._pipeline_3d(row, local_step, "brep", store)
 
     assert verified_outputs == [True]
     assert result["gltf_key"].endswith("/model.glb") and result["gltf_key"] != row.object_key
     assert "preview_jpg_keys" not in result
+    assert result["thumbnail_key"] is None
     assert tasks._is_ready_contract("3d", result, result["gltf_key"], result["thumbnail_key"])
+
+
+def test_converted_model_publishes_rendered_png_and_angle_jpegs(tmp_path):
+    row = queued_file()
+    local_step = tmp_path / "input.step"
+    shutil.copyfile(STEP, local_step)
+    store = MagicMock()
+    uploads = {}
+
+    def convert(_source, out):
+        out.write_bytes(mesh_glb())
+        return True
+
+    def render(command, timeout):
+        assert command[-2:] == [str(tmp_path / "model.glb"), str(tmp_path)]
+        assert timeout <= 45
+        (tmp_path / "thumbnail.png").write_bytes(b"\x89PNG\r\n\x1a\ntest")
+        for index in range(3):
+            (tmp_path / f"view-{index}.jpg").write_bytes(b"\xff\xd8\xff" + bytes([index]))
+
+    def upload(filename, _bucket, key, ExtraArgs):
+        uploads[key] = (ExtraArgs["ContentType"], Path(filename).read_bytes())
+
+    store.upload_file.side_effect = upload
+    with (
+        patch.object(tasks, "_convert_with_occt", side_effect=convert),
+        patch.object(tasks.shutil, "which", return_value="/test/bin/blender"),
+        patch.object(tasks, "_run", side_effect=render),
+    ):
+        result = tasks._pipeline_3d(row, local_step, "brep", store)
+
+    assert uploads[result["thumbnail_key"]] == ("image/png", b"\x89PNG\r\n\x1a\ntest")
+    assert [uploads[key] for key in result["preview_jpg_keys"]] == [
+        ("image/jpeg", b"\xff\xd8\xff" + bytes([index])) for index in range(3)
+    ]
 
 
 @pytest.mark.parametrize("ext,mime", [("glb", "model/gltf-binary"), ("gltf", "model/gltf+json")])

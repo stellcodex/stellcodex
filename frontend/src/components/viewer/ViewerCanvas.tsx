@@ -49,6 +49,8 @@ interface OrbitControlsHandle {
   update: () => void;
 }
 
+type Dimensions = readonly [number, number, number];
+
 function fitCameraToObjects(cameraObject: Object3D, controls: OrbitControlsHandle | null, root: Object3D, targetNames?: Set<string>) {
   const bounds = new Box3();
   root.traverse((object) => {
@@ -88,6 +90,7 @@ function ModelScene({
   fitMode,
   zoomRequest,
   section,
+  onMeasure,
 }: {
   nodes: ViewerNodeRecord[];
   onSelectOccurrence: (occurrenceId: string) => void;
@@ -99,6 +102,7 @@ function ModelScene({
   fitMode: "model" | "selection" | "reset" | null;
   zoomRequest: { direction: "in" | "out" } | null;
   section: { enabled: boolean; axis: SectionAxis; position: number };
+  onMeasure?: (modelUrl: string, dimensions: Dimensions | null) => void;
 }) {
   const gltf = useLoader(GLTFLoader, modelUrl);
   const scene = React.useMemo(() => gltf.scene.clone(true), [gltf.scene]);
@@ -106,6 +110,14 @@ function ModelScene({
   const { camera, gl } = useThree();
   const bounds = React.useMemo(() => new Box3().setFromObject(scene), [scene]);
   const span = React.useMemo(() => bounds.getSize(new Vector3()).length() || 1, [bounds]);
+
+  React.useEffect(() => {
+    if (!onMeasure) return;
+    const box = new Box3().setFromObject(scene, true);
+    const { x, y, z } = box.getSize(new Vector3());
+    const dimensions: Dimensions = [x * 1000, y * 1000, z * 1000];
+    onMeasure(modelUrl, !box.isEmpty() && dimensions.every(Number.isFinite) ? dimensions : null);
+  }, [modelUrl, onMeasure, scene]);
 
   const nodeNameToOccurrence = React.useMemo(() => buildNodeNameIndex(nodes), [nodes]);
   const selectedNodeNames = React.useMemo(() => collectNodeNames(nodes, selectedOccurrenceIds), [nodes, selectedOccurrenceIds]);
@@ -216,6 +228,12 @@ export function ViewerCanvas({
 }: ViewerCanvasProps) {
   const [zoomRequest, setZoomRequest] = React.useState<{ direction: "in" | "out" } | null>(null);
   const [section, setSection] = React.useState({ enabled: false, axis: "z" as SectionAxis, position: 50 });
+  const [showDimensions, setShowDimensions] = React.useState(false);
+  const [measurement, setMeasurement] = React.useState<{ modelUrl: string; dimensions: Dimensions | null } | null>(null);
+  const handleMeasurement = React.useCallback((modelUrl: string, dimensions: Dimensions | null) => {
+    setMeasurement({ modelUrl, dimensions });
+  }, []);
+  const currentMeasurement = measurement?.modelUrl === viewer.modelUrl ? measurement : null;
 
   if (viewer.state === "failed") {
     return <ErrorState description={viewer.stateMessage} title="Viewer failed" />;
@@ -252,6 +270,7 @@ export function ViewerCanvas({
         <button aria-label="Zoom out" className="min-h-11 min-w-11 rounded-lg border border-slate-200 bg-slate-50 px-2 text-base font-semibold hover:bg-sky-50" onClick={() => setZoomRequest({ direction: "out" })} type="button">−</button>
         {onFitModel ? <button className="min-h-11 rounded-lg border border-slate-200 px-2.5 text-sm" onClick={onFitModel} type="button">Fit</button> : null}
         <button aria-pressed={section.enabled} className={`min-h-11 rounded-lg border px-2.5 text-sm ${section.enabled ? "border-blue-200 bg-blue-50 text-blue-800" : "border-slate-200"}`} onClick={() => setSection((value) => ({ ...value, enabled: !value.enabled }))} type="button">Section</button>
+        <button aria-pressed={showDimensions} className="min-h-11 rounded-lg border border-slate-200 px-2.5 text-sm aria-pressed:bg-blue-50" onClick={() => setShowDimensions((visible) => !visible)} type="button">Dimensions</button>
         {onFitSelection ? <button className="min-h-11 rounded-lg border border-slate-200 px-2.5 text-sm" onClick={onFitSelection} type="button">Fit selection</button> : null}
         {onResetView ? <button aria-label="Reset view" title="Reset view" className="grid min-h-11 min-w-11 place-items-center rounded-lg border border-slate-200 text-slate-700 hover:bg-sky-50" onClick={() => { setSection({ enabled: false, axis: "z", position: 50 }); onResetView(); }} type="button"><svg aria-hidden="true" className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 11a9 9 0 1 1 2.2 7M3 5v6h6" /></svg></button> : null}
         {section.enabled ? (
@@ -261,6 +280,13 @@ export function ViewerCanvas({
             </select>
             <input aria-label="Section position" className="min-h-11 min-w-0 flex-1" max={100} min={0} onChange={(event) => setSection((value) => ({ ...value, position: Number(event.target.value) }))} type="range" value={section.position} />
           </div>
+        ) : null}
+        {showDimensions ? (
+          <output aria-label="Model dimensions" className="w-full text-sm tabular-nums">
+            {currentMeasurement?.dimensions
+              ? `X × Y × Z: ${currentMeasurement.dimensions.map((value) => value.toLocaleString(undefined, { maximumFractionDigits: 3 })).join(" × ")} mm`
+              : currentMeasurement ? "Model dimensions unavailable" : "Measuring model…"}
+          </output>
         ) : null}
       </div>
       <div className="viewer-canvas-preview min-h-[clamp(240px,43svh,460px)] flex-1 bg-slate-50 md:min-h-[280px] xl:min-h-0">
@@ -273,6 +299,7 @@ export function ViewerCanvas({
             isolatedOccurrenceId={isolatedOccurrenceId}
             modelUrl={viewer.modelUrl}
             nodes={viewer.nodes}
+            onMeasure={showDimensions ? handleMeasurement : undefined}
             onSelectOccurrence={onSelectOccurrence}
             selectedOccurrenceIds={selectedOccurrenceIds}
             section={section}

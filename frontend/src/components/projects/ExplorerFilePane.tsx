@@ -36,6 +36,7 @@ export function ExplorerFilePane({ files, onShare }: {
   const matching = files.filter((file) => file.originalFilename.toLocaleLowerCase("tr-TR").includes(search.trim().toLocaleLowerCase("tr-TR")));
   const selected = matching.find((file) => file.fileId === selectedId);
   const visibleId = selected?.fileId;
+  const visibleStatus = selected?.status;
   const resolved = visibleId && settled?.id === visibleId ? settled : null;
 
   React.useEffect(() => {
@@ -47,7 +48,7 @@ export function ExplorerFilePane({ files, onShare }: {
       if (!controller.signal.aborted) setSettled({ id: visibleId, file: null });
     });
     return () => controller.abort();
-  }, [visibleId]);
+  }, [visibleId, visibleStatus]);
 
   const item = resolved?.file;
   const filePath = selected ? `/files/${encodeURIComponent(selected.fileId)}` : "";

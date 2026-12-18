@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import re
@@ -10,6 +11,7 @@ import subprocess
 import tempfile
 import zipfile
 from datetime import datetime, timedelta, timezone
+from hashlib import sha256
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -36,6 +38,7 @@ from app.services.tenants import ensure_owner_tenant_id
 DEFAULT_RESULT_TTL_SECONDS = 3600
 DEFAULT_JOB_TTL_SECONDS = 3600
 STEP_EXTS = {"step", "stp"}
+logger = logging.getLogger(__name__)
 EICAR_SIGNATURE = b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
 
 FALLBACK_JPG = bytes.fromhex(
@@ -426,6 +429,41 @@ def _generate_thumbnail_png(file_id: str, bucket: str, s3) -> str:
     return key
 
 
+def _generate_cad_previews(f: UploadFile, model_path: Path, s3) -> dict:
+    blender = shutil.which(settings.blender_bin) or shutil.which("blender")
+    if not blender:
+        logger.warning("CAD preview renderer unavailable for %s", f.file_id)
+        return {}
+
+    thumbnail = model_path.parent / "thumbnail.png"
+    views = [model_path.parent / f"view-{index}.jpg" for index in range(3)]
+    images = [(thumbnail, b"\x89PNG\r\n\x1a\n")]
+    images.extend((view, b"\xff\xd8\xff") for view in views)
+    try:
+        _run(
+            [blender, "--background", "--factory-startup", "--disable-autoexec", "--threads", "2",
+             "--python-exit-code", "1", "--python", str(Path(__file__).with_name("render_cad_previews.py")),
+             "--", str(model_path), str(model_path.parent)],
+            timeout=min(settings.blender_timeout_seconds, 45),
+        )
+        for image, signature in images:
+            with image.open("rb") as stream:
+                if stream.read(len(signature)) != signature:
+                    raise ValueError("Invalid CAD preview image")
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        logger.warning("CAD preview render failed for %s (%s)", f.file_id, type(exc).__name__)
+        return {}
+
+    revision = sha256(f.object_key.encode()).hexdigest()
+    prefix = f"thumbnails/{f.file_id}/{revision}"
+    thumb_key = f"{prefix}/{thumbnail.name}"
+    view_keys = [f"{prefix}/{view.name}" for view in views]
+    _upload_file(s3, f.bucket, thumb_key, thumbnail, "image/png")
+    for view, key in zip(views, view_keys, strict=True):
+        _upload_file(s3, f.bucket, key, view, "image/jpeg")
+    return {"thumbnail_key": thumb_key, "preview_jpg_keys": view_keys}
+
+
 def _pipeline_doc(f: UploadFile, input_path: Path, s3) -> dict:
     ext = _ext(f.original_filename)
     pdf_key: str
@@ -585,12 +623,12 @@ def _pipeline_3d(f: UploadFile, input_path: Path, mode: str, s3) -> dict:
         "application/json",
     )
 
-    thumb_key = _generate_thumbnail_png(f.file_id, f.bucket, s3)
     return {
         "gltf_key": gltf_key,
-        "thumbnail_key": thumb_key,
+        "thumbnail_key": None,
         "assembly_meta_key": assembly_key,
         "geometry_meta_json": geometry_meta,
+        **(_generate_cad_previews(f, out_glb, s3) if out_glb.exists() else {}),
     }
 
 
@@ -616,7 +654,7 @@ def _hybrid_artifacts_if_step(
 
 def _is_ready_contract(kind: str, payload: dict, gltf_key: str | None, thumb_key: str | None) -> bool:
     if kind == "3d":
-        # A generic thumbnail is not evidence of three rendered CAD views.
+        # A renderer outage should leave the converted model available in the viewer.
         return bool(gltf_key and payload.get("assembly_meta_key"))
     if kind == "doc":
         return bool(payload.get("pdf_key") and thumb_key)
@@ -701,7 +739,7 @@ def convert_file(file_id: str):
         f.gltf_key = result_payload.get("gltf_key") if isinstance(result_payload.get("gltf_key"), str) else f.gltf_key
         f.thumbnail_key = (
             result_payload.get("thumbnail_key")
-            if isinstance(result_payload.get("thumbnail_key"), str)
+            if kind == "3d" or isinstance(result_payload.get("thumbnail_key"), str)
             else f.thumbnail_key
         )
         geometry = result_payload.get("geometry_meta_json")
@@ -800,6 +838,26 @@ def generate_thumbnails(file_id: str):
         if not f:
             return {"status": "missing"}
         s3 = get_s3_client(settings)
+        rule = get_rule_for_filename(f.original_filename)
+        if rule and rule.kind == "3d":
+            if f.status != "ready" or f.gltf_key != f"converted/{file_id}/model.glb":
+                return {"status": "unavailable"}
+            source_key = f.object_key
+            model_key = f.gltf_key
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                model_path = Path(tmp_dir) / "model.glb"
+                s3.download_file(f.bucket, model_key, str(model_path))
+                previews = _generate_cad_previews(f, model_path, s3)
+            if not previews:
+                return {"status": "unavailable"}
+            db.refresh(f, with_for_update=True)
+            if f.status != "ready" or f.object_key != source_key or f.gltf_key != model_key:
+                return {"status": "stale"}
+            f.thumbnail_key = previews["thumbnail_key"]
+            f.meta = {**(f.meta or {}), "preview_jpg_keys": previews["preview_jpg_keys"]}
+            sync_current_file_version(db, f, created_by_user_id=str(f.owner_user_id) if f.owner_user_id else None)
+            db.commit()
+            return {"status": "ok", "thumbnail_key": f.thumbnail_key}
         thumb_key = _generate_thumbnail_png(file_id, f.bucket, s3)
         f.thumbnail_key = thumb_key
         db.add(f)

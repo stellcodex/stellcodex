@@ -22,7 +22,7 @@ def funcs():
         _ext=lambda f: Path(f).suffix[1:],STEP_EXTS={"step","stp"},
         _estimate_step_part_count=Mock(return_value=1),_geometry_meta=Mock(return_value={"part_count":1}),
         _assembly_meta=Mock(return_value={}),_upload_file=Mock(),_upload_bytes=Mock(),
-        _generate_preview_jpgs=Mock(return_value=["a","b","c"]),_generate_thumbnail_png=Mock(return_value="thumb"))
+        _generate_cad_previews=Mock(return_value={}))
     chosen=[n for n in tree.body if (isinstance(n,ast.FunctionDef) and n.name in {"_valid_converted_glb","_convert_with_assimp","_convert_with_occt","_pipeline_3d"}) or (isinstance(n,ast.ClassDef) and n.name == "CadConversionFailed")]
     exec(compile(ast.Module(body=chosen,type_ignores=[]),str(SOURCE),'exec'),ns)
     return ns
