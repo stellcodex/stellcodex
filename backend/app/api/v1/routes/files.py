@@ -725,6 +725,7 @@ def _load_rule_context(db: Session, project_id: str) -> tuple[dict[str, Any], st
     try:
         return load_hybrid_v1_config(db, project_id=project_id)
     except RuleConfigMissingError as exc:
+        log.warning("CAD upload stopped at the rule configuration gate: %s", exc)
         raise HTTPException(status_code=503, detail=str(exc)) from None
 
 
