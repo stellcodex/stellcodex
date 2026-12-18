@@ -35,7 +35,7 @@ export function ViewerUpload({ fixedProject, onAccepted }: { fixedProject?: { id
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (uploadLock.current || !file || (!fixedProject && !projects?.some((project) => project.id === targetProjectId))) return;
+    if (uploadLock.current || !file || !targetProjectId || (!fixedProject && !projects?.some((project) => project.id === targetProjectId))) return;
     uploadLock.current = true;
     setBusy(true);
     setError("");
@@ -105,7 +105,7 @@ export function ViewerUpload({ fixedProject, onAccepted }: { fixedProject?: { id
           <label className="grid min-w-0 gap-1 text-sm">CAD dosyası
             <input className="max-w-full min-w-0 text-sm" disabled={busy} ref={fileInput} onChange={(event) => setFile(event.target.files?.[0] ?? null)} required type="file" />
           </label>
-          <button className="min-h-11 w-fit rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white disabled:opacity-50" disabled={!file || !targetProjectId || busy} type="submit">Yüklemeyi başlat</button>
+          <button className="min-h-11 w-fit rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white disabled:opacity-50" disabled={busy} type="submit">Yüklemeyi başlat</button>
         </form>
       ) : null}
       {busy ? <p className="mt-3 text-sm" role="status">{retryId ? "İşlem yeniden başlatılıyor…" : transferred ? "Dosya gönderildi. Sunucu yanıtı bekleniyor." : `Dosya gönderiliyor: %${progress}`}</p> : null}
