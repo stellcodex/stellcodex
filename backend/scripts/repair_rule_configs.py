@@ -11,7 +11,7 @@ import json
 import math
 import os
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 from uuid import uuid4
 
 FIELDS = {"materials", "draft_min_deg", "wall_mm_min", "wall_mm_max",
@@ -34,6 +34,16 @@ def checked_target(url: str, host: str, database: str) -> None:
             parsed.hostname != host.lower() or
             unquote(parsed.path.lstrip("/")) != database):
         raise RepairError("Database URL does not match approved host/database")
+    # libpq URI query parameters can override the authority and database path.
+    # Permit only the TLS options used by the supported Neon connection URLs.
+    try:
+        options = parse_qsl(parsed.query, keep_blank_values=True, strict_parsing=True)
+    except ValueError:
+        raise RepairError("Invalid database URL options") from None
+    if any(key not in {"sslmode", "channel_binding"} for key, _ in options) or len({key for key, _ in options}) != len(options):
+        raise RepairError("Unapproved or duplicate database URL option")
+    if parsed.fragment or "," in (parsed.hostname or ""):
+        raise RepairError("Ambiguous database target")
 
 
 def validate_document(raw: bytes, expected_digest: str) -> dict:
@@ -196,7 +206,11 @@ def main():
                 raise RepairError("Seed requires approved document path and SHA256")
             data = validate_document(args.document.read_bytes(), args.approved_sha256)
         import psycopg2
-        conn = psycopg2.connect(url, connect_timeout=10, sslmode="require")
+        conn = psycopg2.connect(url, host=args.expected_host, dbname=args.expected_db,
+                                connect_timeout=10, sslmode="verify-full")
+        effective = conn.get_dsn_parameters()
+        if effective.get("host", "").lower() != args.expected_host.lower() or effective.get("dbname") != args.expected_db or effective.get("hostaddr"):
+            raise RepairError("Effective driver target differs from approved target")
         with conn.cursor() as cur:
             cur.execute("SELECT current_database()")
             if cur.fetchone()[0] != args.expected_db:
