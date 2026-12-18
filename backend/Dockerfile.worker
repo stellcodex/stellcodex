@@ -12,7 +12,7 @@ RUN apt-get update \
     libocct-foundation-dev libocct-ocaf-dev libocct-visualization-dev libocct-draw-dev \
     libfontconfig1-dev libtbb-dev libfuse2t64 \
     libgl1 libegl1 libegl-mesa0 libgl1-mesa-dri \
-    libx11-6 libxi6 libxrender1 libxrandr2 libxkbcommon0 libxxf86vm1 libsm6 libice6 \
+    libx11-6 libxfixes3 libxi6 libxrender1 libxrandr2 libxkbcommon0 libxxf86vm1 libsm6 libice6 \
   && rm -rf /var/lib/apt/lists/*
 
 COPY tools/occt-convert /tmp/occt-convert
@@ -30,6 +30,7 @@ RUN mkdir -p /opt/blender/4.5.6 \
   && (grep -E "^[a-fA-F0-9]{64}[[:space:]]+\\*?blender-4\\.5\\.6-linux-x64\\.tar\\.xz$" /tmp/blender.sha256 | awk '{print $1 "  /tmp/blender.tar.xz"}' | sha256sum -c -) \
   && tar -xf /tmp/blender.tar.xz -C /opt/blender/4.5.6 --strip-components=1 \
   && ln -sf /opt/blender/4.5.6/blender /usr/local/bin/blender \
+  && blender --version \
   && rm -f /tmp/blender.tar.xz /tmp/blender.sha256
 
 ENV APPIMAGE_EXTRACT_AND_RUN=1
