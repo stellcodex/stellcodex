@@ -84,5 +84,5 @@ Bu dosya repodaki tanımlardan üretilir. Kurulu veya çalışan bileşenleri do
 
 - `.github/workflows/auto-backup.yml` SHA-256: `b18918ec912078c6dbf741a5037f36bd8616ae84cb94974453fac7c106cd1f27`
 - `.github/workflows/ghcr-backend.yml` SHA-256: `63f9711ae01eb1d9c8a19a991ca8771eecd006ff92538fac4830fd87bbc17abe`
-- `.github/workflows/protected-release-gates.yml` SHA-256: `be599751eac7f4453e7198627737225b5fd21dcb77a329f81f4fb5803e01ec91`
+- `.github/workflows/protected-release-gates.yml` SHA-256: `bf35d272db4ea2d4aa5c50249c0f4971b22c265668daf14bc38397818bb4d56b`
 - `.github/workflows/stell-worker.yml` SHA-256: `2c317d2094c6c0b153ec69a30794911d6eadd194e660b110e501ba9528d2cdcd`
