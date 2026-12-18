@@ -73,16 +73,16 @@ Bu dosya repodaki tanımlardan üretilir. Kurulu veya çalışan bileşenleri do
   - `FROM node:20-bookworm-slim`
 - `backend/Dockerfile` SHA-256: `713366c20a5ce61bebf5170668362316337784e3d2de65f797420f511cd6c7a4`
   - `FROM python:3.11.9-slim`
-- `backend/Dockerfile.backend` SHA-256: `e8489d82b829dc177b88e7b7b24de64a3ea3f65b3f785a268734a3235ba4a15b`
-  - `FROM python:3.11.9-slim`
-- `backend/Dockerfile.worker` SHA-256: `eaf6b0fdd698f4ee5187387035fa59a8789f9b162ee9f08c8b15dd9001492e1e`
-  - `FROM python:3.11-slim`
+- `backend/Dockerfile.backend` SHA-256: `efa1f8d063ab10c233fc721a55af7e2e88bb8f73c40b025f373550ab8b7526a5`
+  - `FROM python:3.11-slim-trixie`
+- `backend/Dockerfile.worker` SHA-256: `b3851f4a52b3dc701915cdc8407a83ca2a81945c2e84b4528704fb21fbb0878e`
+  - `FROM python:3.11-slim-trixie`
   - `ENV BLENDER_VERSION=4.5.6`
   - `ENV FREECAD_VERSION=1.0.2`
 
 ## İş akışları
 
 - `.github/workflows/auto-backup.yml` SHA-256: `b18918ec912078c6dbf741a5037f36bd8616ae84cb94974453fac7c106cd1f27`
-- `.github/workflows/ghcr-backend.yml` SHA-256: `bfeec1db7f28ed63fae88ee3b07e8fb04fcdddc390dade9adc3afe5a54b5742c`
-- `.github/workflows/protected-release-gates.yml` SHA-256: `7f7121c91c00b3e5448cf73c5a6cf6a532334e056de426cac93fedf49ca96f25`
+- `.github/workflows/ghcr-backend.yml` SHA-256: `63f9711ae01eb1d9c8a19a991ca8771eecd006ff92538fac4830fd87bbc17abe`
+- `.github/workflows/protected-release-gates.yml` SHA-256: `be599751eac7f4453e7198627737225b5fd21dcb77a329f81f4fb5803e01ec91`
 - `.github/workflows/stell-worker.yml` SHA-256: `2c317d2094c6c0b153ec69a30794911d6eadd194e660b110e501ba9528d2cdcd`
