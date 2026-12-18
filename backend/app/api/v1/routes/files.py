@@ -725,7 +725,7 @@ def _load_rule_context(db: Session, project_id: str) -> tuple[dict[str, Any], st
     try:
         return load_hybrid_v1_config(db, project_id=project_id)
     except RuleConfigMissingError as exc:
-        raise HTTPException(status_code=503, detail=str(exc))
+        raise HTTPException(status_code=503, detail=str(exc)) from None
 
 
 def _serialize_file_out(f: UploadFileModel) -> FileOut:
@@ -844,11 +844,11 @@ def initiate_upload(
     owner_sub = principal.owner_sub or principal.user_id or ""
     if not owner_sub:
         raise HTTPException(status_code=401, detail="Unauthorized")
+    _cfg, rule_version = _load_rule_context(db, "default")
     tenant_id = ensure_owner_tenant_id(db, owner_sub)
     bucket = settings.s3_bucket
     key = _safe_object_key(owner_sub)
     kind, mode = _derive_kind_mode(data.filename)
-    _cfg, rule_version = load_hybrid_v1_config(db, project_id="default")
     file_meta = _base_file_meta(project_id="default", kind=kind, mode=mode, rule_version=rule_version)
     decision_json = file_meta["decision_json"]
 
@@ -924,12 +924,12 @@ def direct_upload(
     owner_sub = principal.owner_sub or principal.user_id or ""
     if not owner_sub:
         raise HTTPException(status_code=401, detail="Unauthorized")
+    effective_project_id = (project_id or projectId or "default").strip() or "default"
+    _cfg, rule_version = _load_rule_context(db, effective_project_id)
     tenant_id = ensure_owner_tenant_id(db, owner_sub)
     bucket = settings.s3_bucket
     key = _safe_object_key(owner_sub)
     kind, mode = _derive_kind_mode(upload.filename)
-    effective_project_id = (project_id or projectId or "default").strip() or "default"
-    _cfg, rule_version = _load_rule_context(db, effective_project_id)
     file_meta = _base_file_meta(
         project_id=effective_project_id,
         kind=kind,

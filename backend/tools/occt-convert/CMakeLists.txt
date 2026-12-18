@@ -18,6 +18,7 @@ set(OCCT_LINK_LIBS
   TKG3d
   TKBRep
   TKTopAlgo
+  TKMesh
   TKXSBase
   TKXCAF
   TKCAF
