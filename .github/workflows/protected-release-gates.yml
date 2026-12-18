@@ -72,6 +72,28 @@ jobs:
             backend/tests/test_503_rule_repair_candidate.py \
             backend/tests/test_remote_cad_worker_candidate.py
 
+      - name: Isolated PostgreSQL TLS rule repair acceptance
+        if: steps.backend_changes.outputs.changed == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          tls="$(mktemp -d)"
+          trap 'docker rm -f rule-tls-test >/dev/null 2>&1 || true; rm -rf "$tls"' EXIT
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost -addext subjectAltName=DNS:localhost -keyout "$tls/server.key" -out "$tls/server.crt"
+          chmod 644 "$tls/server.crt"
+          docker run -d --name rule-tls-test -p 127.0.0.1:55432:5432 -e POSTGRES_PASSWORD=isolated-test -e POSTGRES_DB=rule_test -v "$tls:/tls:ro" postgres:15 bash -c 'cp /tls/server.* /tmp/; chown postgres:postgres /tmp/server.*; chmod 600 /tmp/server.key; exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/server.crt -c ssl_key_file=/tmp/server.key'
+          for i in $(seq 1 60); do
+            if docker exec rule-tls-test pg_isready -U postgres -d rule_test >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          export PGSSLROOTCERT="$tls/server.crt"
+          export DATABASE_URL=postgresql://postgres:isolated-test@localhost:55432/rule_test
+          python backend/scripts/repair_rule_configs.py migrate --expected-host localhost --expected-db rule_test
+          python -c "import psycopg2,os; c=psycopg2.connect(os.environ['DATABASE_URL'],sslmode='verify-full'); q=c.cursor(); q.execute(\"SELECT to_regclass('public.rule_configs') IS NULL\"); assert q.fetchone()[0]; q.execute('SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()'); assert q.fetchone()[0]"
+          python backend/scripts/repair_rule_configs.py migrate --expected-host localhost --expected-db rule_test --apply
+          python backend/scripts/repair_rule_configs.py migrate --expected-host localhost --expected-db rule_test
+          if PGSSLROOTCERT="$tls/missing.crt" python backend/scripts/repair_rule_configs.py migrate --expected-host localhost --expected-db rule_test --apply; then exit 1; fi
+
   frontend-release-gate:
     name: frontend-release-gate
     runs-on: ubuntu-latest
