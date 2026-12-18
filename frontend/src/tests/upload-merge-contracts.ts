@@ -65,6 +65,10 @@ export async function checkMergedUploadContracts() {
     await assert.rejects(unavailable.pending, /Yükleme hizmeti şu anda kullanılamıyor/);
     assert.equal(events.at(-1)?.fileId, undefined);
 
+    const rules = start();
+    rules.xhr.respond(503, { detail: "rule_configs is empty" });
+    await assert.rejects(rules.pending, /CAD kuralları.*Dosya kaydedilmedi/);
+
     const saved = start();
     saved.xhr.respond(503, { detail: { code: "processing_unavailable", message: "Queue unavailable", file_id: "scx_existing" } });
     await assert.rejects(saved.pending, (error) => error instanceof UploadProcessingError && error.fileId === "scx_existing");

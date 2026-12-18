@@ -120,6 +120,8 @@ export async function uploadFile(
           && "code" in payload.detail && payload.detail.code === "upload_storage_unavailable";
         const renderedError = request.status === 413 ? "Dosya bu yükleme yolunun boyut sınırını aşıyor."
           : storageUnavailable ? "Dosyanın depoya kaydedildiği doğrulanamadı. Yeniden yüklemeyi dene."
+          : request.status === 503 && payload.detail === "rule_configs is empty"
+            ? "CAD kuralları henüz yapılandırılmadı. Dosya kaydedilmedi. Yöneticinize bildirin."
           : request.status === 503 ? "Yükleme hizmeti şu anda kullanılamıyor."
           : typeof payload.detail === "string" ? payload.detail : "Sunucu dosyayı kabul etmedi.";
         reject(processingError(payload.detail) ?? new Error(renderedError));
