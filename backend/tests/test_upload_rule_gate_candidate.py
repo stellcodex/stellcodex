@@ -47,6 +47,7 @@ class UploadRuleGate(unittest.TestCase):
         }
         self.storage.upload_fileobj.side_effect = AssertionError('storage mutation before rule check')
         self.env.update(
+            log=Mock(),
             _normalize_file_id=lambda value: value,
             _get_file_by_identifier=Mock(return_value=self.row),
             _assert_file_access=Mock(),

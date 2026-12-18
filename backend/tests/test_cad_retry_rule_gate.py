@@ -52,6 +52,7 @@ class RetryRuleGate(unittest.TestCase):
         self.env = dict(
             HTTPException=HTTPException,
             RuleConfigMissingError=RuleConfigMissingError,
+            log=Mock(),
             load_hybrid_v1_config=self.loader,
             CAD_CONVERSION_FAILED="cad_conversion_failed",
             is_source_mislabeled=Mock(return_value=True),
