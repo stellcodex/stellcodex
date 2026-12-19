@@ -6,7 +6,8 @@
 ## CURRENT PHASE
 
 ```
-current_phase: SELF_LEARNING_ACTIVE
+current_phase: CONTINUATION_AND_MAINTENANCE
+v10_phase_status: CLOSED
 ```
 
 ---
@@ -18,7 +19,7 @@ current_phase: SELF_LEARNING_ACTIVE
 | V1–V7 | Legacy Builds | ARCHIVED |
 | V8 | AI Ops Core | COMPLETE — LOCKED |
 | V9 | Snapshot Pipeline + Async | COMPLETE — LOCKED |
-| V10 | Self-Learning + State Lock | ACTIVE |
+| V10 | Self-Learning + State Lock | CLOSED — LOCKED |
 
 > **HARD RULE:** Completed phases CANNOT be reopened. No exceptions.
 
@@ -64,7 +65,8 @@ SERVER  = DISPOSABLE RUNTIME → can be rebuilt from GitHub + Drive
 1. Read `SYSTEM_STATE.json` — verify `current_phase`
 2. Run `ops/preflight_context_guard.sh` — assert `CONTEXT_OK=1`
 3. Check `OPERATOR_RULES.md` — do not violate any rule
-4. Proceed with task
+4. Verify authorized runtime dependency readiness and required task/release gates. A liveness-only preflight is not deployment approval.
+5. Proceed only within maintenance scope; do not reopen completed phases.
 
 ---
 

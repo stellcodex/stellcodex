@@ -21,7 +21,8 @@ export function DashboardScreen() {
   const router = useRouter();
   const uploadInFlight = React.useRef(false);
   const [uploadBusy, setUploadBusy] = React.useState(false);
-  const { projects, loading: projectsLoading, error: projectsError, refresh: refreshProjects } = useProjects();
+  const [target, setTarget] = React.useState("");
+  const { projects, allProjects, loading: projectsLoading, error: projectsError, refresh: refreshProjects } = useProjects();
   const { items, upload, retryProcessing, error: uploadError } = useUpload();
   const [files, setFiles] = React.useState<ReturnType<typeof mapFileRecord>[]>([]);
   const [filesLoading, setFilesLoading] = React.useState(true);
@@ -65,6 +66,13 @@ export function DashboardScreen() {
         title="Workspace"
       />
       <section id="model-upload" aria-label="Model upload">
+        <label className="mb-3 grid min-w-0 gap-1 text-sm">Destination project
+          <select className="min-h-11 min-w-0 max-w-full rounded border px-2" value={target} disabled={uploadBusy || projectsLoading} onChange={(event) => setTarget(event.target.value)}>
+            <option value="">Default folder</option>
+            {allProjects.filter((item) => item.projectId !== "default").map((item) =>
+              <option key={item.projectId} value={item.projectId}>{item.name}</option>)}
+          </select>
+        </label>
         <UploadDropzone
           busy={uploadBusy}
           onUpload={async (file) => {
@@ -72,8 +80,9 @@ export function DashboardScreen() {
             uploadInFlight.current = true;
             setUploadBusy(true);
             try {
-              const fileId = await upload(file);
-              if (fileId) router.push(`/files/${encodeURIComponent(fileId)}/viewer`);
+              const fileId = await upload(file, target || undefined);
+              const query = target ? `?project=${encodeURIComponent(target)}` : "";
+              if (fileId) router.push(`/files/${encodeURIComponent(fileId)}/viewer${query}`);
             } finally {
               uploadInFlight.current = false;
               setUploadBusy(false);

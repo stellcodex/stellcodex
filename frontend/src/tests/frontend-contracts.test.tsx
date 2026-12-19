@@ -396,6 +396,15 @@ const checks: Array<[string, () => void | Promise<void>]> = [
   assert.equal(count, 2);
   }],
 
+  ["succeeded file reaches viewer without another processing poll", () => {
+    const viewer = mapViewerModel({
+      file: { ...rawFile, status: "succeeded", kind: "doc" },
+      status: { state: "succeeded", derivatives_available: [], progress_hint: "ready", progress_percent: 100 },
+      manifest: null,
+    });
+    assert.equal(viewer.state, "ready");
+  }],
+
   ["assembly-meta-required", () => {
   const viewer = mapViewerModel({
     file: rawFile,
