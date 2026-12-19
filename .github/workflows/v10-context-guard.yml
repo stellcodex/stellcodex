@@ -1,0 +1,61 @@
+name: V10 context guard (offline)
+
+on:
+  pull_request:
+    branches:
+      - main
+      - review/cad-53-61-no-deploy-20261218
+
+# No deployment, production credentials or write permissions are needed.
+permissions:
+  contents: read
+
+concurrency:
+  group: v10-context-guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  v10-context-guard-offline:
+    name: v10-context-guard-offline
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout candidate merge tree (read only)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Check guard tools and executable mode
+        shell: bash
+        run: |
+          set -euo pipefail
+          for tool in bash curl jq python3; do
+            command -v "$tool" >/dev/null
+          done
+          test -x ops/preflight_context_guard.sh
+          bash -n ops/preflight_context_guard.sh
+          test -f ops/tests/test_preflight_context_guard.py
+
+      - name: Run V10 context guard regressions (loopback fixtures only)
+        shell: bash
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          set -euo pipefail
+          # The test harness uses a temporary guard copy and localhost HTTP fixtures.
+          # Fixture CONTEXT_OK=1 is NOT live preflight, dependency readiness or release approval.
+          python3 - <<'PY'
+          import unittest
+
+          suite = unittest.defaultTestLoader.discover(
+              'ops/tests', pattern='test_preflight_context_guard.py'
+          )
+          count = suite.countTestCases()
+          if count < 21:
+              raise SystemExit(f'Incomplete V10 regression suite: {count} < 21')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.testsRun != count
+                  or result.skipped or result.expectedFailures):
+              raise SystemExit('V10 context regression gate failed or incomplete')
+          PY
+          git diff --exit-code

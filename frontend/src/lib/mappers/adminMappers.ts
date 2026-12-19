@@ -43,10 +43,23 @@ function sanitizeValue(value: unknown): unknown {
 }
 
 export function mapAdminHealth(input: RawAdminHealth): AdminHealthRecord[] {
-  return Object.entries(input).map(([component, status]) => ({
-    component,
-    status,
-  }));
+  const services = ["api", "db", "redis", "rq", "worker", "storage"] as const;
+  const result: AdminHealthRecord[] = services.flatMap((component) => {
+    const status = input[component];
+    if (status === undefined) return [];
+    return [{ component, status: status === "ok" || status === "fail" ? status : "unknown" }];
+  });
+  for (const [component, count] of [
+    ["Queue depth", input.queue_depth], ["Failed jobs", input.failed_jobs],
+  ] as const) {
+    if (count === undefined) continue;
+    result.push({
+      component,
+      status: typeof count === "number" && Number.isSafeInteger(count) && count >= 0 ? String(count) : "Unavailable",
+      kind: "count",
+    });
+  }
+  return result;
 }
 
 export function mapAdminQueue(input: RawAdminQueueEntry): AdminQueueRecord {

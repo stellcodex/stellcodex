@@ -24,9 +24,10 @@ function fileSize(value: number | undefined) {
   return value < 1024 ? `${value} B` : value < 1024 ** 2 ? `${(value / 1024).toFixed(1)} KiB` : `${(value / 1024 ** 2).toFixed(1)} MiB`;
 }
 
-export function ExplorerFilePane({ files, onShare }: {
+export function ExplorerFilePane({ files, onShare, projectId }: {
   files: ProjectFileRecord[];
   onShare: (fileId: string) => void;
+  projectId?: string;
 }) {
   const [search, setSearch] = React.useState("");
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
@@ -36,6 +37,7 @@ export function ExplorerFilePane({ files, onShare }: {
   const matching = files.filter((file) => file.originalFilename.toLocaleLowerCase("tr-TR").includes(search.trim().toLocaleLowerCase("tr-TR")));
   const selected = matching.find((file) => file.fileId === selectedId);
   const visibleId = selected?.fileId;
+  const visibleStatus = selected?.status;
   const resolved = visibleId && settled?.id === visibleId ? settled : null;
 
   React.useEffect(() => {
@@ -47,10 +49,11 @@ export function ExplorerFilePane({ files, onShare }: {
       if (!controller.signal.aborted) setSettled({ id: visibleId, file: null });
     });
     return () => controller.abort();
-  }, [visibleId]);
+  }, [visibleId, visibleStatus]);
 
   const item = resolved?.file;
   const filePath = selected ? `/files/${encodeURIComponent(selected.fileId)}` : "";
+  const viewerPath = projectId ? `${filePath}/viewer?project=${encodeURIComponent(projectId)}` : `${filePath}/viewer`;
   const apiPath = `/api/v1${filePath}`;
   const ready = item?.status === "ready";
   const thumbnail = ready && item.thumbnail_url === `${apiPath}/thumbnail` && previewFailed !== item.file_id ? item.thumbnail_url : null;
@@ -99,7 +102,7 @@ export function ExplorerFilePane({ files, onShare }: {
               : !thumbnail ? <p className="text-xs text-slate-600">Küçük önizleme yok.</p> : null}
             <div className="flex flex-wrap gap-2">
               <Link className="rounded border border-slate-300 bg-white px-2 py-2 underline" href={filePath}>Dosyayı aç</Link>
-              {ready && item?.kind === "3d" && item.gltf_url ? <Link className="rounded border border-slate-300 bg-white px-2 py-2 underline" href={`${filePath}/viewer`}>3B aç</Link> : null}
+              {ready && item?.kind === "3d" && item.gltf_url ? <Link className="rounded border border-slate-300 bg-white px-2 py-2 underline" href={viewerPath}>3B aç</Link> : null}
               {original ? <a className="rounded border border-slate-300 bg-white px-2 py-2 underline" download={selected.originalFilename} href={original}>İndir</a> : null}
               {scanReleased ? <button className="rounded border border-slate-300 bg-white px-2 py-2" onClick={() => onShare(selected.fileId)} type="button">Paylaş</button> : null}
             </div>

@@ -9,9 +9,10 @@ export async function listProjects() {
   });
 }
 
-export async function getProject(projectId: string) {
+export async function getProject(projectId: string, signal?: AbortSignal) {
   return apiJson<RawProject>(`/projects/${encodeURIComponent(projectId)}`, {
     headers: await getAuthHeaders(),
+    signal,
   });
 }
 

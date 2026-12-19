@@ -13,6 +13,7 @@ import { getAuthHeaders } from "./session";
 export async function getAdminHealth() {
   return apiJson<RawAdminHealth>("/admin/health", {
     headers: await getAuthHeaders(),
+    signal: AbortSignal.timeout(6_000),
   });
 }
 
@@ -49,4 +50,11 @@ export async function getAdminFiles() {
     headers: await getAuthHeaders(),
   });
   return payload.items;
+}
+
+export async function setAdminMemberAccess(userId: string, active: boolean) {
+  return apiJson<{ status: string }>(`/admin/users/${encodeURIComponent(userId)}/${active ? "unsuspend" : "suspend"}`, {
+    method: "POST",
+    headers: await getAuthHeaders(),
+  });
 }

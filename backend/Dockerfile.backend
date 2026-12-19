@@ -1,4 +1,4 @@
-FROM python:3.11.9-slim
+FROM python:3.11-slim-trixie
 
 WORKDIR /app
 
@@ -15,7 +15,7 @@ RUN apt-get update \
 
 COPY tools/occt-convert /tmp/occt-convert
 RUN cmake -S /tmp/occt-convert -B /tmp/occt-convert/build -DCMAKE_BUILD_TYPE=Release \
-  && cmake --build /tmp/occt-convert/build --config Release \
+  && cmake --build /tmp/occt-convert/build --config Release --parallel 2 \
   && cp /tmp/occt-convert/build/occt-convert /usr/local/bin/occt-convert \
   && rm -rf /tmp/occt-convert
 

@@ -1,7 +1,7 @@
 {
   "system_version": "V10",
-  "current_phase": "SELF_LEARNING_ACTIVE",
-  "learning_status": "ACTIVE",
+  "current_phase": "CONTINUATION_AND_MAINTENANCE",
+  "learning_status": "UNVERIFIED",
   "completed_phases_locked": true,
   "forbidden_reopen": [
     "UI_REBUILD",
@@ -19,8 +19,12 @@
     "server": "RUNTIME_ONLY"
   },
   "health": {
-    "api": "ok",
-    "stell_ai": "ok"
+    "api": "unverified",
+    "stell_ai": "unverified"
   },
-  "blockers": []
+  "blockers": [
+    "LIVE_CONTEXT_PREFLIGHT_UNVERIFIED",
+    "LIVE_DEPENDENCY_READINESS_UNVERIFIED"
+  ],
+  "v10_phase_status": "CLOSED"
 }

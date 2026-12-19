@@ -150,6 +150,7 @@ export interface PublicShareRecord {
 export interface AdminHealthRecord {
   component: string;
   status: string;
+  kind?: "count";
 }
 
 export interface AdminQueueRecord {

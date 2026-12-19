@@ -25,6 +25,7 @@ from app.queue import get_queue, redis_conn
 from app.security.deps import require_role, Principal
 from app.security.jwt import create_user_token
 from app.services.audit import log_event
+from app.services.auth_access import normalize_role, set_user_active
 from app.services.orchestra_client import proxy_orchestra
 
 router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(require_role("admin"))])
@@ -135,23 +136,34 @@ def admin_health(db: Session = Depends(get_db)):
         except Exception:
             storage_ok = False
 
-    queue_depth = 0
-    worker_ok = False
+    # Failed or skipped measurements are unknown, not zero.
+    queue_depth = None
+    worker_status = "unknown"
     if redis_ok:
         try:
             queue_depth = sum(get_queue(name).count for name in QUEUE_NAMES)
-            worker_ok = bool(Worker.all(connection=redis_conn))
         except Exception:
-            worker_ok = False
+            pass
+        try:
+            worker_status = "ok" if Worker.all(connection=redis_conn) else "fail"
+        except Exception:
+            pass
+
+    failed_jobs = None
+    if db_ok:
+        try:
+            failed_jobs = int(db.query(JobFailure).count())
+        except Exception:
+            pass
 
     payload = {
         "api": "ok",
         "db": "ok" if db_ok else "fail",
         "redis": "ok" if redis_ok else "fail",
-        "rq": "ok" if redis_ok else "fail",
-        "worker": "ok" if worker_ok else "fail",
+        "rq": "ok" if queue_depth is not None else "fail",
+        "worker": worker_status,
         "queue_depth": queue_depth,
-        "failed_jobs": int(db.query(JobFailure).count()),
+        "failed_jobs": failed_jobs,
         "checked_at": _now(),
     }
     if storage_ok is not None:
@@ -233,28 +245,32 @@ def admin_users(db: Session = Depends(get_db)):
     }
 
 
-@router.post("/users/{user_id}/suspend")
-def suspend_user(user_id: str, db: Session = Depends(get_db), principal: Principal = Depends(require_role("admin"))):
-    user = db.get(User, user_id)
+def _set_admin_member_access(user_id: str, db: Session, principal: Principal, *, active: bool):
+    try:
+        user_uuid = UUID(user_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="User not found")
+    user = db.get(User, user_uuid)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    user.is_suspended = True
+    if str(user.id) == principal.user_id or normalize_role(user.role) == "admin":
+        raise HTTPException(status_code=409, detail="Administrator accounts cannot be changed here")
+    set_user_active(user, active)
     db.add(user)
-    log_event(db, "admin.user.suspend", actor_user_id=principal.user_id, data={"target_user_id": user_id})
+    event_type = "admin.user.unsuspend" if active else "admin.user.suspend"
+    log_event(db, event_type, actor_user_id=principal.user_id, data={"target_user_id": user_id})
     db.commit()
     return {"status": "ok"}
+
+
+@router.post("/users/{user_id}/suspend")
+def suspend_user(user_id: str, db: Session = Depends(get_db), principal: Principal = Depends(require_role("admin"))):
+    return _set_admin_member_access(user_id, db, principal, active=False)
 
 
 @router.post("/users/{user_id}/unsuspend")
 def unsuspend_user(user_id: str, db: Session = Depends(get_db), principal: Principal = Depends(require_role("admin"))):
-    user = db.get(User, user_id)
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    user.is_suspended = False
-    db.add(user)
-    log_event(db, "admin.user.unsuspend", actor_user_id=principal.user_id, data={"target_user_id": user_id})
-    db.commit()
-    return {"status": "ok"}
+    return _set_admin_member_access(user_id, db, principal, active=True)
 
 
 @router.post("/users/{user_id}/revoke-sessions")

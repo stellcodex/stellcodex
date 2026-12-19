@@ -38,11 +38,13 @@ def _load_rows(db: Session) -> list[RuleConfig]:
     try:
         return list(db.query(RuleConfig).filter(RuleConfig.enabled.is_(True)).all())
     except Exception:
+        # Do not expose database exception text (it can include credentials).
+        # The missing/empty configuration and inaccessible schema are distinct.
         try:
             db.rollback()
         except Exception:
             pass
-        return []
+        raise RuleConfigMissingError("rule_configs unavailable: database query failed") from None
 
 
 def _apply_rule_row(
@@ -53,7 +55,9 @@ def _apply_rule_row(
     if row.key == HYBRID_V1_RULE_CONFIG_KEY:
         if isinstance(row.value_json, dict):
             config = _merge_config(config, row.value_json)
-            version = str(row.version or version)
+            payload_version = row.value_json.get("version")
+            if isinstance(payload_version, str) and payload_version.strip():
+                version = payload_version.strip()
         return config, version
 
     payload = row.value_json if isinstance(row.value_json, dict) else {}
@@ -61,10 +65,10 @@ def _apply_rule_row(
     payload_version = payload.get("version")
 
     if row.key == "rule_version":
-        if value not in (None, ""):
-            version = str(value)
-        elif payload_version not in (None, ""):
-            version = str(payload_version)
+        if isinstance(value, str) and value.strip():
+            version = value.strip()
+        elif isinstance(payload_version, str) and payload_version.strip():
+            version = payload_version.strip()
         return config, version
 
     if row.key in config and value is not None:
@@ -72,8 +76,8 @@ def _apply_rule_row(
     elif row.key == "allow_hot_runner" and value is not None:
         config["hot_runner"] = "allowed" if bool(value) else "needs_approval"
 
-    if payload_version not in (None, "") and version == "v0.0":
-        version = str(payload_version)
+    if isinstance(payload_version, str) and payload_version.strip() and not version:
+        version = payload_version.strip()
 
     return config, version
 
@@ -112,7 +116,7 @@ def load_hybrid_v1_config(
     missing_keys = sorted(REQUIRED_RULE_KEYS.difference(config.keys()))
     if missing_keys:
         raise RuleConfigMissingError(f"rule_configs missing required keys: {', '.join(missing_keys)}")
-    if not version:
+    if not version.strip() or version == "v0.0":
         raise RuleConfigMissingError("rule_configs missing rule_version")
 
     return config, version

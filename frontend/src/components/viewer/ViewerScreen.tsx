@@ -51,7 +51,7 @@ export function ViewerScreen({ fileId }: ViewerScreenProps) {
   const { viewer, loading, error, refresh } = useViewerData(fileId);
   const { decision, refresh: refreshDecision } = useDecision({ fileId });
   const { report, refresh: refreshDfm, rerunSupported } = useDfmReport(fileId);
-  const { fields, values, error: inputsError, setValue, submit } = useRequiredInputs(decision?.sessionId ?? null);
+  const { fields, values, error: inputsError, loading: inputsLoading, available: inputsAvailable, setValue, submit } = useRequiredInputs(decision?.sessionId ?? null);
   const { create, shares } = useShares(fileId);
   const {
     hiddenNodeIds,
@@ -82,7 +82,7 @@ export function ViewerScreen({ fileId }: ViewerScreenProps) {
   const filteredNodes = filterNodes(searchQuery, viewer.nodes);
 
   async function handleApproval(action: "approve" | "reject", reason?: string) {
-    if (!decision?.sessionId) return;
+    if (!decision?.sessionId || decision.approvalRequired !== true) return;
     if (action === "approve") {
       await approveSession(decision.sessionId, reason);
     } else {
@@ -92,6 +92,7 @@ export function ViewerScreen({ fileId }: ViewerScreenProps) {
   }
 
   async function handleSubmitInputs() {
+    if (!decision?.sessionId || inputsLoading || !inputsAvailable) return false;
     const accepted = await submit();
     if (accepted) {
       await Promise.all([refresh(), refreshDecision(), refreshDfm()]);
@@ -103,20 +104,7 @@ export function ViewerScreen({ fileId }: ViewerScreenProps) {
     <div className="space-y-0 overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--background-shell)]" ref={containerRef}>
       <ViewerToolbar
         file={viewer.file}
-        onFitModel={() => {
-          setFitMode("model");
-          setFitSequence((value) => value + 1);
-        }}
-        onFitSelection={() => {
-          setFitMode("selection");
-          setFitSequence((value) => value + 1);
-        }}
         onOpenShare={() => setShareDialogOpen(true)}
-        onResetView={() => {
-          resetVisibility();
-          setFitMode("reset");
-          setFitSequence((value) => value + 1);
-        }}
         onToggleFullscreen={() => {
           if (!containerRef.current) return;
           if (document.fullscreenElement) {
@@ -147,6 +135,9 @@ export function ViewerScreen({ fileId }: ViewerScreenProps) {
           <ViewerCanvas
             fitMode={fitMode}
             fitSequence={fitSequence}
+            onFitModel={() => { setFitMode("model"); setFitSequence((n) => n + 1); }}
+            onFitSelection={selectedNodeIds.length ? () => { setFitMode("selection"); setFitSequence((n) => n + 1); } : undefined}
+            onResetView={() => { resetVisibility(); setFitMode("reset"); setFitSequence((n) => n + 1); }}
             hiddenOccurrenceIds={hiddenNodeIds}
             isolatedOccurrenceId={isolatedNodeId}
             onSelectOccurrence={(occurrenceId) => setSelectedNodeIds([occurrenceId])}
@@ -162,7 +153,7 @@ export function ViewerScreen({ fileId }: ViewerScreenProps) {
                 {
                   id: "inputs",
                   label: "Required Inputs",
-                  content: <RequiredInputsPanel error={inputsError} fields={fields} onChange={setValue} onSubmit={handleSubmitInputs} values={values} />,
+                  content: <RequiredInputsPanel error={inputsError} fields={fields} onChange={setValue} onSubmit={handleSubmitInputs} unavailable={!decision || inputsLoading || !inputsAvailable} values={values} />,
                 },
                 { id: "decision", label: "Decision", content: <DecisionPanel decision={decision} /> },
                 { id: "risks", label: "Risks", content: <RisksPanel decision={decision} dfm={report} /> },

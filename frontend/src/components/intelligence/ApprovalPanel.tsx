@@ -19,7 +19,10 @@ export function ApprovalPanel({ decision, onApprove, onReject }: ApprovalPanelPr
   const [busy, setBusy] = React.useState<"approve" | "reject" | null>(null);
   const [error, setError] = React.useState<string | null>(null);
 
-  if (!decision?.approvalRequired) {
+  if (typeof decision?.approvalRequired !== "boolean") {
+    return <Panel title="Approval"><EmptyState description="Approval actions are paused until a current decision is available." title="Approval status unknown" /></Panel>;
+  }
+  if (decision.approvalRequired === false) {
     return <Panel title="Approval"><EmptyState description="Approval actions are not currently required for this file." title="No approval required" /></Panel>;
   }
 
@@ -45,10 +48,10 @@ export function ApprovalPanel({ decision, onApprove, onReject }: ApprovalPanelPr
         <Input onChange={(event) => setReason(event.target.value)} placeholder="Reason" value={reason} />
         {error ? <div className="text-sm text-[var(--status-danger-fg)]">{error}</div> : null}
         <div className="flex gap-3">
-          <Button onClick={() => void handleAction("approve")} variant="primary">
+          <Button disabled={busy !== null} onClick={() => void handleAction("approve")} variant="primary">
             {busy === "approve" ? "Approving..." : "Approve"}
           </Button>
-          <Button onClick={() => void handleAction("reject")} variant="danger">
+          <Button disabled={busy !== null} onClick={() => void handleAction("reject")} variant="danger">
             {busy === "reject" ? "Rejecting..." : "Reject"}
           </Button>
         </div>

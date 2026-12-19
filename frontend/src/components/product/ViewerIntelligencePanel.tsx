@@ -1,3 +1,4 @@
+import { Button } from "@/components/primitives/Button";
 import { Card } from "@/components/primitives/Card";
 import type { DecisionRecord, DfmRecord, RequiredInputRecord } from "@/lib/contracts/ui";
 
@@ -12,6 +13,8 @@ import { StatePanel } from "../intelligence/StatePanel";
 export interface ViewerIntelligencePanelProps {
   decision: DecisionRecord | null;
   decisionError: string | null;
+  decisionLoading: boolean;
+  inputsLoading: boolean;
   dfm: DfmRecord | null;
   dfmError: string | null;
   fields: RequiredInputRecord[];
@@ -19,6 +22,7 @@ export interface ViewerIntelligencePanelProps {
   fileStateMessage: string;
   fileStatus: string;
   inputsError: string | null;
+  onRetryDecision: () => void;
   onApprove: (reason?: string) => Promise<void>;
   onChange: (key: string, value: string) => void;
   onReject: (reason?: string) => Promise<void>;
@@ -31,6 +35,8 @@ export interface ViewerIntelligencePanelProps {
 export function ViewerIntelligencePanel({
   decision,
   decisionError,
+  decisionLoading,
+  inputsLoading,
   dfm,
   dfmError,
   fields,
@@ -38,6 +44,7 @@ export function ViewerIntelligencePanel({
   fileStateMessage,
   fileStatus,
   inputsError,
+  onRetryDecision,
   onApprove,
   onChange,
   onReject,
@@ -46,7 +53,8 @@ export function ViewerIntelligencePanel({
   shareCount,
   values,
 }: ViewerIntelligencePanelProps) {
-  const hasStatus = Boolean(fileStateMessage || decisionError || dfmError);
+  const currentDecision = decisionError || decisionLoading ? null : decision;
+  const hasStatus = Boolean(fileStateMessage || decisionError || decisionLoading || dfmError);
 
   return (
     <div className="space-y-4">
@@ -54,18 +62,24 @@ export function ViewerIntelligencePanel({
         <Card title="Status">
           <div className="space-y-2 text-sm text-[var(--foreground-muted)]">
             {fileStateMessage ? <div>{fileStateMessage}</div> : null}
-            {decisionError ? <div>{decisionError}</div> : null}
+            {decisionLoading ? <div role="status">Checking the current decision…</div> : null}
+            {decisionError ? (
+              <div className="space-y-2">
+                <div role="status">{decisionError}</div>
+                <Button onClick={onRetryDecision} size="sm">Retry decision</Button>
+              </div>
+            ) : null}
             {dfmError ? <div>{dfmError}</div> : null}
           </div>
         </Card>
       ) : null}
-      <StatePanel decision={decision} />
-      <RequiredInputsPanel error={inputsError} fields={fields} onChange={onChange} onSubmit={onSubmit} values={values} />
-      <DecisionPanel decision={decision} />
-      <RisksPanel decision={decision} dfm={dfm} />
+      <StatePanel decision={currentDecision} />
+      <RequiredInputsPanel error={inputsError} fields={fields} onChange={onChange} onSubmit={onSubmit} unavailable={!currentDecision || inputsLoading} values={values} />
+      <DecisionPanel decision={currentDecision} />
+      <RisksPanel decision={currentDecision} dfm={dfm} />
       <DfmReportPanel report={dfm} rerunSupported={rerunSupported} />
       <ActivityEvidencePanel createdAt={fileCreatedAt} shareCount={shareCount} status={fileStatus} />
-      <ApprovalPanel decision={decision} onApprove={onApprove} onReject={onReject} />
+      <ApprovalPanel decision={currentDecision} onApprove={onApprove} onReject={onReject} />
     </div>
   );
 }

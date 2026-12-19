@@ -55,6 +55,13 @@ This document is governed by `docs/v10/00_V10_MASTER_CONSTITUTION.md` and `docs/
 - `GET /api/v1/files/{file_id}/versions`
 - `POST /api/v1/files/{file_id}/new-version`
 
+## STELL.AI Analysis Compatibility
+
+- `GET /api/v1/stell-ai/analysis/{file_id}` and `POST /api/v1/stell-ai/analyze` prefer the runtime's `POST /analyze` after validating authenticated file ownership. The backend falls back to the older runtime GET path only when the configured runtime confirms that POST is absent. The backend sends the canonical file ID and derived tenant ID, and rejects a response with a missing or different file ID.
+- `GET /api/v1/stell-ai/agents` lists native agents where available, or the backend's read-only file analysis adapter for the canonical runtime. `POST /api/v1/stell-ai/agents/run` forwards native requests where available. The fallback accepts `data_analysis_agent` with an owned `file_id`, and returns `status`, `agent_id`, `file_id`, and the real analysis in `result`. It does not interpret arbitrary prompts or execute tools.
+- External references are opt-in: `include_web_context=true` requires an explicit `web_query`. The gateway does not use filenames as external search queries.
+- Knowledge ingestion/search/query, multi-agent orchestration, plugin management, chat and tools have no matching implementation in the canonical runtime. Their public routes preserve compatible runtimes and translate a bare upstream 404 to `501 STELL_AI_FEATURE_UNAVAILABLE` only when the configured runtime's OpenAPI does not declare that operation. A resource 404 on a declared route or an upstream 404 without that confirmation is preserved. They are not aliases for the runtime's separate experience memory.
+
 ## Internal Runtime Minimums
 
 All `internal-runtime` endpoints require the `X-Internal-Token` header. These

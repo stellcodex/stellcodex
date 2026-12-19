@@ -85,7 +85,7 @@ def exchange_code_for_profile(*, code: str, redirect_uri: str) -> GoogleProfile:
     email = str(profile_payload.get("email") or "").strip().lower()
     sub = str(profile_payload.get("sub") or "").strip()
     full_name = str(profile_payload.get("name") or "").strip() or None
-    email_verified = bool(profile_payload.get("email_verified"))
+    email_verified = profile_payload.get("email_verified") is True
     if not email or not sub or not email_verified:
         raise GoogleOAuthError("Google account email is unavailable or unverified")
 

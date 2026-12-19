@@ -77,6 +77,10 @@ export function countOccurrenceNodes(nodes: ViewerNodeRecord[]): number {
   }, 0);
 }
 
+export function viewerAssetsReady(fileStatus: string, jobState: string) {
+  return ["ready", "succeeded"].includes(fileStatus.toLowerCase()) && jobState.toLowerCase() === "succeeded";
+}
+
 export function mapViewerModel(params: {
   file: RawFileDetail;
   status: RawFileStatus;
@@ -101,7 +105,7 @@ export function mapViewerModel(params: {
     };
   }
 
-  if (file.status.toLowerCase() !== "ready" || params.status.state.toLowerCase() !== "succeeded") {
+  if (!viewerAssetsReady(file.status, params.status.state)) {
     return {
       file,
       state: "processing",
