@@ -24,6 +24,11 @@ const btn =
 export function FlatView({ id, name }: { id: string; name: string }) {
   const kind = format(name),
     src = "/api/v1/files/" + encodeURIComponent(id) + "/content";
+  const sw = /\.slddrw$/i.test(name);
+  const [sheets, setSheets] = React.useState<{ name: string; url: string }[]>(
+    [],
+  );
+  const [partial, setPartial] = React.useState(false);
   const [url, setUrl] = React.useState("");
   const [pdf, setPdf] = React.useState<PDFDocumentProxy>();
   const [page, setPage] = React.useState(1);
@@ -49,7 +54,25 @@ export function FlatView({ id, name }: { id: string; name: string }) {
       if (!res.ok) throw Error();
       const bytes = await res.arrayBuffer();
       c.signal.throwIfAborted();
-      if (kind === "pdf") {
+      if (sw) {
+        const { solidDrawing } = await import("./solidFile");
+        const result = await solidDrawing(bytes, c.signal);
+        c.signal.throwIfAborted();
+        const pages = result.sheets.map(({ name, svg }) => ({
+          name,
+          url: URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" })),
+        }));
+        dispose = () =>
+          pages.forEach((sheet) => URL.revokeObjectURL(sheet.url));
+        setSheets(pages);
+        setPartial(result.partial);
+        setPage(
+          Math.max(
+            0,
+            result.sheets.findIndex((s) => s.active),
+          ) + 1,
+        );
+      } else if (kind === "pdf") {
         const lib = await import("pdfjs-dist");
         lib.GlobalWorkerOptions.workerSrc =
           "/readers/pdfjs-dist/build/pdf.worker.min.mjs";
@@ -86,7 +109,7 @@ export function FlatView({ id, name }: { id: string; name: string }) {
       dispose();
       URL.revokeObjectURL(object);
     };
-  }, [kind, name, src]);
+  }, [kind, name, src, sw]);
   React.useEffect(() => {
     if (!pdf) return;
     let active = true,
@@ -115,6 +138,8 @@ export function FlatView({ id, name }: { id: string; name: string }) {
       cancel();
     };
   }, [pdf, page, zoom]);
+  const pageCount = pdf?.numPages ?? sheets.length;
+  const current = sheets[page - 1];
   const unavailable = error || kind === "native";
   return (
     <section className="flex h-full min-h-[350px] flex-col overflow-hidden rounded-xl border border-slate-200">
@@ -123,7 +148,10 @@ export function FlatView({ id, name }: { id: string; name: string }) {
           ← Geri
         </button>
         <strong className="min-w-0 flex-1 truncate">{name}</strong>
-        {pdf && (
+        {current && (
+          <span className="text-sm text-slate-600">{current.name}</span>
+        )}
+        {(pdf || pageCount > 1) && (
           <>
             <button
               className={btn}
@@ -135,10 +163,10 @@ export function FlatView({ id, name }: { id: string; name: string }) {
             >
               Önceki
             </button>
-            {page} / {pdf.numPages}
+            {page} / {pageCount}
             <button
               className={btn}
-              disabled={page === pdf.numPages}
+              disabled={page === pageCount}
               onClick={() => {
                 reset();
                 setPage(page + 1);
@@ -209,8 +237,12 @@ export function FlatView({ id, name }: { id: string; name: string }) {
               ? "Önizleme açılamadı. Dosyayı indirerek inceleyebilirsiniz."
               : "Orijinal dosya saklandı. Bu biçim doğrudan görüntülenemiyor. 3D için STEP, teknik çizim için DXF veya PDF yükleyin."}
           </p>
-        ) : !url && !pdf ? (
-          "Açılıyor…"
+        ) : !url && !pdf && !current ? (
+          sw ? (
+            "Teknik resim tarayıcıda hazırlanıyor…"
+          ) : (
+            "Açılıyor…"
+          )
         ) : (
           <div
             className="pointer-events-none flex h-[94%] w-[94%] items-center justify-center"
@@ -234,7 +266,7 @@ export function FlatView({ id, name }: { id: string; name: string }) {
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 alt={name}
-                src={url}
+                src={current?.url ?? url}
                 onError={() => fail(true)}
                 className={
                   "h-full w-full object-contain " + (dark ? "invert" : "")
@@ -245,13 +277,29 @@ export function FlatView({ id, name }: { id: string; name: string }) {
         )}
       </div>
       <footer className="flex justify-between border-t border-slate-200 px-4 py-2 text-xs text-slate-600">
-        {kind === "drawing"
-          ? "2D çizim · Geometri önizlemesi"
-          : kind === "pdf"
-            ? "PDF"
-            : kind === "image"
-              ? "Görsel"
-              : "CAD"}
+        {sw ? (
+          <span>
+            SolidWorks · 2D {partial && "· Bazı öğeler eksik olabilir"}
+          </span>
+        ) : kind === "drawing" ? (
+          "2D çizim · Geometri önizlemesi"
+        ) : kind === "pdf" ? (
+          "PDF"
+        ) : kind === "image" ? (
+          "Görsel"
+        ) : (
+          "CAD"
+        )}
+        {sw && (
+          <a
+            className="underline"
+            href="/opensw/rights.html"
+            target="_blank"
+            rel="noreferrer"
+          >
+            OpenSW · Kaynak ve lisans
+          </a>
+        )}
         {/\.dwg$/i.test(name) && (
           <a
             href="https://github.com/mlightcad/libredwg-web"

@@ -69,3 +69,23 @@ def assembly():
         out.write(struct.pack('<I4s',len(data),b'BIN\0'))
         out.write(data)
     return missing
+
+
+def drawing():
+    """StellCodex 2026-12-21: export each stored drawing sheet as SVG."""
+    from sldprt.drawing import read_drawing, to_svg
+
+    doc = read_drawing('input.SLDDRW')
+    if not doc.feuilles:
+        raise ValueError('No sheets')
+    with open('output.json', 'wb') as out:
+        out.write(b'[')
+        for i, sheet in enumerate(doc.feuilles):
+            if i:
+                out.write(b',')
+            item = dict(name=sheet.nom, active=sheet.active, svg=to_svg(sheet))
+            out.write(json.dumps(item, ensure_ascii=False).encode())
+            if out.tell() > 64 * 1024**2:
+                raise ValueError('Drawing too large')
+        out.write(b']')
+    return int(bool(doc.non_lus))
