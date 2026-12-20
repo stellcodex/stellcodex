@@ -350,7 +350,9 @@ const checks: Array<[string, () => void | Promise<void>]> = [
     for(const ext of ["DWG","DXF"]) assert.equal(format("a.v1."+ext),"drawing");
     assert.equal(format("x.Pdf"),"pdf");
     assert.equal(format("x.glb"),"mesh");
-    assert.equal(format("x.sldasm"),"native");
+    assert.equal(format("x.sldasm"),"mesh");
+    assert.equal(format("x.SLDPRT"),"mesh");
+    assert.equal(format("x.slddrw"),"native");
     assert.equal(format("x.step"),null);
   }],
   ["sidebar-required-sections", () => {

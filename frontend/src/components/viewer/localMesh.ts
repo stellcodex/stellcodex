@@ -14,6 +14,14 @@ export async function localMesh(id: string, name: string, signal: AbortSignal) {
   );
   if (!res.ok) throw Error();
   const data = await res.arrayBuffer();
+  if (/\.sld(prt|asm)$/i.test(name)) {
+    const { solidFile } = await import("./solidFile");
+    return solidFile(data, name.slice(-6).toUpperCase(), signal);
+  }
+  return parseMesh(data, name);
+}
+
+export async function parseMesh(data: ArrayBuffer, name: string) {
   const manager = new LoadingManager();
   manager.setURLModifier((url) => {
     if (url.startsWith("data:") || url.startsWith("blob:")) return url;
@@ -106,5 +114,5 @@ export async function localMesh(id: string, name: string, signal: AbortSignal) {
     });
   });
   if (!nodes.length) throw Error();
-  return { scene, nodes };
+  return { scene, nodes, skipped: 0 };
 }
