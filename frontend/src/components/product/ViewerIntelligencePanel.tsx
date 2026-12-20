@@ -54,7 +54,7 @@ export function ViewerIntelligencePanel({
         <Card title="Status">
           <div className="space-y-2 text-sm text-[var(--foreground-muted)]">
             {fileStateMessage ? <div>{fileStateMessage}</div> : null}
-            {decisionError ? <div>{decisionError}</div> : null}
+            {decisionError ? <div>Karar hizmetine ulaşılamıyor.</div> : null}
             {dfmError ? <div>{dfmError}</div> : null}
           </div>
         </Card>

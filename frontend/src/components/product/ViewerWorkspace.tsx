@@ -163,7 +163,7 @@ export function ViewerWorkspace({ fileId }: ViewerWorkspaceProps) {
             </div>
           </aside>
 
-          <section className="order-first h-[60dvh] min-w-0 bg-white p-2 xl:order-none xl:h-auto xl:p-4">
+          <section className="order-first h-[60dvh] min-w-0 bg-white p-2 xl:order-none xl:h-[clamp(400px,calc(100dvh-200px),1000px)] xl:sticky xl:top-0 xl:p-4">
             <ViewerCanvas
               fitMode={fitMode}
               fitSequence={fitSequence}
