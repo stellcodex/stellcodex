@@ -70,13 +70,13 @@ export function ViewerUpload({ fixedProject, onAccepted }: { fixedProject?: { id
             </select>
           </label> : null}
           <label className="grid min-w-0 gap-1 text-sm">CAD dosyası
-            <span className="text-xs text-slate-600">STEP / STP (8 MiB) ve ikili STL (1 MiB).</span>
+            <span className="text-xs text-slate-600">STEP / STP (128 MiB, sıkıştırıldığında en fazla 20 MiB) ve ikili STL (1 MiB).</span>
             <input className="max-w-full min-w-0 text-sm" disabled={busy} ref={fileInput} onChange={(event) => { setFile(event.target.files?.[0] ?? null); setReceipt(null); setError(""); }} required type="file" />
           </label>
           <button className="min-h-11 w-fit rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white disabled:opacity-50" disabled={!file || !targetProjectId || busy} type="submit">Yüklemeyi başlat</button>
         </form>
       ) : null}
-      {busy ? <p className="mt-3 text-sm" role="status">{!progress && file && /\.ste?p$/i.test(file.name) ? "STEP modeli hazırlanıyor…" : progress >= 100 ? "Dosya gönderildi. Sunucu yanıtı bekleniyor." : `Dosya gönderiliyor: %${progress}`}</p> : null}
+      {busy ? <p className="mt-3 text-sm" role="status">{!progress && file && /\.ste?p$/i.test(file.name) ? "STEP modeli hazırlanıyor. Büyük modeller birkaç dakika sürebilir…" : progress >= 100 ? "Dosya gönderildi. Sunucu yanıtı bekleniyor." : `Dosya gönderiliyor: %${progress}`}</p> : null}
       {error ? <p className="mt-3 break-words text-sm text-red-800" role="alert">{error}</p> : null}
       {receipt ? <p className="mt-3 text-sm" role="status">Dosya alındı. Model henüz hazır olmayabilir. <Link className="font-semibold underline" href={`/files/${encodeURIComponent(receipt)}`}>Dosyanın durumunu aç</Link></p> : null}
     </section>

@@ -1,5 +1,27 @@
 // Open Cascade runs in a disposable worker, without sending CAD data to a third party.
 importScripts("/occt/occt-import-js.js");
+// Keep each component separate. Simplify only the display mesh, never the STEP file.
+async function reducePreview(meshes, count) {
+  if (!self.MeshoptSimplifier) importScripts("/occt/meshopt_simplifier.js");
+  await MeshoptSimplifier.ready;
+  for (const mesh of meshes) {
+    const indices = mesh.index.array;
+    const target = Math.max(36, 3 * Math.floor(indices.length / 3 * 70000 / count));
+    if (indices.length <= target) continue;
+    const vertices = new Float32Array(mesh.attributes.position.array);
+    // OCCT duplicates vertices at CAD face seams. Weld exact matches within this part.
+    const byPosition = new Map();
+    const welded = Uint32Array.from(indices, i => {
+      const key = vertices[3*i] + "," + vertices[3*i+1] + "," + vertices[3*i+2];
+      if (!byPosition.has(key)) byPosition.set(key, i);
+      return byPosition.get(key);
+    });
+    const [reduced] = MeshoptSimplifier.simplify(welded, vertices, 3, target, 0.005);
+    if (reduced.length) mesh.index.array = reduced;
+  }
+  return meshes.reduce((n, mesh) => n + mesh.index.array.length / 3, 0);
+}
+
 self.onmessage = async ({data}) => {
   try {
     const occt = await occtimportjs({locateFile: name => "/occt/" + name});
@@ -10,7 +32,8 @@ self.onmessage = async ({data}) => {
         linearDeflection: tolerance, angularDeflection: 0.5
       });
       if (!result.success || !result.meshes.length) throw Error();
-      const count = result.meshes.reduce((n,m) => n + m.index.array.length / 3, 0);
+      let count = result.meshes.reduce((n,m) => n + m.index.array.length / 3, 0);
+      if (count > 80000) count = await reducePreview(result.meshes, count);
       if (count > 80000) continue;
       if (!Number.isInteger(count) || !count) throw Error();
       const buffer = new ArrayBuffer(84 + 50 * count);

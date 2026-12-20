@@ -12,8 +12,8 @@ MAX_MESH = 84 + 50 * 80000
 BUCKET = "postgres-cad-v1"
 
 
-def convert(data: bytes, *, original_step: bytes | None = None):
-    limit = MAX_BYTES if original_step is None else MAX_MESH
+def convert(data: bytes, *, original_step: bytes | None = None, step_preview: bool = False):
+    limit = MAX_MESH if step_preview or original_step is not None else MAX_BYTES
     if original_step is not None and (len(original_step) > MAX_STEP or
             not original_step.lstrip().startswith(b"ISO-10303-21;") or
             b"END-ISO-10303-21;" not in original_step[-4096:]):

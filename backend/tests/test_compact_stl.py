@@ -36,3 +36,18 @@ def test_step_preserves_source_and_checks_preview():
         convert(triangle(25), original_step=b"not STEP")
     with pytest.raises(ValueError):
         convert(b"invalid", original_step=step)
+
+
+def test_gzip_step_roundtrip_and_limits(monkeypatch):
+    import gzip
+    from app.services import packed_step
+    data = b"ISO-10303-21;\n" + b"a" * 900000 + b"END-ISO-10303-21;"
+    packed = gzip.compress(data)
+    assert packed_step.inspect_step(packed) == (len(data), data[:8192])
+    assert b"".join(packed_step.unpack(packed)) == data
+    for bad in (packed[:-1], packed + packed, gzip.compress(EICAR_SIGNATURE + data)):
+        with pytest.raises(ValueError):
+            packed_step.inspect_step(bad)
+    monkeypatch.setattr(packed_step, "MAX_SOURCE", 800000)
+    with pytest.raises(ValueError):
+        packed_step.inspect_step(packed)
