@@ -8,6 +8,7 @@ import { usePolling } from "@/lib/hooks/usePolling";
 import { useViewerData } from "@/lib/hooks/useViewerData";
 import type { ViewerModel, ViewerNodeRecord } from "@/lib/contracts/ui";
 import { buildAssembly, loadAssembly } from "../viewer/stepAssembly";
+import { CadMenu, type CadPopup, type Direction } from "../viewer/CadMenu";
 import { ViewerCanvas } from "../viewer/ViewerCanvas";
 
 const button =
@@ -50,9 +51,13 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
   const [hidden, setHidden] = React.useState<string[]>([]);
   const [solo, setSolo] = React.useState<string | null>(null);
   const [search, setSearch] = React.useState("");
+  const [popup, setPopup] = React.useState<CadPopup | null>(null);
+  const close = React.useCallback(() => setPopup(null), []);
+  const viewport = React.useRef<HTMLElement>(null);
   const [fit, setFit] = React.useState({
     mode: "model" as "model" | "selection",
     seq: 0,
+    direction: undefined as Direction | undefined,
   });
   const [full, setFull] = React.useState(false);
   const [expanded, setExpanded] = React.useState(false);
@@ -98,8 +103,8 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
         .toLocaleLowerCase("tr")
         .includes(search.trim().toLocaleLowerCase("tr")),
     );
-  const frame = (mode: "selection" | "model") =>
-    setFit((prev) => ({ mode, seq: prev.seq + 1 }));
+  const frame = (mode: "selection" | "model", direction?: Direction) =>
+    setFit((prev) => ({ mode, direction, seq: prev.seq + 1 }));
   function restore() {
     setHidden([]);
     setSolo(null);
@@ -117,6 +122,67 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
     setSelected(selected === id ? "" : id);
     setSearch("");
   }
+  function openMenu(menu: CadPopup) {
+    if (!menu.views && menu.id && !waiting) {
+      setSelected(menu.id);
+      setSearch("");
+    }
+    setPopup(menu);
+  }
+  React.useEffect(() => {
+    function keys(event: KeyboardEvent) {
+      if (
+        !three ||
+        event.repeat ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        (event.target instanceof HTMLElement &&
+          event.target.closest(
+            "input,textarea,select,button,a,[contenteditable]",
+          ))
+      )
+        return;
+      const rect = viewport.current?.getBoundingClientRect();
+      if (event.code === "Space" && rect) {
+        event.preventDefault();
+        setPopup((prev) =>
+          prev
+            ? null
+            : {
+                x: rect.left + rect.width / 2 - 120,
+                y: rect.top + rect.height / 2 - 110,
+                views: true,
+              },
+        );
+      }
+    }
+    document.addEventListener("keydown", keys);
+    return () => document.removeEventListener("keydown", keys);
+  }, [three]);
+  function isolate() {
+    setSolo(selected);
+    frame("selection");
+  }
+  function hide() {
+    setHidden([...hidden, selected]);
+    setSelected("");
+  }
+  const actions: [string, () => void][] = [];
+  if (popup?.id && active && !waiting) {
+    if (popup.normal)
+      actions.push(["Yüzeye dik bak", () => frame("selection", popup.normal)]);
+    if (multi) {
+      actions.push(["Seçime odaklan", () => frame("selection")]);
+      if (!solo) {
+        actions.push(["Yalnız göster", isolate]);
+        if (hidden.length < parts.length - 1) actions.push(["Gizle", hide]);
+      }
+    }
+    actions.push(["Seçimi kaldır", () => setSelected("")]);
+  }
+  if (hidden.length || solo) actions.push(["Tümünü göster", restore]);
+  actions.push(["Sığdır", () => frame("model")]);
   async function fullscreen() {
     if (expanded) {
       setExpanded(false);
@@ -220,8 +286,10 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
             )}
           </aside>
         )}
-        <section className="relative min-h-0 min-w-0 flex-1">
+        <section ref={viewport} className="relative min-h-0 min-w-0 flex-1">
           <ViewerCanvas
+            direction={fit.direction}
+            onPopup={openMenu}
             viewer={{ ...viewer, nodes }}
             assembly={assembly?.scene}
             selectedOccurrenceIds={selected ? [selected] : []}
@@ -232,7 +300,23 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
             fitMode={fit.mode}
             fitSequence={fit.seq}
           />
-          {active && multi && (
+          {popup && (
+            <CadMenu
+              popup={popup}
+              close={close}
+              actions={actions}
+              title={
+                popup.id && active && !waiting
+                  ? String(parts.indexOf(active) + 1).padStart(2, "0") +
+                    " · " +
+                    active.label
+                  : "Model"
+              }
+              orient={(d) => frame("model", d)}
+              showViews={() => setPopup({ ...popup, views: true })}
+            />
+          )}
+          {!popup && active && multi && (
             <div className="absolute inset-x-2 bottom-4 mx-auto flex w-fit max-w-full flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-white p-1 shadow-md">
               <button className={button} onClick={() => frame("selection")}>
                 Seçime odaklan
@@ -243,23 +327,11 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
                 </button>
               ) : (
                 <>
-                  <button
-                    className={button}
-                    onClick={() => {
-                      setSolo(selected);
-                      frame("selection");
-                    }}
-                  >
+                  <button className={button} onClick={isolate}>
                     Yalnız göster
                   </button>
                   {hidden.length < parts.length - 1 && (
-                    <button
-                      className={button}
-                      onClick={() => {
-                        setHidden([...hidden, selected]);
-                        setSelected("");
-                      }}
-                    >
+                    <button className={button} onClick={hide}>
                       Gizle
                     </button>
                   )}
