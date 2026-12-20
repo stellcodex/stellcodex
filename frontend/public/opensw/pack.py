@@ -12,5 +12,5 @@ with ZipFile('source.zip','w',ZIP_DEFLATED) as z:
         for f in sorted(Path(folder).rglob('*')):
             if f.is_file() and '__pycache__' not in f.parts:
                 z.write(f)
-    for f in ['LICENSE','NOTICE','MPL.txt','rights.html','worker.js','convert.py','pack.py','pyproject.toml','README.md']:
+    for f in ['LICENSE','NOTICE','MPL.txt','rights.html','worker.js','convert.py','pack.py','tests84.py','pyproject.toml','README.md']:
         z.write(f)
