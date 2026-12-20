@@ -51,3 +51,24 @@ select {
   border-radius: 999px;
   background-clip: padding-box;
 }
+
+:where(button, summary, a[href], [role="button"], select, input:not([type=hidden]), textarea) {
+  min-height: 44px;
+  min-width: 44px;
+}
+@layer base { a[href] { display: inline-flex; align-items: center; overflow-wrap: anywhere; } }
+input, select, textarea { font-size: 16px; max-width: 100%; }
+:focus-visible { outline: 3px solid #08798a; outline-offset: 2px; }
+.action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: #075e57;
+  color: white;
+  padding: 12px 20px;
+  border-radius: 12px;
+  font-weight: 600;
+}
+.action:hover { background: #134e4a; }
+button:disabled { cursor: not-allowed; }

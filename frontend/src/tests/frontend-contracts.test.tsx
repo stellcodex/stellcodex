@@ -280,6 +280,10 @@ const checks: Array<[string, () => void | Promise<void>]> = [
   const authSource = fs.readFileSync(path.join(frontendRoot, "lib", "server", "auth.ts"), "utf8");
   const proxySource = fs.readFileSync(path.join(frontendRoot, "proxy.ts"), "utf8");
   assert.equal(rootPageSource.includes('"/sign-in"') || rootPageSource.includes("SIGN_IN_ROUTE"), true);
+  assert.equal(rootPageSource.includes("redirect("), false);
+  assert.match(rootPageSource, /href="\/ornek-cad"/);
+  assert.equal(sanitizeNextPath("/login"), null);
+  assert.equal(sanitizeNextPath("/\\example.org"), null);
   assert.equal(rootPageSource.includes('"/settings"'), false);
   assert.equal(authSource.includes('redirect("/settings")'), false);
   assert.equal(authSource.includes("SIGN_IN_ROUTE"), true);

@@ -102,7 +102,7 @@ export function ViewerWorkspace({ fileId }: ViewerWorkspaceProps) {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-[12px] border border-[#eeeeee] bg-white" ref={containerRef}>
+    <div className="flex h-full min-h-0 flex-col overflow-y-auto rounded-[12px] border border-[#eeeeee] bg-white" ref={containerRef}>
       <ViewerToolbar
         file={viewer.file}
         onFitModel={() => {
@@ -130,8 +130,8 @@ export function ViewerWorkspace({ fileId }: ViewerWorkspaceProps) {
         }}
       />
 
-      <div className="min-h-0 flex-1 overflow-x-auto">
-        <div className="grid min-h-full min-w-[1240px] grid-cols-[320px_minmax(0,1fr)_420px]">
+      <div className="min-h-[65dvh] flex-1 xl:min-h-0 xl:overflow-auto">
+        <div className="grid min-h-full grid-cols-1 xl:grid-cols-[240px_minmax(0,1fr)_300px]">
           <aside className="min-h-0 border-r border-[#eeeeee] bg-white">
             <div className="flex h-full min-h-0 flex-col gap-4 px-4 py-4">
               <Card title="Assembly">
@@ -163,7 +163,7 @@ export function ViewerWorkspace({ fileId }: ViewerWorkspaceProps) {
             </div>
           </aside>
 
-          <section className="min-h-0 bg-white p-4">
+          <section className="order-first h-[60dvh] min-w-0 bg-white p-2 xl:order-none xl:h-auto xl:p-4">
             <ViewerCanvas
               fitMode={fitMode}
               fitSequence={fitSequence}

@@ -1,133 +1,236 @@
 "use client";
 
-import * as React from "react";
-import { useRouter } from "next/navigation";
-
-import { Button } from "@/components/primitives/Button";
-import { Card } from "@/components/primitives/Card";
-import { Input } from "@/components/primitives/Input";
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
 import { login } from "@/lib/api/auth";
-import { getApiBase } from "@/lib/api/fetch";
+import { ApiError, apiJson, getApiBase } from "@/lib/api/fetch";
+
+const titles = {
+  login: "Giriş yap",
+  register: "Kayıt ol",
+  "forgot-password": "Sıfırlama bağlantısı gönder",
+  "reset-password": "Yeni şifre belirle",
+};
 
 export interface SignInScreenProps {
   authCode?: string | null;
   nextPath: string;
+  mode?: keyof typeof titles;
+  token?: string;
 }
 
-function resolveAuthMessage(authCode?: string | null) {
-  if (!authCode) return null;
-  if (authCode === "google-denied") return "Google sign-in was cancelled.";
-  if (authCode === "google-state") return "Google sign-in could not verify the session.";
-  if (authCode === "google-failed") return "Google sign-in failed.";
-  if (authCode === "google-missing") return "Google sign-in callback was incomplete.";
-  return null;
+function Spinner() {
+  return (
+    <span
+      aria-hidden
+      className="inline-block size-4 animate-spin rounded-full border-2 border-current border-r-transparent"
+    />
+  );
 }
 
-export function SignInScreen({ authCode, nextPath }: SignInScreenProps) {
-  const router = useRouter();
-  const [email, setEmail] = React.useState("");
-  const [password, setPassword] = React.useState("");
-  const [message, setMessage] = React.useState<string | null>(resolveAuthMessage(authCode));
-  const googleNavigation = React.useRef(false);
-  const [googleStarting, setGoogleStarting] = React.useState(false);
-  const [isPending, startTransition] = React.useTransition();
+export function SignInScreen({
+  authCode,
+  nextPath,
+  mode = "login",
+  token,
+}: SignInScreenProps) {
+  const [visible, setVisible] = useState(false);
+  const [error, setError] = useState(
+    authCode === "google-denied"
+      ? "Google ile giriş iptal edildi."
+      : authCode
+        ? "Google ile giriş tamamlanamadı. Tekrar deneyin."
+        : "",
+  );
+  const [busy, setBusy] = useState<"email" | "google" | null>(null);
+  const [success, setSuccess] = useState("");
+  const locked = useRef(false);
+  const reset = mode === "reset-password";
+  const forgot = mode === "forgot-password";
+  const query = new URLSearchParams({ next: nextPath }).toString();
 
-  React.useEffect(() => {
-    const restore = (event: PageTransitionEvent) => {
-      if (!event.persisted) return;
-      googleNavigation.current = false;
-      setGoogleStarting(false);
-    };
+  useEffect(() => {
+    function restore() {
+      locked.current = false;
+      setBusy(null);
+    }
     window.addEventListener("pageshow", restore);
     return () => window.removeEventListener("pageshow", restore);
   }, []);
 
-  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (googleNavigation.current) return;
-    setMessage(null);
-
+  async function submit(form: HTMLFormElement | null) {
+    if (locked.current) return;
+    locked.current = true;
+    setError("");
+    setBusy(form ? "email" : "google");
     try {
-      await login(email.trim(), password);
-      setPassword("");
-      startTransition(() => {
-        router.push(nextPath);
-        router.refresh();
-      });
-    } catch (caughtError) {
-      setMessage(caughtError instanceof Error ? caughtError.message : "Sign-in failed.");
+      if (!form) {
+        window.location.assign(getApiBase() + "/auth/google/start?" + query);
+        return;
+      }
+      const data = new FormData(form);
+      const email = String(data.get("email") ?? "").trim();
+      const password = String(data.get("password") ?? "");
+      if (mode === "login") await login(email, password);
+      else {
+        await apiJson("/auth/" + mode, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(
+            reset
+              ? { token, new_password: password }
+              : forgot
+                ? { email }
+                : { email, password },
+          ),
+        });
+      }
+      if (!forgot && !reset) {
+        window.location.replace(nextPath);
+        return;
+      }
+      setSuccess(
+        forgot
+          ? "Bu adres kayıtlıysa şifre yenileme bağlantısı e-postanıza gönderilecek."
+          : "Şifreniz değiştirildi. Yeni şifrenizle giriş yapabilirsiniz.",
+      );
+    } catch (cause) {
+      setError(
+        cause instanceof ApiError && [400, 401, 422].includes(cause.status)
+          ? reset
+            ? "Bağlantı geçersiz veya süresi dolmuş. Yeni bir bağlantı isteyin."
+            : mode === "register"
+              ? "Kayıt tamamlanamadı. E-postanızı kontrol edin veya mevcut hesabınızla giriş yapın."
+              : forgot
+                ? "E-posta adresinizi kontrol edin."
+                : "E-posta veya şifre hatalı."
+          : "İşlem tamamlanamadı. Bağlantınızı kontrol edip tekrar deneyin.",
+      );
     }
+    locked.current = false;
+    setBusy(null);
   }
 
-  function handleGoogleSignIn() {
-    if (googleNavigation.current) return;
-    googleNavigation.current = true;
-    setGoogleStarting(true);
-    setMessage(null);
-    const search = new URLSearchParams({ next: nextPath });
-    try {
-      window.location.assign(`${getApiBase()}/auth/google/start?${search.toString()}`);
-    } catch {
-      googleNavigation.current = false;
-      setGoogleStarting(false);
-      setMessage("Could not open Google. Try again.");
-    }
-  }
-
+  const field = "w-full rounded-xl border border-slate-400 px-3";
   return (
-    <main className="min-h-screen bg-white px-4 py-10">
-      <div className="mx-auto max-w-[900px] space-y-6">
-        <div className="space-y-2">
-          <div className="text-[18px] font-semibold text-[var(--foreground-strong)]">STELLCODEX</div>
-          <p className="text-sm leading-5 text-[var(--foreground-muted)]">
-            Sign in to continue to the workspace.
-          </p>
-        </div>
-
-        <Card title="Sign in">
-          <div className="space-y-4">
-            <form className="space-y-4" onSubmit={(event) => void handleSubmit(event)}>
-              <div className="space-y-2">
-                <label className="text-sm font-medium text-[var(--foreground-strong)]" htmlFor="sign-in-email">
-                  Email
-                </label>
-                <Input
+    <main className="mx-auto max-w-md px-4 py-10">
+      <div className="space-y-5 rounded-2xl border border-slate-200 p-5 shadow-sm sm:p-8">
+        <h1 className="text-2xl font-bold">{titles[mode]}</h1>
+        {mode === "login" && (
+          <p>Projelerinize ve dosyalarınıza erişmek için giriş yapın.</p>
+        )}
+        {success ? (
+          <p role="status">{success}</p>
+        ) : reset && !token ? (
+          <p>Şifre yenileme bağlantısı eksik.</p>
+        ) : (
+          <form
+            className="space-y-4"
+            aria-busy={!!busy}
+            onSubmit={(event) => {
+              event.preventDefault();
+              void submit(event.currentTarget);
+            }}
+          >
+            {!reset && (
+              <label className="grid gap-2">
+                E-posta
+                <input
+                  className={field}
+                  type="email"
+                  name="email"
+                  required
                   autoComplete="email"
-                  id="sign-in-email"
-                  onChange={(event) => setEmail(event.target.value)}
-                  placeholder="engineer@example.com"
-                  value={email}
                 />
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-sm font-medium text-[var(--foreground-strong)]" htmlFor="sign-in-password">
-                  Password
+              </label>
+            )}
+            {!forgot && (
+              <div>
+                <label htmlFor="password">
+                  {reset ? "Yeni şifre" : "Şifre"}
                 </label>
-                <Input
-                  autoComplete="current-password"
-                  id="sign-in-password"
-                  onChange={(event) => setPassword(event.target.value)}
-                  placeholder="Password"
-                  type="password"
-                  value={password}
-                />
+                <div className="relative mt-2">
+                  <input
+                    className={field + " pr-12"}
+                    id="password"
+                    type={visible ? "text" : "password"}
+                    required
+                    name="password"
+                    minLength={mode === "login" ? 1 : 6}
+                    autoComplete={
+                      mode === "login" ? "current-password" : "new-password"
+                    }
+                  />
+                  <button
+                    className="absolute inset-y-0 right-0 grid place-items-center"
+                    type="button"
+                    aria-label={visible ? "Şifreyi gizle" : "Şifreyi göster"}
+                    onClick={() => setVisible(!visible)}
+                  >
+                    <svg
+                      width="22"
+                      height="22"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      aria-hidden
+                    >
+                      <path d="M2 12Q12 -3 22 12Q12 27 2 12Z" />
+                      <circle cx="12" cy="12" r="3" />
+                      {visible && <path d="M3 3L21 21" />}
+                    </svg>
+                  </button>
+                </div>
+                {mode !== "login" && (
+                  <p className="mt-1 text-slate-600">
+                    En az 6 karakter kullanın.
+                  </p>
+                )}
               </div>
-
-              <div className="flex flex-wrap gap-2">
-                <Button disabled={isPending || googleStarting} size="sm" type="submit" variant="primary">
-                  {isPending ? "Signing in..." : "Sign in"}
-                </Button>
-                <Button disabled={isPending || googleStarting} onClick={handleGoogleSignIn} size="sm" type="button" variant="secondary">
-                  {googleStarting ? "Opening Google..." : "Continue with Google"}
-                </Button>
-              </div>
-            </form>
-
-            {nextPath !== "/dashboard" ? <div className="text-sm text-[var(--foreground-muted)]">Next: {nextPath}</div> : null}
-            {message ? <div className="text-sm text-[var(--foreground-default)]">{message}</div> : null}
-          </div>
-        </Card>
+            )}
+            {error && (
+              <p role="alert" className="text-red-800">
+                {error}
+              </p>
+            )}
+            <button className="action w-full" type="submit" disabled={!!busy}>
+              {busy === "email" ? (
+                <>
+                  <Spinner /> Lütfen bekleyin…
+                </>
+              ) : (
+                titles[mode]
+              )}
+            </button>
+            {mode === "login" && (
+              <button
+                disabled={!!busy}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-400 font-semibold"
+                type="button"
+                onClick={() => void submit(null)}
+              >
+                {busy === "google" ? (
+                  <>
+                    <Spinner /> Google açılıyor…
+                  </>
+                ) : (
+                  "Google ile devam et"
+                )}
+              </button>
+            )}
+          </form>
+        )}
+        <div className="flex flex-wrap justify-between gap-x-3 font-semibold text-teal-800">
+          {(mode === "login" || (reset && !success)) && (
+            <Link href="/forgot-password">Şifremi unuttum</Link>
+          )}
+          {mode === "login" ? (
+            <Link href={"/register?" + query}>Kayıt ol</Link>
+          ) : (
+            <Link href={"/sign-in?" + query}>Giriş yap</Link>
+          )}
+        </div>
       </div>
     </main>
   );

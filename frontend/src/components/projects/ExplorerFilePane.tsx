@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import * as React from "react";
 import { getFile } from "@/lib/api/files";
@@ -62,7 +63,7 @@ export function ExplorerFilePane({ files, onShare }: {
         <h2 className="min-w-0 break-words text-sm font-semibold">{selected.originalFilename}</h2>
         <button autoFocus className="rounded border border-slate-300 bg-white px-3 py-2 text-sm" onClick={() => setExpanded(null)} type="button">Dosya listesine dön</button>
       </div>
-      <img alt="Büyük dosya önizlemesi" className="max-h-[65dvh] min-h-36 w-full rounded bg-white object-contain" decoding="async" onError={() => { setExpanded(null); setPreviewFailed(selected.fileId); }} src={thumbnail} />
+      <Image unoptimized width={960} height={720} alt="Büyük dosya önizlemesi" className="max-h-[65dvh] min-h-36 w-full rounded bg-white object-contain" decoding="async" onError={() => { setExpanded(null); setPreviewFailed(selected.fileId); }} src={thumbnail} />
     </section>;
   }
   return (
@@ -93,7 +94,7 @@ export function ExplorerFilePane({ files, onShare }: {
           <div className="mt-2 grid gap-2 text-sm">
             <p className="break-words font-medium">{selected.originalFilename}</p>
             <p className="text-xs text-slate-600">{formatLabel(selected.originalFilename)} · {fileDate(selected.createdAt)} · {fileSize(item?.size_bytes)}</p>
-            {thumbnail ? <button className="grid gap-1 rounded border border-slate-200 bg-white p-1 text-xs underline" onClick={() => setExpanded(selected.fileId)} type="button"><img alt="" className="max-h-40 w-full rounded bg-white object-contain" decoding="async" onError={() => setPreviewFailed(selected.fileId)} src={thumbnail} />Önizlemeyi büyüt</button> : null}
+            {thumbnail ? <button className="grid gap-1 rounded border border-slate-200 bg-white p-1 text-xs underline" onClick={() => setExpanded(selected.fileId)} type="button"><Image unoptimized width={240} height={160} alt="" className="max-h-40 w-full rounded bg-white object-contain" decoding="async" onError={() => setPreviewFailed(selected.fileId)} src={thumbnail} />Önizlemeyi büyüt</button> : null}
             {!resolved ? <p className="text-xs text-slate-600" role="status">Dosya bilgileri getiriliyor…</p>
               : !item ? <p className="text-xs text-slate-600" role="status">Dosya bilgileri alınamadı.</p>
               : !thumbnail ? <p className="text-xs text-slate-600">Küçük önizleme yok.</p> : null}

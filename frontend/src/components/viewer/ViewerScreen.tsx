@@ -126,7 +126,7 @@ export function ViewerScreen({ fileId }: ViewerScreenProps) {
           }
         }}
       />
-      <div className="grid min-h-[calc(100vh-13rem)] grid-cols-[320px_minmax(0,1fr)_420px]">
+      <div className="grid min-h-[calc(100vh-13rem)] grid-cols-1 xl:grid-cols-[240px_minmax(0,1fr)_300px]">
         <aside className="border-r border-[var(--border-muted)] bg-[var(--background-surface)] px-4 py-4">
           <div className="space-y-4">
             <TreeSearch onChange={setSearchQuery} value={searchQuery} />
@@ -143,7 +143,7 @@ export function ViewerScreen({ fileId }: ViewerScreenProps) {
             />
           </div>
         </aside>
-        <section className="bg-[var(--background-shell)] p-4">
+        <section className="order-first min-h-[55dvh] min-w-0 xl:order-none bg-[var(--background-shell)] p-4">
           <ViewerCanvas
             fitMode={fitMode}
             fitSequence={fitSequence}

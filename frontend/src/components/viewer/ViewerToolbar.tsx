@@ -25,10 +25,10 @@ export function ViewerToolbar({
   onToggleFullscreen,
 }: ViewerToolbarProps) {
   return (
-    <div className="flex flex-col gap-4 border-b border-[#eeeeee] bg-white px-4 py-4 lg:flex-row lg:items-center lg:justify-between">
-      <div className="space-y-1">
+    <div className="flex shrink-0 flex-col gap-4 border-b border-[#eeeeee] bg-white px-4 py-4 lg:flex-row lg:items-center lg:justify-between">
+      <div className="min-w-0 space-y-1 wrap-anywhere">
         <div className="text-[18px] font-semibold text-[var(--foreground-strong)]">{file.originalName}</div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <FileStatusBadge status={file.status} />
           <span className="text-sm text-[var(--foreground-muted)]">{file.fileId}</span>
         </div>

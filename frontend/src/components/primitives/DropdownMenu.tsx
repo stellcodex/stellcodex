@@ -19,7 +19,7 @@ export interface DropdownMenuProps {
 export function DropdownMenu({ className, items, label }: DropdownMenuProps) {
   return (
     <details className={cn("relative", className)}>
-      <summary className="list-none cursor-pointer rounded-[12px] border border-[#eeeeee] bg-white px-3 py-2 text-sm text-[var(--foreground-default)]">
+      <summary className="max-w-[45vw] truncate list-none cursor-pointer rounded-[12px] border border-[#eeeeee] bg-white px-3 py-2 text-sm text-[var(--foreground-default)]">
         {label}
       </summary>
       <div className="absolute right-0 z-[var(--z-dropdown)] mt-2 min-w-40 rounded-[12px] border border-[#eeeeee] bg-white p-1">

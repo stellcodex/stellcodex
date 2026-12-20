@@ -58,7 +58,7 @@ export function ProjectsScreen() {
             </form>
           ) : null}
           <details className="rounded border border-slate-200 p-2 text-sm">
-            <summary className="cursor-pointer">Sırala ve filtrele</summary>
+            <summary className="cursor-pointer py-3">Sırala ve filtrele</summary>
             <div className="mt-2 flex flex-wrap gap-2">
               <select aria-label="Duruma göre filtrele" className="rounded border border-slate-300 p-2" onChange={(event) => filters.setProjectStatus(event.target.value)} value={filters.projectStatus}>
                 <option value="all">Tüm durumlar</option><option value="ready">Hazır</option><option value="failed">Başarısız</option><option value="queued">Sırada</option><option value="processing">İşleniyor</option>

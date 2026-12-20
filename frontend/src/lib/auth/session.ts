@@ -44,7 +44,7 @@ export function sanitizeNextPath(value: string | null | undefined) {
       ? new URL(candidate).pathname
       : candidate;
     if (!normalized.startsWith("/") || normalized.startsWith("//")) return null;
-    if (normalized.startsWith(SIGN_IN_ROUTE)) return null;
+    if (normalized.includes("\\") || normalized.startsWith("/login") || normalized.startsWith(SIGN_IN_ROUTE)) return null;
     return normalized;
   } catch {
     return null;
