@@ -1,0 +1,100 @@
+import {
+  Group,
+  LoadingManager,
+  Mesh,
+  MeshStandardMaterial,
+  DoubleSide,
+} from "three";
+import type { ViewerNodeRecord } from "@/lib/contracts/ui";
+
+export async function localMesh(id: string, name: string, signal: AbortSignal) {
+  const res = await fetch(
+    "/api/v1/files/" + encodeURIComponent(id) + "/content",
+    { signal },
+  );
+  if (!res.ok) throw Error();
+  const data = await res.arrayBuffer();
+  const manager = new LoadingManager();
+  manager.setURLModifier((url) => {
+    if (url.startsWith("data:") || url.startsWith("blob:")) return url;
+    throw Error("Harici kaynak");
+  });
+  const scene = new Group();
+  switch (name.split(".").pop()?.toLowerCase()) {
+    case "ply": {
+      const { PLYLoader } =
+        await import("three/examples/jsm/loaders/PLYLoader.js");
+      const g = new PLYLoader(manager).parse(data);
+      if (!g.index) throw Error();
+      g.computeVertexNormals();
+      scene.add(
+        new Mesh(
+          g,
+          new MeshStandardMaterial({
+            side: DoubleSide,
+            vertexColors: !!g.attributes.color,
+          }),
+        ),
+      );
+      break;
+    }
+    case "3mf": {
+      const { ThreeMFLoader } =
+        await import("three/examples/jsm/loaders/3MFLoader.js");
+      scene.add(new ThreeMFLoader(manager).parse(data));
+      break;
+    }
+    case "amf": {
+      const { AMFLoader } =
+        await import("three/examples/jsm/loaders/AMFLoader.js");
+      scene.add(new AMFLoader(manager).parse(data));
+      break;
+    }
+    case "fbx": {
+      const { FBXLoader } =
+        await import("three/examples/jsm/loaders/FBXLoader.js");
+      scene.add(new FBXLoader(manager).parse(data, ""));
+      break;
+    }
+    case "3ds": {
+      const { TDSLoader } =
+        await import("three/examples/jsm/loaders/TDSLoader.js");
+      scene.add(new TDSLoader(manager).parse(data, ""));
+      break;
+    }
+    default: {
+      const { GLTFLoader } =
+        await import("three/examples/jsm/loaders/GLTFLoader.js");
+      scene.add((await new GLTFLoader(manager).parseAsync(data, "")).scene);
+    }
+  }
+  const nodes: ViewerNodeRecord[] = [];
+  scene.traverse((o) => {
+    if (!(o instanceof Mesh) || !o.geometry.attributes.position?.count) return;
+    const label = o.name || o.parent?.name || name;
+    const id = "mesh_" + nodes.length;
+    o.name = id;
+    if (
+      !Array.isArray(o.material) &&
+      !(o.material instanceof MeshStandardMaterial)
+    ) {
+      o.material = new MeshStandardMaterial({
+        color: o.material.color,
+        map: o.material.map,
+        side: DoubleSide,
+      });
+    }
+    nodes.push({
+      id,
+      partId: id,
+      occurrenceId: id,
+      label,
+      kind: "part",
+      partCount: 1,
+      gltfNodes: [id],
+      children: [],
+    });
+  });
+  if (!nodes.length) throw Error();
+  return { scene, nodes };
+}

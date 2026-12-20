@@ -149,7 +149,7 @@ function ModelScene({
   fitSequence: number;
   fitMode: "model" | "selection" | "reset" | null;
 }) {
-  const gltf = useLoader(GLTFLoader, modelUrl);
+  const [gltf] = useLoader(GLTFLoader, assembly ? [] : [modelUrl]);
   const source = assembly ?? gltf.scene;
   const scene = React.useMemo(() => {
     const copy = source.clone(true);
@@ -468,7 +468,7 @@ export function ViewerCanvas({
     );
   }
 
-  if (!viewer.modelUrl) {
+  if (!viewer.modelUrl && !assembly) {
     return (
       <ErrorState
         description="GLTF content is missing for this viewer session."
@@ -495,7 +495,7 @@ export function ViewerCanvas({
             fitSequence={fitSequence}
             hiddenOccurrenceIds={hiddenOccurrenceIds}
             isolatedOccurrenceId={isolatedOccurrenceId}
-            modelUrl={viewer.modelUrl}
+            modelUrl={viewer.modelUrl ?? ""}
             nodes={viewer.nodes}
             onSelectOccurrence={onSelectOccurrence}
             selectedOccurrenceIds={selectedOccurrenceIds}

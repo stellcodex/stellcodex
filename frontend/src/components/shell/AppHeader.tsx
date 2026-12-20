@@ -29,7 +29,7 @@ function getRouteContext(pathname: string) {
 
   if (segments[0] === "viewer") {
     return {
-      title: "Viewer",
+      title: "Dosya görünümü",
     };
   }
 
@@ -41,7 +41,7 @@ function getRouteContext(pathname: string) {
 
   if (segments[0] === "files" && segments[1] && segments[2] === "viewer") {
     return {
-      title: "Viewer",
+      title: "Dosya görünümü",
     };
   }
 
