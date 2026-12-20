@@ -1,6 +1,7 @@
 """Email + password authentication: register, login, invite."""
 from __future__ import annotations
 
+import logging
 import secrets
 from datetime import datetime, timedelta
 
@@ -23,7 +24,7 @@ from app.services.auth_access import (
     user_is_active,
     verify_password,
 )
-from app.services.email import send_welcome, send_invite, send_password_reset
+from app.services.email import RESEND_API_KEY, send_welcome, send_invite, send_password_reset
 
 router = APIRouter(tags=["users"])
 
@@ -224,10 +225,12 @@ class ResetPasswordIn(BaseModel):
 @router.post("/auth/forgot-password", status_code=200)
 def forgot_password(data: ForgotPasswordIn, db: Session = Depends(get_db)):
     """Token üretir ve email ile gönderir. Kullanıcı yoksa da 200 döner (enumeration koruması)."""
-    user = db.query(User).filter(User.email == data.email).first()
+    # Return a global outage before lookup to avoid disclosing account membership.
+    if not RESEND_API_KEY:
+        raise HTTPException(status_code=503, detail="Password recovery temporarily unavailable")
+    user = db.query(User).filter(User.email == normalize_email(data.email)).first()
     if user:
         token = secrets.token_urlsafe(32)
-        token_hash = secrets.token_hex(32)  # store a hash, send the raw token
         import hashlib
         token_hash = hashlib.sha256(token.encode()).hexdigest()[:64]
         prt = PasswordResetToken(
@@ -237,11 +240,9 @@ def forgot_password(data: ForgotPasswordIn, db: Session = Depends(get_db)):
         )
         db.add(prt)
         db.commit()
-        try:
-            send_password_reset(user.email, token)
-        except Exception:
-            pass
-    return {"ok": True, "detail": "Şifre sıfırlama linki email adresinize gönderildi."}
+        if not send_password_reset(user.email, token):
+            logging.getLogger(__name__).error("Password reset email delivery failed")
+    return {"ok": True, "detail": "Şifre sıfırlama isteği alındı."}
 
 
 @router.post("/auth/reset-password", status_code=200)

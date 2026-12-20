@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     bootstrap_admin_email: str | None = Field(default=None, validation_alias="BOOTSTRAP_ADMIN_EMAIL")
     bootstrap_admin_token: str | None = Field(default=None, validation_alias="BOOTSTRAP_ADMIN_TOKEN")
 
+    resend_api_key: str = Field(default="", validation_alias="RESEND_API_KEY", repr=False)
+    email_from: str = Field(default="Stellcodex <noreply@stellcodex.com>", validation_alias="EMAIL_FROM")
+
     # Auth/session
     site_url: str | None = Field(default=None, validation_alias=AliasChoices("SITE_URL", "APP_URL"))
     auth_session_cookie_name: str = Field(default="stellcodex_session", validation_alias="AUTH_SESSION_COOKIE_NAME")

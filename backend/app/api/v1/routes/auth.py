@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -46,7 +47,7 @@ def _google_callback_url(request: Request) -> str:
 
 def _safe_redirect_path(value: str | None) -> str:
     candidate = str(value or "/dashboard").strip() or "/dashboard"
-    if not candidate.startswith("/") or candidate.startswith("//"):
+    if not candidate.startswith("/") or candidate.startswith("//") or "\\" in candidate:
         return "/dashboard"
     return candidate
 
@@ -144,14 +145,15 @@ def google_callback(
             google_sub=profile["sub"],
             full_name=profile.get("full_name"),
         )
-    except Exception:
+    except Exception as exc:
+        logging.getLogger(__name__).error("Google callback failed (%s)", type(exc).__name__)
         response = RedirectResponse(url=_sign_in_error_url(request, "google-failed", redirect_to), status_code=status.HTTP_302_FOUND)
         _clear_google_state_cookie(response, secure=secure)
         clear_session_cookie(response, secure=secure)
         return response
 
     token = create_user_token(str(user.id), user.role, ttl_minutes=settings.auth_session_ttl_minutes)
-    response = RedirectResponse(url=f"{_base_site_url(request)}{redirect_to}", status_code=status.HTTP_302_FOUND)
+    response = RedirectResponse(url=redirect_to, status_code=status.HTTP_302_FOUND)
     _clear_google_state_cookie(response, secure=secure)
     set_session_cookie(response, token, secure=secure)
     return response
