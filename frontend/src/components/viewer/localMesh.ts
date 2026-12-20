@@ -17,6 +17,11 @@ export async function localMesh(id: string, name: string, signal: AbortSignal) {
   const manager = new LoadingManager();
   manager.setURLModifier((url) => {
     if (url.startsWith("data:") || url.startsWith("blob:")) return url;
+    // 3DS stores texture filenames separately. Keep geometry without fetching
+    // external paths supplied by the file. White preserves the diffuse colour.
+    if (/\.3ds$/i.test(name)) {
+      return "data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACwAAAAAAQABAAACAkQBADs=";
+    }
     throw Error("Harici kaynak");
   });
   const scene = new Group();
