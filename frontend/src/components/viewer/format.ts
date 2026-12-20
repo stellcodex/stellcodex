@@ -6,7 +6,7 @@ export function format(name: string) {
     )
   )
     return "image";
-  if (["dxf", "dwg"].includes(ext)) return "drawing";
+  if (["dxf", "dwg", "slddrw"].includes(ext)) return "drawing";
   if (ext === "pdf") return "pdf";
   if (
     [
@@ -24,7 +24,6 @@ export function format(name: string) {
     return "mesh";
   if (
     [
-      "slddrw",
       "ipt",
       "iam",
       "prt",

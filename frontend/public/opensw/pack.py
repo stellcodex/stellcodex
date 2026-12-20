@@ -2,8 +2,8 @@
 """Repack extracted sources with Python 3: python pack.py.
 Serve this directory at /opensw/ and the npm pyodide@0.29.5 distribution
 at /readers/python/. Start a classic Worker('/opensw/worker.js'), send
-{extension:'SLDPRT' or 'SLDASM', bytes:ArrayBuffer}. The response bytes
-are STEP or GLB respectively. Use one fresh worker per input, then terminate.
+{extension:'SLDPRT', 'SLDASM' or 'SLDDRW', bytes:ArrayBuffer}. The response bytes
+are STEP, GLB or JSON (sheet names and SVG) respectively. Use one fresh worker per input, then terminate.
 """
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED

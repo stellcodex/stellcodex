@@ -57,3 +57,17 @@ export async function solidFile(
   if (!parts?.length) throw Error();
   return { ...buildAssembly(parts), skipped: out.skipped };
 }
+
+export async function solidDrawing(bytes: ArrayBuffer, signal: AbortSignal) {
+  const out = await run<{ bytes: ArrayBuffer; skipped: number }>(
+    "/opensw/worker.js",
+    bytes,
+    signal,
+    "SLDDRW",
+  );
+  const sheets: { name: string; active: boolean; svg: string }[] = JSON.parse(
+    new TextDecoder().decode(out.bytes),
+  );
+  if (!sheets.length) throw Error();
+  return { sheets, partial: !!out.skipped };
+}
