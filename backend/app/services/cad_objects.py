@@ -13,9 +13,17 @@ def save(db, file_id, objects):
             PRIMARY KEY(file_id, object_key)
         )
     """))
-    used = db.scalar(text("SELECT COALESCE(sum(octet_length(payload)),0) FROM compact_cad_objects"))
-    if used + sum(map(len, objects.values())) > 64 * 1024 ** 2:
-        raise HTTPException(507, "CAD depolama sınırına ulaşıldı.")
+    from app.services.drive import QUOTA
+    used = db.scalar(text("""
+        SELECT COALESCE(sum(size_bytes),0) FROM uploaded_files
+        WHERE owner_user_id = (SELECT owner_user_id FROM uploaded_files WHERE file_id=:id)
+    """), {"id":file_id})
+    if used > QUOTA:
+        raise HTTPException(507, "Kişisel disk kotası aşıldı.")
+    # Leave space for authentication, metadata and maintenance on the free database.
+    size = db.scalar(text("SELECT pg_database_size(current_database())"))
+    if size + sum(map(len, objects.values())) > 400_000_000:
+        raise HTTPException(507, "Ortak depolama alanı dolu. Dosya kaydedilemedi.")
     db.execute(text("""
         INSERT INTO compact_cad_objects (file_id, object_key, payload)
         VALUES (:id, :key, :data)

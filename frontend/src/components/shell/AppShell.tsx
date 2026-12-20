@@ -31,7 +31,7 @@ function MobileNavigation({ pathname, showAdmin }: { pathname: string; showAdmin
       </div>
       <nav aria-label="Ana menü" className={open ? "grid grid-cols-2 gap-1 px-3 pb-2" : "hidden"} id="explorer-mobile-nav">
         {primaryNavItems.filter((item) => showAdmin || item.href !== "/admin").map((item) => (
-          <Link aria-current={pathname === item.href || pathname.startsWith(`${item.href}/`) ? "page" : undefined} className="rounded px-2 py-2 text-sm aria-[current=page]:bg-blue-100" href={item.href} key={item.href} onClick={() => setOpen(false)}>{item.href === "/projects" ? "Çelik Gezgini" : item.label}</Link>
+          <Link aria-current={pathname === item.href || pathname.startsWith(`${item.href}/`) ? "page" : undefined} className="rounded px-2 py-2 text-sm aria-[current=page]:bg-blue-100" href={item.href} key={item.href} onClick={() => setOpen(false)}>{item.label}</Link>
         ))}
       </nav>
     </div>
@@ -46,7 +46,7 @@ export function AppShell({ children, session }: AppShellProps) {
   const authRedirectingRef = React.useRef(false);
   const viewerRoute = pathname === "/viewer" || (pathname.startsWith("/files/") && pathname.endsWith("/viewer"));
 
-  const explorerRoute = pathname === "/projects" || pathname.startsWith("/projects/");
+  const explorerRoute = pathname === "/dashboard" || pathname === "/projects" || pathname.startsWith("/projects/");
 
   React.useEffect(() => {
     function handleAuthExpired() {

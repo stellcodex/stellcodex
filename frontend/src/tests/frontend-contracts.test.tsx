@@ -346,7 +346,7 @@ const checks: Array<[string, () => void | Promise<void>]> = [
 
   ["sidebar-required-sections", () => {
   const sidebarSource = fs.readFileSync(path.join(frontendRoot, "components", "shell", "AppSidebar.tsx"), "utf8");
-  for (const label of ["Dashboard", "Projects", "Viewer", "Shares", "Admin", "Settings"]) {
+  for (const label of ["Diskim", "Viewer", "Shares", "Admin", "Settings"]) {
     assert.equal(sidebarSource.includes(label), true);
   }
   }],

@@ -11,19 +11,19 @@ function getRouteContext(pathname: string) {
 
   if (segments.length === 0 || segments[0] === "dashboard") {
     return {
-      title: "Dashboard",
+      title: "Diskim",
     };
   }
 
   if (segments[0] === "projects" && segments.length === 1) {
     return {
-      title: "Projeler",
+      title: "Diskim",
     };
   }
 
   if (segments[0] === "projects" && segments[1]) {
     return {
-      title: "Proje klasörü",
+      title: "Diskim",
     };
   }
 

@@ -334,3 +334,93 @@ def job_moldcodes_export(
             params=data.params,
         )
     )
+
+
+class DriveChange(BaseModel):
+    kind: str = Field(pattern="^(folder|file)$")
+    id: str | None = None
+    name: str | None = Field(default=None, max_length=255)
+    parent: str | None = None
+    trashed: bool | None = None
+
+
+@router.get("/drive")
+def drive_index(db: Session = Depends(get_db), principal: Principal = Depends(get_current_principal)):
+    from app.services import drive
+    if principal.typ != "user" or not principal.user_id:
+        raise HTTPException(401, "Sign in required")
+    owner = _owner_key(principal)
+    projects = _project_rows_for_owner(db, principal)
+    parents = drive.parents(db, owner)
+    files = _scoped_uploads(db, principal)
+    items = []
+    for row in files:
+        file = _serialize_project_file(row)
+        parent = _project_id_from_meta(row)
+        items.append(dict(id=file.file_id, name=row.original_filename, kind="file",
+                          parent=parent if parent in projects else "default", size=row.size_bytes,
+                          date=row.created_at, status=row.status, model=bool(row.gltf_key),
+                          thumbnail=bool(row.thumbnail_key), trashed=bool((row.meta or {}).get("drive_bin"))))
+    for key, row in projects.items():
+        parent = parents.get(key)
+        items.append(dict(id=key, name=row.name, kind="folder", date=row.created_at,
+                          parent=parent if parent in projects else "default"))
+    return {"items": items, "used":sum(row.size_bytes for row in files), "quota":drive.QUOTA}
+
+
+@router.post("/drive")
+def drive_change(data: DriveChange, db: Session = Depends(get_db), principal: Principal = Depends(get_current_principal)):
+    from pathlib import Path
+    from sqlalchemy import text
+    from app.services import drive
+    from app.api.v1.routes.files import _get_file_by_identifier, _derive_folder_key
+    if principal.typ != "user" or not principal.user_id:
+        raise HTTPException(401, "Sign in required")
+    owner = _owner_key(principal)
+    db.execute(text("SELECT pg_advisory_xact_lock(73194282)"))
+    projects = _project_rows_for_owner(db, principal)
+    if data.parent is not None and data.parent != "default" and data.parent not in projects:
+        raise HTTPException(404, "Hedef klasör bulunamadı.")
+    name = drive.check_name(data.name) if data.name is not None else None
+    if data.kind == "folder":
+        parents = drive.parents(db, owner)
+        if data.id is None:
+            if not name:
+                raise HTTPException(422, "Klasör adı gerekli.")
+            row = Project(name=name, owner_id=owner, privacy=Privacy.PRIVATE)
+            db.add(row)
+            db.flush()
+        else:
+            row = projects.get(data.id)
+            if row is None:
+                raise HTTPException(404, "Klasör bulunamadı.")
+        key = str(row.id)
+        target = data.parent if data.parent is not None else parents.get(key, "default")
+        drive.check_parent(parents, key, target)
+        if any(k != key and p.name.casefold() == (name or row.name).casefold() and
+               parents.get(k,"default") == target for k,p in projects.items()):
+            raise HTTPException(409, "Bu adda bir klasör zaten var.")
+        if name:
+            row.name = name
+        if data.parent is not None:
+            drive.set_parent(db, owner, key, target)
+    else:
+        if not data.id:
+            raise HTTPException(422, "Dosya kimliği gerekli.")
+        row = _get_file_by_identifier(db, data.id)
+        if row is None or str(row.owner_user_id) != str(principal.user_id):
+            raise HTTPException(404, "Dosya bulunamadı.")
+        key = data.id
+        if name:
+            if Path(name).suffix.lower() != Path(row.original_filename).suffix.lower():
+                raise HTTPException(422, "Dosya uzantısını koruyun.")
+            row.original_filename = name
+        meta = dict(row.meta or {})
+        if data.parent is not None:
+            meta["project_id"] = data.parent
+        if data.trashed is not None:
+            meta["drive_bin"] = data.trashed
+        row.meta = meta
+        row.folder_key = _derive_folder_key(row.original_filename, meta)
+    db.commit()
+    return {"id":key}

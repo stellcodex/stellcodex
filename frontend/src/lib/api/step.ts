@@ -10,7 +10,7 @@ export async function prepareStep(file: File): Promise<Blob> {
         if (data.error) reject(new Error(data.error));
         else resolve(new Blob([data.buffer], { type: "model/stl" }));
       };
-      worker.postMessage(bytes, [bytes]);
+      worker.postMessage({bytes, name:file.name}, [bytes]);
     });
   } finally {
     clearTimeout(timeout);

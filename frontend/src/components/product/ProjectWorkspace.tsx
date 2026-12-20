@@ -1,9 +1,9 @@
-import { ProjectDetailScreen } from "@/components/projects/ProjectDetailScreen";
+import { PersonalDrive } from "@/components/projects/PersonalDrive";
 
 export interface ProjectWorkspaceProps {
   projectId: string;
 }
 
 export function ProjectWorkspace({ projectId }: ProjectWorkspaceProps) {
-  return <ProjectDetailScreen projectId={projectId} />;
+  return <PersonalDrive key={projectId} folder={projectId} />;
 }

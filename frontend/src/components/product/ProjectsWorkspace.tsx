@@ -1,5 +1,5 @@
-import { ProjectsScreen } from "@/components/projects/ProjectsScreen";
+import { PersonalDrive } from "@/components/projects/PersonalDrive";
 
 export function ProjectsWorkspace() {
-  return <ProjectsScreen />;
+  return <PersonalDrive />;
 }

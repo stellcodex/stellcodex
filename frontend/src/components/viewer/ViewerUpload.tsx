@@ -26,7 +26,7 @@ export function ViewerUpload({ fixedProject, onAccepted }: { fixedProject?: { id
     void listProjects().then((rows) => {
       if (!active) return;
       setProjects(rows);
-      setProjectId(rows.length === 1 ? rows[0].id : "");
+      setProjectId(rows.some(row => row.id === "default") ? "default" : rows[0]?.id ?? "");
     }).catch(() => { if (active) setProjectError(true); });
     return () => { active = false; };
   }, [check, fixedProject]);
@@ -57,7 +57,7 @@ export function ViewerUpload({ fixedProject, onAccepted }: { fixedProject?: { id
   return (
     <section aria-labelledby="viewer-upload-heading" className="rounded-lg border border-slate-200 p-4" id="dosya-yukle">
       <h2 className="text-base font-semibold" id="viewer-upload-heading">Dosya yükle</h2>
-      <p className="mt-1 break-words text-sm text-slate-600">{fixedProject ? `Hedef klasör: ${fixedProject.name}` : "Modeli hangi proje klasörüne yüklemek istediğini seç."}</p>
+      <p className="mt-1 break-words text-sm text-slate-600">{fixedProject ? `Hedef klasör: ${fixedProject.name}` : "Klasör seçmezsen dosya Diskim içine kaydedilir."}</p>
       {!fixedProject && (projectError ? <div className="mt-3 text-sm" role="alert">Projeler alınamadı. <button className="underline" type="button" onClick={() => { setProjectError(false); setCheck((old) => old + 1); }}>Tekrar dene</button></div>
         : projects === null ? <p className="mt-3 text-sm" role="status">Projeler getiriliyor…</p>
         : !enabled ? <p className="mt-3 text-sm">Henüz proje yok. <Link className="underline" href="/projects">Proje oluştur</Link></p> : null)}
@@ -66,11 +66,11 @@ export function ViewerUpload({ fixedProject, onAccepted }: { fixedProject?: { id
           {!fixedProject ? <label className="grid gap-1 text-sm">Proje klasörü
             <select className="min-h-11 rounded border border-slate-300 px-2" disabled={busy} onChange={(event) => setProjectId(event.target.value)} required value={projectId}>
               <option value="">Proje seç</option>
-              {projects?.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+              {projects?.map((project) => <option key={project.id} value={project.id}>{project.id === "default" ? "Diskim (C:)" : project.name}</option>)}
             </select>
           </label> : null}
-          <label className="grid min-w-0 gap-1 text-sm">CAD dosyası
-            <span className="text-xs text-slate-600">STEP / STP (128 MiB, sıkıştırıldığında en fazla 20 MiB) ve ikili STL (1 MiB).</span>
+          <label className="grid min-w-0 gap-1 text-sm">Dosya
+            <span className="text-xs text-slate-600">STEP / STP (128 MiB, sıkıştırıldığında en fazla 20 MiB) ve diğer desteklenen dosyalar (20 MiB).</span>
             <input className="max-w-full min-w-0 text-sm" disabled={busy} ref={fileInput} onChange={(event) => { setFile(event.target.files?.[0] ?? null); setReceipt(null); setError(""); }} required type="file" />
           </label>
           <button className="min-h-11 w-fit rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white disabled:opacity-50" disabled={!file || !targetProjectId || busy} type="submit">Yüklemeyi başlat</button>

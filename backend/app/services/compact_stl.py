@@ -74,3 +74,36 @@ def convert(data: bytes, *, original_step: bytes | None = None, step_preview: bo
             image.save(stream, fmt)
             outputs[f"{i}.{ext}"] = stream.getvalue()
     return outputs
+
+
+def mesh_preview(data: bytes, ext: str):
+    """Create a bounded display mesh for text STL and polygonal OBJ."""
+    if len(data) > 8 * MAX_BYTES:
+        raise ValueError("Too large for text conversion")
+    if ext == "stl" and len(data) >= 84 and len(data) == 84 + 50 * struct.unpack_from("<I", data, 80)[0]:
+        return data
+    points, faces = [], []
+    for line in io.BytesIO(data):
+        if len(line) > 65536:
+            raise ValueError("Line too long")
+        fields = line.partition(b"#")[0].split()
+        if not fields:
+            continue
+        token = fields[0].lower()
+        if (ext == "stl" and token == b"vertex") or (ext == "obj" and token == b"v"):
+            if len(points) >= 240000 or len(fields) < 4:
+                raise ValueError("Invalid vertex count")
+            points.append(tuple(float(n) for n in fields[1:4]))
+            if ext == "stl" and len(points) % 3 == 0:
+                faces.append(points[-3:])
+        elif ext == "obj" and token == b"f":
+            indices = [int(t.split(b"/")[0]) for t in fields[1:]]
+            if not all(i and -len(points) <= i <= len(points) for i in indices):
+                raise ValueError("Invalid index")
+            face = [points[i-1 if i>0 else i] for i in indices]
+            for i in range(1, len(face)-1):
+                faces.append([face[0],face[i],face[i+1]])
+        if len(faces)>80000:
+            raise ValueError("Too many triangles")
+    return bytes(80) + struct.pack("<I",len(faces)) + b"".join(
+        struct.pack("<12x9f2x",*a,*b,*c) for a,b,c in faces)
