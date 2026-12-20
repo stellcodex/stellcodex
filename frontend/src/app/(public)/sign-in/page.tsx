@@ -1,3 +1,4 @@
+import { pageMetadata } from "@/lib/pageMetadata";
 import { redirect } from "next/navigation";
 
 import { SignInScreen } from "@/components/auth/SignInScreen";
@@ -17,3 +18,5 @@ export default async function SignInPage({
 
   return <SignInScreen authCode={params.auth} nextPath={nextPath} />;
 }
+
+export const metadata = pageMetadata("Giriş yap", "Google veya e-posta ile çalışma alanınıza giriş yapın.");

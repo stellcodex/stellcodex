@@ -14,10 +14,11 @@ const PINNED_MODELS: Readonly<Record<SampleMode,string>> = {
 type SceneProps = {mode: SampleMode; onReady:(dimensions:SampleDimensions|null)=>void; scale:number; section:number|null; selected:SampleOccurrence|null; turn:number};
 
 function DemoClipping({mode,scale,section,turn}:Pick<SceneProps,"mode"|"scale"|"section"|"turn">) {
-  const renderer = useThree((state)=>state.gl);
+  const get = useThree((state)=>state.get);
   const invalidate = useThree((state)=>state.invalidate);
   React.useLayoutEffect(() => {
     if (section === null) return;
+    const renderer = get().gl;
     const previous = renderer.clippingPlanes;
     const span = mode === "assembly" ? 0.088 * 0.65 : 0.040;
     const normal = new Vector3(1,0,0).applyAxisAngle(new Vector3(0,1,0),turn);
@@ -25,7 +26,7 @@ function DemoClipping({mode,scale,section,turn}:Pick<SceneProps,"mode"|"scale"|"
     renderer.clippingPlanes = [new Plane(normal,-at)];
     invalidate();
     return () => { renderer.clippingPlanes = previous; invalidate(); };
-  }, [renderer,invalidate,mode,scale,section,turn]);
+  }, [get,invalidate,mode,scale,section,turn]);
   return null;
 }
 

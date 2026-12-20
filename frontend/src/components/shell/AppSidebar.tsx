@@ -39,7 +39,7 @@ export function AppSidebar({ collapsed = false, showAdmin = false, onToggle }: A
         getSidebarWidthClass(collapsed),
       )}
     >
-      <div className="mb-6 flex items-start justify-between gap-3 px-1">
+      <div className={cn("mb-6 flex justify-between gap-2 px-1", collapsed ? "flex-col items-center" : "items-center")}>
         <div className={cn("min-w-0", collapsed && "w-full text-center")}>
           {collapsed ? (
             <div className="text-sm font-semibold text-[var(--foreground-strong)]">SC</div>
@@ -51,7 +51,7 @@ export function AppSidebar({ collapsed = false, showAdmin = false, onToggle }: A
         </div>
         <button
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[12px] border border-[#eee] bg-white text-sm text-[var(--foreground-default)] transition-colors hover:bg-[var(--background-subtle)]"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px] border border-[#eee] bg-white text-sm text-[var(--foreground-default)] transition-colors hover:bg-[var(--background-subtle)]"
           onClick={onToggle}
           type="button"
         >

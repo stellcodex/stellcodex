@@ -21,13 +21,13 @@ export interface AppShellProps {
   session: SessionUser;
 }
 
-function ExplorerMobileNavigation({ pathname, showAdmin }: { pathname: string; showAdmin: boolean }) {
+function MobileNavigation({ pathname, showAdmin }: { pathname: string; showAdmin: boolean }) {
   const [open, setOpen] = React.useState(false);
   return (
     <div className="border-b border-slate-200 bg-slate-50 md:hidden">
       <div className="flex items-center justify-between gap-2 px-3 py-2">
         <span className="text-sm font-semibold">STELLCODEX</span>
-        <button aria-controls="explorer-mobile-nav" aria-expanded={open} className="min-h-10 rounded border border-slate-300 bg-white px-3 text-sm" onClick={() => setOpen((value) => !value)} type="button">{open ? "Menüyü kapat" : "Menüyü aç"}</button>
+        <button aria-controls="explorer-mobile-nav" aria-expanded={open} className="min-h-11 rounded border border-slate-300 bg-white px-3 text-sm" onClick={() => setOpen((value) => !value)} type="button">{open ? "Menüyü kapat" : "Menüyü aç"}</button>
       </div>
       <nav aria-label="Ana menü" className={open ? "grid grid-cols-2 gap-1 px-3 pb-2" : "hidden"} id="explorer-mobile-nav">
         {primaryNavItems.filter((item) => showAdmin || item.href !== "/admin").map((item) => (
@@ -65,14 +65,14 @@ export function AppShell({ children, session }: AppShellProps) {
 
   return (
     <div className={appShellRootClassName} data-sidebar-state={collapsed ? "collapsed" : "expanded"}>
-      <div className={cn("grid min-h-screen", explorerRoute ? "grid-cols-[minmax(0,1fr)] md:grid-cols-[auto_minmax(0,1fr)]" : "grid-cols-[auto_minmax(0,1fr)]")}>
-        <div className={explorerRoute ? "hidden md:contents" : "contents"}>
+      <div className="grid min-h-screen grid-cols-[minmax(0,1fr)] md:grid-cols-[auto_minmax(0,1fr)]">
+        <div className="hidden md:contents">
           <AppSidebar showAdmin={session.role === "admin"} collapsed={collapsed} onToggle={toggleSidebarCollapsed} />
         </div>
         <div className="min-w-0 bg-white">
-          {explorerRoute ? <ExplorerMobileNavigation key={pathname} pathname={pathname} showAdmin={session.role === "admin"} /> : null}
+          <MobileNavigation key={pathname} pathname={pathname} showAdmin={session.role === "admin"} />
           <AppHeader userLabel={session.label} />
-          <main className={cn("min-w-0", viewerRoute ? "h-[calc(100vh-73px)] overflow-hidden px-4 py-4" : "px-4 py-6 lg:px-6")}>
+          <main className={cn("min-w-0", viewerRoute ? "h-[calc(100dvh-138px)] md:h-[calc(100dvh-77px)] overflow-auto px-4 py-4" : "px-4 py-6 lg:px-6")}>
             <div className={cn("w-full", viewerRoute ? "h-full" : explorerRoute ? "" : "mx-auto max-w-[900px]")}><DashboardOpsContext.Provider value={session.role === "admin"}>{children}</DashboardOpsContext.Provider></div>
           </main>
         </div>

@@ -1,3 +1,4 @@
+import { pageMetadata } from "@/lib/pageMetadata";
 import { ViewerWorkspace } from "@/components/product/ViewerWorkspace";
 import { ViewerEntry } from "@/components/viewer/ViewerEntry";
 import { AppShell } from "@/components/shell/AppShell";
@@ -39,3 +40,5 @@ export default async function ViewerPage({ searchParams }: ViewerPageProps) {
     </AppShell>
   );
 }
+
+export const metadata = pageMetadata("CAD görüntüleyici", "Bir model seçin veya yeni dosya yükleyin.");
