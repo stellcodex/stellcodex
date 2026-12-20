@@ -1,6 +1,10 @@
+"use client";
+
+import { usePathname } from "next/navigation";
 import Link from "next/link";
 
 export function PublicHeader() {
+  const path = usePathname();
   return (
     <header className="border-b border-slate-200">
       <nav
@@ -10,14 +14,16 @@ export function PublicHeader() {
         <Link className="mr-auto font-black tracking-tight" href="/">
           STELLCODEX
         </Link>
-        <Link href="/ornek-cad">Keşfet</Link>
-        <Link href="/docs">Rehber</Link>
-        <Link
-          className="rounded-xl border border-slate-400 px-2 font-semibold"
-          href="/login"
-        >
-          Giriş Yap
-        </Link>
+        <Link aria-current={path === "/ornek-cad" ? "page" : undefined} href="/ornek-cad">Keşfet</Link>
+        <Link aria-current={path === "/docs" ? "page" : undefined} href="/docs">Rehber</Link>
+        {path !== "/sign-in" && (
+          <Link
+            className="rounded-xl border border-slate-400 px-2 font-semibold"
+            href="/sign-in"
+          >
+            Giriş Yap
+          </Link>
+        )}
       </nav>
     </header>
   );

@@ -124,7 +124,7 @@ export function SignInScreen({
         {success ? (
           <p role="status">{success}</p>
         ) : reset && !token ? (
-          <p>Şifre yenileme bağlantısı eksik.</p>
+          <p>Şifre yenileme bağlantısı eksik. Yeni bir bağlantı isteyin.</p>
         ) : (
           <form
             className="space-y-4"
@@ -141,6 +141,9 @@ export function SignInScreen({
                   className={field}
                   type="email"
                   name="email"
+                  inputMode="email"
+                  autoCapitalize="none"
+                  spellCheck={false}
                   required
                   autoComplete="email"
                 />
@@ -225,7 +228,9 @@ export function SignInScreen({
         )}
         <div className="flex flex-wrap justify-between gap-x-3 font-semibold text-teal-800">
           {(mode === "login" || (reset && !success)) && (
-            <Link href="/forgot-password">Şifremi unuttum</Link>
+            <Link href={"/forgot-password?" + query}>
+              {reset ? "Yeni bağlantı iste" : "Şifremi unuttum"}
+            </Link>
           )}
           {mode === "login" ? (
             <Link href={"/register?" + query}>Kayıt ol</Link>

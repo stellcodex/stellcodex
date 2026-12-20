@@ -142,8 +142,10 @@ export function CadSample() {
           {phase === "unavailable" ? "Bu tarayıcıda 3B örnek açılamadı. Hazır görseli inceleyebilirsin." : null}
         </figcaption>
       </figure>
-      {!opened ? (
-        <button className="min-h-11 rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white" onClick={openSample} type="button">3B örneği aç</button>
+      {!opened || phase === "unavailable" ? (
+        <button className="action" onClick={openSample} type="button">
+          {opened ? "3B örneği yeniden dene" : "3B örneği aç"}
+        </button>
       ) : null}
       {phase === "ready" && dimensions ? (
         <section aria-label="Modelin dış ölçüleri" className="rounded-lg border border-slate-200 px-4 py-3">
@@ -167,7 +169,7 @@ export function CadSample() {
           <button className="min-h-11 rounded-lg border border-slate-300 px-4 text-sm disabled:opacity-50" disabled={scale >= 1.6} onClick={() => setScale((zoom)=>Math.min(1.6,zoom+0.2))} type="button">Yakınlaştır</button>
           <button className="min-h-11 rounded-lg border border-slate-300 px-4 text-sm disabled:opacity-50" disabled={scale === 1 && turn === 0 && section === null} onClick={() => { setScale(1); setTurn(0); setSection(null); }} type="button">Görünümü sıfırla</button>
           <button aria-pressed={section !== null} className="min-h-11 rounded-lg border border-slate-300 px-4 text-sm aria-pressed:bg-sky-100" onClick={() => setSection((current)=>current === null ? 50 : null)} type="button">Kesit önizleme</button>
-          <button className="min-h-11 rounded-lg border border-slate-300 px-4 text-sm disabled:opacity-50" disabled={exportState === "working"} onClick={downloadPng} type="button">PNG indir</button>
+          <button className="action disabled:opacity-50" disabled={exportState === "working"} onClick={downloadPng} type="button">PNG indir</button>
         </div>
       ) : null}
       {phase === "ready" && section !== null ? (
