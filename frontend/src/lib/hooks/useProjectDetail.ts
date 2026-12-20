@@ -27,6 +27,13 @@ export function useProjectDetail(projectId: string) {
     void refresh();
   }, [refresh]);
 
+  React.useEffect(() => {
+    if (loading || error || !project) return;
+    if (!project.files.some((file) => ["uploaded", "pending", "queued", "processing", "running", "converting"].includes(file.status))) return;
+    const timer = window.setTimeout(() => void refresh(), 5000);
+    return () => window.clearTimeout(timer);
+  }, [project, loading, error, refresh]);
+
   const workflowSummary = React.useMemo(() => {
     if (!project) return null;
     return {

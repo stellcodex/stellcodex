@@ -23,7 +23,9 @@ function ProjectFolder({ projectId }: ProjectDetailScreenProps) {
   const [shareFileId, setShareFileId] = React.useState<string | null>(null);
   const [shareNotice, setShareNotice] = React.useState<{ url: string; copy: "idle" | "ok" | "manual" } | null>(null);
   const [foldersOpen, setFoldersOpen] = React.useState(false);
-  const [showUpload, setShowUpload] = React.useState(false);
+  const [showUpload, setShowUpload] = React.useState<boolean | null>(null);
+  const [uploadedId, setUploadedId] = React.useState<string | null>(null);
+  const uploadOpen = showUpload ?? (project?.files.length === 0);
 
   return (
     <section className="grid min-w-0 overflow-hidden rounded-lg border border-slate-200 bg-white">
@@ -51,10 +53,10 @@ function ProjectFolder({ projectId }: ProjectDetailScreenProps) {
           {project && !error ? (
             <>
               <div aria-label="Klasör işlemleri" className="flex flex-wrap gap-2">
-                <button aria-expanded={showUpload} className="rounded bg-slate-900 px-3 py-2 text-sm font-medium text-white" onClick={() => setShowUpload((value) => !value)} type="button">{showUpload ? "Yüklemeyi gizle" : "Dosya yükle"}</button>
+                <button aria-expanded={uploadOpen} className="rounded bg-slate-900 px-3 py-2 text-sm font-medium text-white" onClick={() => setShowUpload(!uploadOpen)} type="button">{uploadOpen ? "Yüklemeyi gizle" : "Dosya yükle"}</button>
                 <button className="rounded border border-slate-300 px-3 py-2 text-sm" disabled={loading} onClick={() => void refresh()} type="button">Yenile</button>
               </div>
-              {showUpload ? <ViewerUpload fixedProject={{ id: project.projectId, name: project.name }} onAccepted={() => { void refresh(); }} /> : null}
+              {uploadOpen ? <ViewerUpload fixedProject={{ id: project.projectId, name: project.name }} onAccepted={(id) => { setUploadedId(id); setShowUpload(true); void refresh(); }} /> : null}
               {shareNotice ? <div className="flex flex-wrap items-center gap-2 rounded border border-slate-200 p-2 text-sm" role="status">
                 <span>{shareNotice.copy === "ok" ? "Bağlantı kopyalandı." : shareNotice.copy === "manual" ? "Otomatik kopyalanamadı. Adresi seçip kopyalayabilirsin." : "Paylaşım bağlantısı hazır."}</span>
                 <a className="underline" href={shareNotice.url} rel="noopener noreferrer" target="_blank">Bağlantıyı aç</a>
@@ -68,7 +70,7 @@ function ProjectFolder({ projectId }: ProjectDetailScreenProps) {
                 }} type="button">Kopyala</button>
                 {shareNotice.copy === "manual" ? <input aria-label="Paylaşım adresi" className="min-w-0 flex-1 rounded border border-slate-300 p-1" onFocus={(event) => event.target.select()} readOnly value={shareNotice.url} /> : null}
               </div> : null}
-              <ExplorerFilePane files={project.files} onShare={setShareFileId} />
+              <ExplorerFilePane key={uploadedId} initialId={uploadedId} files={project.files} onShare={setShareFileId} />
             </>
           ) : null}
         </div>

@@ -62,7 +62,7 @@ export async function uploadFile(
     request.open("POST", `${getApiBase()}/files/upload`);
     request.withCredentials = true;
     request.responseType = "json";
-    request.timeout = 60_000;
+    request.timeout = 600_000;
     request.upload.addEventListener("progress", (event) => {
       if (!event.lengthComputable || event.total <= 0) return;
       options?.onProgress?.({
@@ -70,11 +70,12 @@ export async function uploadFile(
       });
     });
     request.onerror = () => reject(new Error("Yükleme bağlantısı kesildi. Tekrar göndermeden önce dosya listesini kontrol et."));
-    request.ontimeout = () => reject(new Error("Sunucu 60 saniyede yanıt vermedi. Tekrar göndermeden önce dosya listesini kontrol et."));
+    request.ontimeout = () => reject(new Error("Sunucu 10 dakikada yanıt vermedi. Tekrar göndermeden önce dosya listesini kontrol et."));
     request.onload = () => {
       const payload = (request.response || {}) as { file_id?: unknown; detail?: unknown };
       if (request.status < 200 || request.status >= 300) {
-        const renderedError = request.status === 413 ? "Dosya bu yükleme yolunun boyut sınırını aşıyor."
+        const renderedError = request.status === 401 ? "Oturum süresi doldu. Tekrar giriş yapın."
+          : request.status === 413 ? "Dosya bu yükleme yolunun boyut sınırını aşıyor."
           : request.status === 503 ? "Yükleme hizmeti şu anda kullanılamıyor."
           : typeof payload.detail === "string" ? payload.detail : "Sunucu dosyayı kabul etmedi.";
         reject(new Error(renderedError));

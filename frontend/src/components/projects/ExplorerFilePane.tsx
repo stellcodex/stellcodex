@@ -25,12 +25,13 @@ function fileSize(value: number | undefined) {
   return value < 1024 ? `${value} B` : value < 1024 ** 2 ? `${(value / 1024).toFixed(1)} KiB` : `${(value / 1024 ** 2).toFixed(1)} MiB`;
 }
 
-export function ExplorerFilePane({ files, onShare }: {
+export function ExplorerFilePane({ files, onShare, initialId = null }: {
+  initialId?: string | null;
   files: ProjectFileRecord[];
   onShare: (fileId: string) => void;
 }) {
   const [search, setSearch] = React.useState("");
-  const [selectedId, setSelectedId] = React.useState<string | null>(null);
+  const [selectedId, setSelectedId] = React.useState<string | null>(initialId);
   const [settled, setSettled] = React.useState<{ id: string; file: RawFileDetail | null } | null>(null);
   const [expanded, setExpanded] = React.useState<string | null>(null);
   const [previewFailed, setPreviewFailed] = React.useState("");
@@ -48,7 +49,7 @@ export function ExplorerFilePane({ files, onShare }: {
       if (!controller.signal.aborted) setSettled({ id: visibleId, file: null });
     });
     return () => controller.abort();
-  }, [visibleId]);
+  }, [visibleId, files]);
 
   const item = resolved?.file;
   const filePath = selected ? `/files/${encodeURIComponent(selected.fileId)}` : "";
@@ -94,13 +95,15 @@ export function ExplorerFilePane({ files, onShare }: {
           <div className="mt-2 grid gap-2 text-sm">
             <p className="break-words font-medium">{selected.originalFilename}</p>
             <p className="text-xs text-slate-600">{formatLabel(selected.originalFilename)} · {fileDate(selected.createdAt)} · {fileSize(item?.size_bytes)}</p>
+            {item && <p role="status">{words[item.status] ?? item.status}</p>}
+            {item?.status === "failed" && <p role="alert">{item.error || "Dosya dönüştürülemedi."}</p>}
             {thumbnail ? <button className="grid gap-1 rounded border border-slate-200 bg-white p-1 text-xs underline" onClick={() => setExpanded(selected.fileId)} type="button"><Image unoptimized width={240} height={160} alt="" className="max-h-40 w-full rounded bg-white object-contain" decoding="async" onError={() => setPreviewFailed(selected.fileId)} src={thumbnail} />Önizlemeyi büyüt</button> : null}
             {!resolved ? <p className="text-xs text-slate-600" role="status">Dosya bilgileri getiriliyor…</p>
               : !item ? <p className="text-xs text-slate-600" role="status">Dosya bilgileri alınamadı.</p>
               : !thumbnail ? <p className="text-xs text-slate-600">Küçük önizleme yok.</p> : null}
             <div className="flex flex-wrap gap-2">
               <Link className="rounded border border-slate-300 bg-white px-2 py-2 underline" href={filePath}>Dosyayı aç</Link>
-              {ready && item?.kind === "3d" && item.gltf_url ? <Link className="rounded border border-slate-300 bg-white px-2 py-2 underline" href={`${filePath}/viewer`}>3B aç</Link> : null}
+              {ready && item?.kind === "3d" && item.gltf_url ? <Link className="rounded border border-slate-300 bg-white px-2 py-2 underline" href={`${filePath}/viewer`}>3D modeli aç</Link> : null}
               {original ? <a className="rounded border border-slate-300 bg-white px-2 py-2 underline" download={selected.originalFilename} href={original}>İndir</a> : null}
               {scanReleased ? <button className="rounded border border-slate-300 bg-white px-2 py-2" onClick={() => onShare(selected.fileId)} type="button">Paylaş</button> : null}
             </div>
