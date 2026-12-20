@@ -70,6 +70,7 @@ export function ViewerUpload({ fixedProject, onAccepted }: { fixedProject?: { id
             </select>
           </label> : null}
           <label className="grid min-w-0 gap-1 text-sm">CAD dosyası
+            <span className="text-xs text-slate-600">Bu sürümde ikili STL dosyaları desteklenir (en fazla 1 MiB).</span>
             <input className="max-w-full min-w-0 text-sm" disabled={busy} ref={fileInput} onChange={(event) => { setFile(event.target.files?.[0] ?? null); setReceipt(null); setError(""); }} required type="file" />
           </label>
           <button className="min-h-11 w-fit rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white disabled:opacity-50" disabled={!file || !targetProjectId || busy} type="submit">Yüklemeyi başlat</button>

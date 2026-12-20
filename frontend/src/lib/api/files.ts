@@ -75,6 +75,7 @@ export async function uploadFile(
       const payload = (request.response || {}) as { file_id?: unknown; detail?: unknown };
       if (request.status < 200 || request.status >= 300) {
         const renderedError = request.status === 401 ? "Oturum süresi doldu. Tekrar giriş yapın."
+          : request.status === 413 && typeof payload.detail === "string" ? payload.detail
           : request.status === 413 ? "Dosya bu yükleme yolunun boyut sınırını aşıyor."
           : request.status === 503 ? "Yükleme hizmeti şu anda kullanılamıyor."
           : typeof payload.detail === "string" ? payload.detail : "Sunucu dosyayı kabul etmedi.";

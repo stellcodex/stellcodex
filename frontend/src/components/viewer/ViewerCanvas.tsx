@@ -3,7 +3,7 @@
 import * as React from "react";
 import { Canvas, useLoader, useThree } from "@react-three/fiber";
 import { Html, OrbitControls } from "@react-three/drei";
-import { Box3, Color, Mesh, MeshStandardMaterial, Object3D, Vector3 } from "three";
+import { Box3, Color, Mesh, MeshStandardMaterial, Object3D, PerspectiveCamera, Vector3 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 
@@ -61,7 +61,12 @@ function fitCameraToObjects(cameraObject: Object3D, controls: OrbitControlsHandl
   bounds.getSize(size);
   bounds.getCenter(center);
   const maxDimension = Math.max(size.x, size.y, size.z) || 1;
-  cameraObject.position.set(center.x + maxDimension * 1.4, center.y + maxDimension * 1.4, center.z + maxDimension * 1.4);
+  const aspect = cameraObject instanceof PerspectiveCamera ? cameraObject.aspect : 1;
+  const fov = cameraObject instanceof PerspectiveCamera ? cameraObject.getEffectiveFOV() : 45;
+  const halfAngle = Math.atan(Math.tan(fov * Math.PI / 360) * Math.min(1, aspect));
+  const distance = 1.08 * (size.length() || 1) / (2 * Math.sin(halfAngle));
+  cameraObject.position.set(1, 1, 1).normalize().multiplyScalar(distance).add(center);
+  cameraObject.lookAt(center);
   if ("near" in cameraObject) {
     const camera = cameraObject as Object3D & {
       near: number;
@@ -69,7 +74,7 @@ function fitCameraToObjects(cameraObject: Object3D, controls: OrbitControlsHandl
       updateProjectionMatrix: () => void;
     };
     camera.near = maxDimension / 100;
-    camera.far = maxDimension * 100;
+    camera.far = distance + maxDimension * 100;
     camera.updateProjectionMatrix();
   }
   controls?.target.copy(center);
@@ -98,7 +103,7 @@ function ModelScene({
   const gltf = useLoader(GLTFLoader, modelUrl);
   const scene = React.useMemo(() => gltf.scene.clone(true), [gltf.scene]);
   const controlsRef = React.useRef<OrbitControlsImpl | null>(null);
-  const { camera } = useThree();
+  const { camera, size } = useThree();
 
   const nodeNameToOccurrence = React.useMemo(() => buildNodeNameIndex(nodes), [nodes]);
   const selectedNodeNames = React.useMemo(() => collectNodeNames(nodes, selectedOccurrenceIds), [nodes, selectedOccurrenceIds]);
@@ -139,7 +144,7 @@ function ModelScene({
 
   React.useEffect(() => {
     fitCameraToObjects(camera, controlsRef.current as OrbitControlsHandle | null, scene);
-  }, [camera, scene]);
+  }, [camera, scene, size.width, size.height]);
 
   return (
     <>
@@ -209,7 +214,7 @@ export function ViewerCanvas({
   }
 
   return (
-    <div className="h-full min-h-[560px] overflow-hidden rounded-[12px] border border-[#eeeeee] bg-white">
+    <div className="h-full min-h-0 overflow-hidden rounded-[12px] border border-[#eeeeee] bg-white">
       <Canvas camera={{ position: [10, 10, 10], fov: 45 }}>
         <React.Suspense fallback={<Html center>Loading model...</Html>}>
           <ModelScene
