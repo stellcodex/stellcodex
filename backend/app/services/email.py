@@ -5,20 +5,20 @@ RESEND_API_KEY env değişkeni set edilince aktif olur.
 from __future__ import annotations
 
 import logging
-import os
-from typing import Optional
+
+from app.core.config import settings
 
 log = logging.getLogger(__name__)
 
-RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")
-FROM_EMAIL = os.getenv("EMAIL_FROM", "Stellcodex <noreply@stellcodex.com>")
-SITE_URL = os.getenv("SITE_URL", "https://stellcodex.com")
+RESEND_API_KEY = settings.resend_api_key.strip()
+FROM_EMAIL = settings.email_from.strip()
+SITE_URL = (settings.site_url or "https://www.stellcodex.com").strip().rstrip("/")
 
 
 def _send(to: str, subject: str, html: str) -> bool:
     """Resend API ile email gönder. API key yoksa logla ve geç."""
     if not RESEND_API_KEY:
-        log.warning("RESEND_API_KEY set edilmemiş, email gönderilmedi: %s → %s", to, subject)
+        log.error("Email service has no Resend configuration")
         return False
 
     try:
@@ -38,13 +38,13 @@ def _send(to: str, subject: str, html: str) -> bool:
             timeout=10,
         )
         if resp.status_code in (200, 201):
-            log.info("Email gönderildi: %s → %s", to, subject)
+            log.info("Resend accepted email")
             return True
         else:
-            log.error("Resend hata: %s %s", resp.status_code, resp.text)
+            log.error("Resend rejected email (HTTP %s)", resp.status_code)
             return False
     except Exception as e:
-        log.exception("Email gönderme hatası: %s", e)
+        log.error("Email delivery failed (%s)", type(e).__name__)
         return False
 
 

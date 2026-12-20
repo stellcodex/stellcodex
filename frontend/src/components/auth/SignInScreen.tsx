@@ -91,20 +91,22 @@ export function SignInScreen({
       }
       setSuccess(
         forgot
-          ? "Bu adres kayıtlıysa şifre yenileme bağlantısı e-postanıza gönderilecek."
+          ? "İsteğiniz alındı. Bu adres kayıtlıysa gelen kutunuzu ve spam klasörünü kontrol edin."
           : "Şifreniz değiştirildi. Yeni şifrenizle giriş yapabilirsiniz.",
       );
     } catch (cause) {
       setError(
-        cause instanceof ApiError && [400, 401, 422].includes(cause.status)
-          ? reset
-            ? "Bağlantı geçersiz veya süresi dolmuş. Yeni bir bağlantı isteyin."
-            : mode === "register"
-              ? "Kayıt tamamlanamadı. E-postanızı kontrol edin veya mevcut hesabınızla giriş yapın."
-              : forgot
-                ? "E-posta adresinizi kontrol edin."
-                : "E-posta veya şifre hatalı."
-          : "İşlem tamamlanamadı. Bağlantınızı kontrol edip tekrar deneyin.",
+        forgot && cause instanceof ApiError && cause.status === 503
+          ? "Şifre yenileme hizmeti geçici olarak kullanılamıyor. Lütfen daha sonra tekrar deneyin."
+          : cause instanceof ApiError && [400, 401, 422].includes(cause.status)
+            ? reset
+              ? "Bağlantı geçersiz veya süresi dolmuş. Yeni bir bağlantı isteyin."
+              : mode === "register"
+                ? "Kayıt tamamlanamadı. E-postanızı kontrol edin veya mevcut hesabınızla giriş yapın."
+                : forgot
+                  ? "E-posta adresinizi kontrol edin."
+                  : "E-posta veya şifre hatalı."
+            : "İşlem tamamlanamadı. Bağlantınızı kontrol edip tekrar deneyin.",
       );
     }
     locked.current = false;
