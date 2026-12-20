@@ -71,6 +71,9 @@ export async function localMesh(id: string, name: string, signal: AbortSignal) {
   const nodes: ViewerNodeRecord[] = [];
   scene.traverse((o) => {
     if (!(o instanceof Mesh) || !o.geometry.attributes.position?.count) return;
+    // 3MF can omit normals and rely on the loader material's flat shading.
+    const noNormals = !o.geometry.attributes.normal;
+    if (noNormals) o.geometry.computeVertexNormals();
     const label = o.name || o.parent?.name || name;
     const id = "mesh_" + nodes.length;
     o.name = id;
@@ -81,6 +84,8 @@ export async function localMesh(id: string, name: string, signal: AbortSignal) {
       o.material = new MeshStandardMaterial({
         color: o.material.color,
         map: o.material.map,
+        flatShading: noNormals || !!o.material.flatShading,
+        vertexColors: !!o.material.vertexColors,
         side: DoubleSide,
       });
     }
