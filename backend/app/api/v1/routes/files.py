@@ -831,6 +831,7 @@ async def direct_upload(
     upload: UploadFile = FastAPIFile(...),
     project_id: str | None = Form(default=None),
     projectId: str | None = Form(default=None),
+    step_mesh: UploadFile | None = FastAPIFile(default=None),
     db: Session = Depends(get_db),
     principal: Principal = Depends(_require_principal),
 ):
@@ -865,7 +866,7 @@ async def direct_upload(
     if compact:
         from starlette.concurrency import run_in_threadpool
         from app.models.core import Project
-        from app.services.compact_stl import BUCKET, MAX_BYTES, convert
+        from app.services.compact_stl import BUCKET, MAX_BYTES, MAX_STEP, MAX_MESH, convert
         from app.services.scan import scan_bytes
 
         if principal.typ != "user" or not principal.user_id:
@@ -878,26 +879,34 @@ async def direct_upload(
             if not db.query(Project).filter_by(id=project_uuid, owner_id=str(principal.user_id)).first():
                 raise HTTPException(404, "Project not found")
             effective_project_id = str(project_uuid)
-        if not upload.filename.lower().endswith(".stl"):
-            raise HTTPException(422, "Bu sunucuda şu an yalnızca ikili STL dosyaları işlenebiliyor.")
-        if size_bytes > MAX_BYTES:
-            raise HTTPException(413, "STL dosyası en fazla 1 MiB olabilir.")
-        data = await upload.read(MAX_BYTES + 1)
-        if scan_bytes(data) != "clean":
+        is_step = upload.filename.lower().endswith((".stp", ".step"))
+        if not is_step and not upload.filename.lower().endswith(".stl"):
+            raise HTTPException(422, "Desteklenen biçimler STEP, STP ve ikili STL.")
+        limit = MAX_STEP if is_step else MAX_BYTES
+        if size_bytes > limit:
+            raise HTTPException(413, "STEP sınırı 8 MiB, STL sınırı 1 MiB.")
+        data = await upload.read(limit + 1)
+        mesh = data
+        if is_step:
+            if not step_mesh:
+                raise HTTPException(422, "STEP önizlemesi eksik. Sayfayı yenileyip tekrar deneyin.")
+            mesh = await step_mesh.read(MAX_MESH + 1)
+        if scan_bytes(data) != "clean" or (is_step and scan_bytes(mesh) != "clean"):
             raise HTTPException(422, "Dosya güvenlik kontrolünden geçemedi.")
         try:
-            artifacts = await run_in_threadpool(convert, data)
+            artifacts = await run_in_threadpool(convert, mesh, original_step=data if is_step else None)
         except ValueError:
-            raise HTTPException(422, "Geçerli bir ikili STL dosyası seçin.")
+            raise HTTPException(422, "Geçerli bir STEP, STP veya ikili STL dosyası seçin.")
         bucket = BUCKET
         prefix = key.removesuffix("original")
         file_meta = {
             "kind": kind, "mode": mode, "project_id": effective_project_id,
             "virus_scan_status": "clean", "decision_json": {}, "rule_version": rule_version,
+            "preview_source": "client_step_mesh" if is_step else "binary_stl",
             "analysis_available": False, "stage": "ready", "progress_percent": 100,
             "assembly_meta_key": prefix + "assembly.json", "part_count": 1,
             "assembly_tree": [{"id": "STL", "occurrence_id": "STL", "part_id": "STL",
-                               "name": "STL", "kind": "part", "gltf_nodes": ["STL"], "children": []}],
+                               "name": "STEP" if is_step else "STL", "kind": "part", "gltf_nodes": ["STL"], "children": []}],
             "preview_jpg_keys": [prefix + str(i) + ".jpg" for i in range(3)],
         }
     else:

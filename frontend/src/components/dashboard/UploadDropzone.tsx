@@ -27,7 +27,7 @@ export function UploadDropzone({ busy, disabled, onUpload, uploads }: UploadDrop
 
   return (
     <Panel
-      description="Upload a real manufacturing file and let the worker queue drive status, viewer readiness, and decision flow."
+      description="Dosyanız seçtiğiniz projeye kaydedilir."
       title="Upload intake"
     >
       <div
@@ -49,13 +49,13 @@ export function UploadDropzone({ busy, disabled, onUpload, uploads }: UploadDrop
         tabIndex={disabled || busy ? -1 : 0}
       >
         <div className="text-lg font-semibold text-[var(--foreground-strong)]">
-          {disabled ? "Önce hedef projeyi seçin" : busy ? "Uploading file..." : "Drop a CAD file here or browse"}
+          {disabled ? "Önce hedef projeyi seçin" : busy ? "Dosya işleniyor…" : "CAD dosyasını buraya bırakın veya seçin"}
         </div>
         <p className="mx-auto mt-2 max-w-xl text-sm text-[var(--foreground-muted)]">
-          STEP, STL, DXF, PDF, image, and supported archive flows go through the real backend upload contract. No local-only mode is used.
+          STEP / STP (8 MiB) ve ikili STL (1 MiB).
         </p>
         <Button disabled={disabled || busy} className="mt-5" variant="primary">
-          Select file
+          Dosya seç
         </Button>
         <input
           disabled={disabled || busy}
@@ -81,14 +81,14 @@ export function UploadDropzone({ busy, disabled, onUpload, uploads }: UploadDrop
                       : upload.status === "verifying" ? "Dosya gönderildi. Sunucu yanıtı bekleniyor."
                       : upload.status === "failed" ? (upload.error || "Dosya yüklenemedi.")
                       : upload.status === "uploading" ? "Dosya gönderiliyor…"
-                      : "Sırada"}
+                      : /\.ste?p$/i.test(upload.fileName) ? "STEP modeli hazırlanıyor…" : "Sırada"}
                   </div>
                 </div>
-                <div className="text-sm font-medium">{upload.progress}%</div>
+                <div className="text-sm font-medium">{upload.status === "failed" ? "Başarısız" : upload.status === "verifying" ? "İşleniyor" : upload.status === "queued" ? "" : `${upload.progress}%`}</div>
               </div>
-              <div className="mt-2 h-2 rounded-full bg-[var(--background-muted)]">
+              {upload.status === "uploading" && <div className="mt-2 h-2 rounded-full bg-[var(--background-muted)]">
                 <div className="h-full rounded-full bg-[var(--accent-default)]" style={{ width: `${upload.progress}%` }} />
-              </div>
+              </div>}
             </div>
           ))}
         </div>

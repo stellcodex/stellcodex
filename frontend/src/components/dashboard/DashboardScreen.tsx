@@ -129,8 +129,8 @@ export function DashboardScreen() {
       <UploadDropzone
         disabled={!allProjects.some((project) => project.projectId === targetId)}
         onUpload={async (file) => {
-          const fileId = await upload(file, targetId);
-          if (fileId) router.push(`/files/${encodeURIComponent(fileId)}`);
+          const result = await upload(file, targetId);
+          router.push(`/files/${encodeURIComponent(result.file_id)}${result.viewerReady ? "/viewer" : ""}`);
         }}
         uploads={items}
       />

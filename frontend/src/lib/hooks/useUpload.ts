@@ -42,14 +42,14 @@ export function useUpload() {
         fileId: result.file_id,
       });
       setActiveFileId(result.file_id);
-      return result.file_id;
+      return result;
     } catch (caughtError) {
       const message = caughtError instanceof Error ? caughtError.message : "Upload failed.";
       setError(message);
       upsertItem({
         localId,
         fileName: file.name,
-        progress: Math.min(transferred, 99),
+        progress: 0,
         status: "failed",
         error: message,
       });

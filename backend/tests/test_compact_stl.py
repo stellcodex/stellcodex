@@ -25,3 +25,14 @@ def test_stl_geometry():
 def test_reject_invalid_geometry(data):
     with pytest.raises(ValueError):
         convert(data)
+
+
+def test_step_preserves_source_and_checks_preview():
+    step = b"ISO-10303-21;\nHEADER;ENDSEC;DATA;ENDSEC;\nEND-ISO-10303-21;"
+    objects = convert(triangle(25), original_step=step)
+    assert objects["original"] == step
+    assert objects["model.glb"].startswith(b"glTF")
+    with pytest.raises(ValueError):
+        convert(triangle(25), original_step=b"not STEP")
+    with pytest.raises(ValueError):
+        convert(b"invalid", original_step=step)

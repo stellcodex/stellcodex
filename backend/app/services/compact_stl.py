@@ -7,11 +7,18 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 MAX_BYTES = 1024 * 1024
+MAX_STEP = 8 * MAX_BYTES
+MAX_MESH = 84 + 50 * 80000
 BUCKET = "postgres-cad-v1"
 
 
-def convert(data: bytes):
-    if not 134 <= len(data) <= MAX_BYTES:
+def convert(data: bytes, *, original_step: bytes | None = None):
+    limit = MAX_BYTES if original_step is None else MAX_MESH
+    if original_step is not None and (len(original_step) > MAX_STEP or
+            not original_step.lstrip().startswith(b"ISO-10303-21;") or
+            b"END-ISO-10303-21;" not in original_step[-4096:]):
+        raise ValueError("Invalid STEP envelope")
+    if not 134 <= len(data) <= limit:
         raise ValueError("Invalid STL size")
     count = struct.unpack_from("<I", data, 80)[0]
     if len(data) != 84 + count * 50:
@@ -47,7 +54,7 @@ def convert(data: bytes):
     glb = (struct.pack("<4sIII4s", b"glTF", 2, 28 + len(header) + len(binary),
                        len(header), b"JSON") + header +
            struct.pack("<I4s", len(binary), b"BIN\0") + binary)
-    outputs = {"original": data, "model.glb": glb,
+    outputs = {"original": original_step if original_step is not None else data, "model.glb": glb,
                "assembly.json": json.dumps({"name": "STL", "triangles": len(faces)}).encode()}
     for i, axis in enumerate(((1, -1, 1), (-1, 1, 1), (0, 0, 1))):
         view = np.array(axis) / np.linalg.norm(axis)
