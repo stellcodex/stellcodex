@@ -1,210 +1,281 @@
 "use client";
 
 import * as React from "react";
-
-import { approveSession, rejectSession } from "@/lib/api/orchestrator";
-import { Card } from "@/components/primitives/Card";
-import { ShareDialog } from "@/components/shares/ShareDialog";
+import Link from "next/link";
 import { RouteErrorState } from "@/components/states/RouteErrorState";
 import { RouteLoadingState } from "@/components/states/RouteLoadingState";
-import type { ViewerNodeRecord } from "@/lib/contracts/ui";
-import { useDecision } from "@/lib/hooks/useDecision";
-import { useDfmReport } from "@/lib/hooks/useDfmReport";
 import { usePolling } from "@/lib/hooks/usePolling";
-import { useRequiredInputs } from "@/lib/hooks/useRequiredInputs";
-import { useShares } from "@/lib/hooks/useShares";
 import { useViewerData } from "@/lib/hooks/useViewerData";
-import { useViewerStore } from "@/lib/stores/viewerStore";
-
-import { AssemblyTree } from "../viewer/AssemblyTree";
-import { SelectionInfo } from "../viewer/SelectionInfo";
-import { TreeSearch } from "../viewer/TreeSearch";
+import type { ViewerModel, ViewerNodeRecord } from "@/lib/contracts/ui";
+import { buildAssembly, loadAssembly } from "../viewer/stepAssembly";
 import { ViewerCanvas } from "../viewer/ViewerCanvas";
-import { ViewerToolbar } from "../viewer/ViewerToolbar";
-import { ViewerIntelligencePanel } from "./ViewerIntelligencePanel";
 
-export interface ViewerWorkspaceProps {
-  fileId: string;
+const button =
+  "rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-800 hover:bg-slate-100 aria-pressed:bg-blue-100";
+const leaves = (nodes: ViewerNodeRecord[]): ViewerNodeRecord[] =>
+  nodes.flatMap((n) => (n.children.length ? leaves(n.children) : [n]));
+
+export function ViewerWorkspace({ fileId }: { fileId: string }) {
+  return <Workspace key={fileId} fileId={fileId} />;
 }
 
-function filterNodes(query: string, nodes: ViewerNodeRecord[]) {
-  if (!query.trim()) return nodes;
-  const token = query.trim().toLowerCase();
-  return nodes
-    .map((node) => {
-      const children = filterNodes(token, node.children);
-      const matches = node.label.toLowerCase().includes(token) || node.occurrenceId.toLowerCase().includes(token);
-      if (matches || children.length > 0) return { ...node, children };
-      return null;
-    })
-    .filter((node): node is NonNullable<typeof node> => Boolean(node));
-}
-
-export function ViewerWorkspace({ fileId }: ViewerWorkspaceProps) {
+function Workspace({ fileId }: { fileId: string }) {
   const { viewer, loading, error, refresh } = useViewerData(fileId);
-  const { decision, error: decisionError, refresh: refreshDecision } = useDecision({ fileId });
-  const { report, error: dfmError, refresh: refreshDfm, rerunSupported } = useDfmReport(fileId);
-  const { fields, values, error: inputsError, setValue, submit } = useRequiredInputs(decision?.sessionId ?? null);
-  const { create, shares } = useShares(fileId);
-  const {
-    hiddenNodeIds,
-    isolatedNodeId,
-    resetVisibility,
-    searchQuery,
-    selectedNodeIds,
-    setIsolatedNodeId,
-    setSearchQuery,
-    setSelectedNodeIds,
-    toggleHiddenNode,
-  } = useViewerStore();
-  const [shareDialogOpen, setShareDialogOpen] = React.useState(false);
-  const [fitSequence, setFitSequence] = React.useState(0);
-  const [fitMode, setFitMode] = React.useState<"model" | "selection" | "reset" | null>(null);
-  const containerRef = React.useRef<HTMLDivElement | null>(null);
-
-  React.useEffect(() => {
-    setSelectedNodeIds([]);
-    setIsolatedNodeId(null);
-    setSearchQuery("");
-    resetVisibility();
-  }, [fileId, resetVisibility, setIsolatedNodeId, setSearchQuery, setSelectedNodeIds]);
-
   usePolling({
-    enabled: Boolean(viewer && viewer.state === "processing"),
+    enabled: viewer?.state === "processing" && !loading,
     intervalMs: 5000,
-    callback: async () => {
-      await Promise.all([refresh(), refreshDecision(), refreshDfm()]);
-    },
+    callback: refresh,
   });
+  if (error)
+    return (
+      <RouteErrorState
+        actionLabel="Yenile"
+        description={error}
+        onAction={() => void refresh()}
+        title="Model açılamadı"
+      />
+    );
+  if (!viewer || viewer.state === "processing")
+    return <RouteLoadingState title="Model hazırlanıyor…" />;
+  return <Inspector viewer={viewer} />;
+}
 
-  if (loading) return <RouteLoadingState title="Loading viewer workspace" />;
-  if (error || !viewer) return <RouteErrorState actionLabel="Retry" description={error || "Viewer data unavailable."} onAction={() => void refresh()} title="Viewer unavailable" />;
-
-  const filteredNodes = filterNodes(searchQuery, viewer.nodes);
-  const activeShareCount = shares.filter((share) => share.status === "active").length;
-
-  async function handleApproval(action: "approve" | "reject", reason?: string) {
-    if (!decision?.sessionId) return;
-    if (action === "approve") {
-      await approveSession(decision.sessionId, reason);
-    } else {
-      await rejectSession(decision.sessionId, reason);
-    }
-    await refreshDecision();
+function Inspector({ viewer }: { viewer: ViewerModel }) {
+  const { fileId, originalName } = viewer.file;
+  const step = /\.ste?p$/i.test(originalName) && viewer.state === "ready";
+  const [assembly, setAssembly] = React.useState<ReturnType<
+    typeof buildAssembly
+  > | null>();
+  const [selected, setSelected] = React.useState("");
+  const [hidden, setHidden] = React.useState<string[]>([]);
+  const [solo, setSolo] = React.useState<string | null>(null);
+  const [search, setSearch] = React.useState("");
+  const [fit, setFit] = React.useState({
+    mode: "model" as "model" | "selection",
+    seq: 0,
+  });
+  const [full, setFull] = React.useState(false);
+  const [expanded, setExpanded] = React.useState(false);
+  const root = React.useRef<HTMLDivElement>(null);
+  const row = React.useRef<HTMLButtonElement>(null);
+  const three = viewer.file.kind === "3d";
+  React.useEffect(() => {
+    if (!step) return;
+    const controller = new AbortController();
+    let data: ReturnType<typeof buildAssembly> | undefined;
+    loadAssembly(fileId, controller.signal, (parts) => {
+      if (parts?.length) data = buildAssembly(parts);
+      setAssembly(data ?? null);
+    });
+    return () => {
+      controller.abort();
+      data?.scene.children.forEach((o) => {
+        if ("isMesh" in o) {
+          const m = o as import("three").Mesh;
+          m.geometry.dispose();
+          if (!Array.isArray(m.material)) m.material.dispose();
+        }
+      });
+    };
+  }, [fileId, step]);
+  React.useEffect(() => {
+    const change = () => setFull(document.fullscreenElement === root.current);
+    document.addEventListener("fullscreenchange", change);
+    return () => document.removeEventListener("fullscreenchange", change);
+  }, []);
+  React.useEffect(() => {
+    row.current?.scrollIntoView({ block: "nearest" });
+  }, [selected]);
+  const nodes = assembly?.nodes ?? viewer.nodes;
+  const parts = React.useMemo(() => leaves(nodes), [nodes]);
+  const active = parts.find((n) => n.occurrenceId === selected);
+  const waiting = step && assembly === undefined;
+  const multi = parts.length > 1;
+  const filtered = parts
+    .map((n, i) => ({ n, i }))
+    .filter(({ n, i }) =>
+      (String(i + 1) + " " + n.label)
+        .toLocaleLowerCase("tr")
+        .includes(search.trim().toLocaleLowerCase("tr")),
+    );
+  const frame = (mode: "selection" | "model") =>
+    setFit((prev) => ({ mode, seq: prev.seq + 1 }));
+  function restore() {
+    setHidden([]);
+    setSolo(null);
+    setSelected("");
+    setSearch("");
+    frame("model");
   }
-
-  async function handleSubmitInputs() {
-    const accepted = await submit();
-    if (accepted) {
-      await Promise.all([refresh(), refreshDecision(), refreshDfm()]);
+  function choose(id: string) {
+    if (waiting) return;
+    if (solo && solo !== id) {
+      setSolo(null);
+      frame("model");
     }
-    return accepted;
+    setHidden((ids) => ids.filter((x) => x !== id));
+    setSelected(selected === id ? "" : id);
+    setSearch("");
   }
-
+  async function fullscreen() {
+    if (expanded) {
+      setExpanded(false);
+      return;
+    }
+    if (full) {
+      await document.exitFullscreen();
+      return;
+    }
+    try {
+      await root.current!.requestFullscreen();
+    } catch {
+      setExpanded(true);
+    }
+  }
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-y-auto rounded-[12px] border border-[#eeeeee] bg-white" ref={containerRef}>
-      <ViewerToolbar
-        file={viewer.file}
-        onFitModel={() => {
-          setFitMode("model");
-          setFitSequence((value) => value + 1);
-        }}
-        onFitSelection={() => {
-          setFitMode("selection");
-          setFitSequence((value) => value + 1);
-        }}
-        onOpenShare={() => setShareDialogOpen(true)}
-        onResetView={() => {
-          resetVisibility();
-          setSelectedNodeIds([]);
-          setFitMode("reset");
-          setFitSequence((value) => value + 1);
-        }}
-        onToggleFullscreen={() => {
-          if (!containerRef.current) return;
-          if (document.fullscreenElement) {
-            void document.exitFullscreen();
-          } else {
-            void containerRef.current.requestFullscreen();
-          }
-        }}
-      />
-
-      <div className="min-h-[65dvh] flex-1 xl:min-h-0 xl:overflow-auto">
-        <div className="grid min-h-full grid-cols-1 xl:grid-cols-[240px_minmax(0,1fr)_300px]">
-          <aside className="min-h-0 border-r border-[#eeeeee] bg-white">
-            <div className="flex h-full min-h-0 flex-col gap-4 px-4 py-4">
-              <Card title="Assembly">
-                <div className="space-y-3 text-sm">
-                  <div className="flex justify-between gap-3">
-                    <span className="text-[var(--foreground-soft)]">Occurrences</span>
-                    <span className="font-medium text-[var(--foreground-strong)]">{viewer.occurrenceCount}</span>
-                  </div>
-                  <div className="flex justify-between gap-3">
-                    <span className="text-[var(--foreground-soft)]">Model state</span>
-                    <span className="font-medium text-[var(--foreground-strong)]">{viewer.state}</span>
-                  </div>
-                </div>
-              </Card>
-              <TreeSearch onChange={setSearchQuery} value={searchQuery} />
-              <SelectionInfo hiddenCount={hiddenNodeIds.length} isolatedNodeId={isolatedNodeId} selectedCount={selectedNodeIds.length} />
-              <div className="min-h-0 flex-1">
-                <AssemblyTree
-                  hiddenIds={hiddenNodeIds}
-                  isolatedNodeId={isolatedNodeId}
-                  nodes={filteredNodes}
-                  onHide={toggleHiddenNode}
-                  onIsolate={(nodeId) => setIsolatedNodeId(isolatedNodeId === nodeId ? null : nodeId)}
-                  onReset={resetVisibility}
-                  onSelect={(nodeId) => setSelectedNodeIds([nodeId])}
-                  selectedIds={selectedNodeIds}
-                />
-              </div>
+    <div
+      ref={root}
+      className={
+        (expanded ? "fixed inset-0 z-50 " : "h-full ") +
+        "flex min-h-[430px] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900"
+      }
+    >
+      <header className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-3">
+        <h1
+          className="min-w-0 flex-1 truncate font-semibold"
+          title={originalName}
+        >
+          {originalName}
+        </h1>
+        {three && (
+          <button className={button} onClick={() => frame("model")}>
+            Sığdır
+          </button>
+        )}
+        <Link className={button} href={"/files/" + encodeURIComponent(fileId)}>
+          Dosya ayrıntıları
+        </Link>
+        <button className={button} onClick={() => void fullscreen()}>
+          {full || expanded ? "Tam ekrandan çık" : "Tam ekran"}
+        </button>
+      </header>
+      <div className="flex min-h-0 flex-1 flex-col-reverse md:flex-row">
+        {three && (
+          <aside className="flex h-[35%] min-h-0 flex-col border-r border-slate-200 md:h-full md:w-[260px]">
+            <div className="flex items-center justify-between gap-1 px-4 py-3 text-sm font-semibold">
+              <h2>Montaj {waiting ? "" : "· " + parts.length + " parça"}</h2>
+              {(hidden.length > 0 || solo) && (
+                <button onClick={restore} className="text-xs text-blue-700">
+                  Tümünü göster
+                </button>
+              )}
             </div>
+            {waiting ? (
+              <p className="px-4 text-sm text-slate-600" role="status">
+                Önizleme açık. STEP parçaları okunuyor…
+              </p>
+            ) : (
+              <>
+                {step && !assembly && (
+                  <p className="px-4 text-sm text-amber-800">
+                    Parçalar okunamadı. Birleşik önizleme gösteriliyor.
+                  </p>
+                )}
+                {multi && (
+                  <input
+                    className="mx-3 mb-2 rounded-md border border-slate-200 px-3 py-2 text-sm"
+                    placeholder="Parça ara"
+                    aria-label="Parça ara"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                )}
+                <div className="min-h-0 flex-1 overflow-auto p-2">
+                  {filtered.map(({ n, i }) => (
+                    <button
+                      key={n.occurrenceId}
+                      ref={selected === n.occurrenceId ? row : undefined}
+                      aria-pressed={selected === n.occurrenceId}
+                      title={n.label}
+                      onClick={() => choose(n.occurrenceId)}
+                      className="flex w-full items-center gap-2 rounded-md px-2 py-2.5 text-left text-sm hover:bg-slate-100 aria-pressed:bg-blue-100 aria-pressed:text-blue-900"
+                    >
+                      <span className="text-xs tabular-nums text-slate-500">
+                        {String(i + 1).padStart(2, "0")}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate">{n.label}</span>
+                      {(hidden.includes(n.occurrenceId) ||
+                        (solo && solo !== n.occurrenceId)) && (
+                        <span className="text-xs text-slate-500">Gizli</span>
+                      )}
+                    </button>
+                  ))}
+                  {!filtered.length && (
+                    <p className="p-2 text-sm text-slate-500">
+                      Parça bulunamadı.
+                    </p>
+                  )}
+                </div>
+              </>
+            )}
           </aside>
-
-          <section className="order-first h-[60dvh] min-w-0 bg-white p-2 xl:order-none xl:h-[clamp(400px,calc(100dvh-200px),1000px)] xl:sticky xl:top-0 xl:p-4">
-            <ViewerCanvas
-              fitMode={fitMode}
-              fitSequence={fitSequence}
-              hiddenOccurrenceIds={hiddenNodeIds}
-              isolatedOccurrenceId={isolatedNodeId}
-              onSelectOccurrence={(occurrenceId) => setSelectedNodeIds([occurrenceId])}
-              selectedOccurrenceIds={selectedNodeIds}
-              viewer={viewer}
-            />
-          </section>
-
-          <aside className="min-h-0 overflow-y-auto border-l border-[#eeeeee] bg-white px-4 py-4">
-            <ViewerIntelligencePanel
-              decision={decision}
-              decisionError={decisionError}
-              dfm={report}
-              dfmError={dfmError}
-              fields={fields}
-              fileCreatedAt={viewer.file.createdAt}
-              fileStateMessage={viewer.stateMessage}
-              fileStatus={viewer.file.status}
-              inputsError={inputsError}
-              onApprove={(reason) => handleApproval("approve", reason)}
-              onChange={setValue}
-              onReject={(reason) => handleApproval("reject", reason)}
-              onSubmit={handleSubmitInputs}
-              rerunSupported={rerunSupported}
-              shareCount={activeShareCount}
-              values={values}
-            />
-          </aside>
-        </div>
+        )}
+        <section className="relative min-h-0 min-w-0 flex-1">
+          <ViewerCanvas
+            viewer={{ ...viewer, nodes }}
+            assembly={assembly?.scene}
+            selectedOccurrenceIds={selected ? [selected] : []}
+            hiddenOccurrenceIds={hidden}
+            isolatedOccurrenceId={solo}
+            onClear={() => setSelected("")}
+            onSelectOccurrence={choose}
+            fitMode={fit.mode}
+            fitSequence={fit.seq}
+          />
+          {active && multi && (
+            <div className="absolute inset-x-2 bottom-4 mx-auto flex w-fit max-w-full flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-white p-1 shadow-md">
+              <button className={button} onClick={() => frame("selection")}>
+                Seçime odaklan
+              </button>
+              {solo ? (
+                <button className={button} onClick={restore}>
+                  Montaja dön
+                </button>
+              ) : (
+                <>
+                  <button
+                    className={button}
+                    onClick={() => {
+                      setSolo(selected);
+                      frame("selection");
+                    }}
+                  >
+                    Yalnız göster
+                  </button>
+                  {hidden.length < parts.length - 1 && (
+                    <button
+                      className={button}
+                      onClick={() => {
+                        setHidden([...hidden, selected]);
+                        setSelected("");
+                      }}
+                    >
+                      Gizle
+                    </button>
+                  )}
+                </>
+              )}
+              <button
+                aria-label="Seçimi kaldır"
+                className="px-3 text-xl"
+                onClick={() => setSelected("")}
+              >
+                ×
+              </button>
+            </div>
+          )}
+        </section>
       </div>
-
-      <ShareDialog
-        onClose={() => setShareDialogOpen(false)}
-        onCreate={async (permission, expiresInSeconds) => {
-          await create(viewer.file.fileId, permission, expiresInSeconds);
-        }}
-        open={shareDialogOpen}
-      />
     </div>
   );
 }

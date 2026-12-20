@@ -1,3 +1,4 @@
+import { buildAssembly } from "../components/viewer/stepAssembly";
 import { uploadFile } from "../lib/api/files";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -459,6 +460,17 @@ const checks: Array<[string, () => void | Promise<void>]> = [
     assert.match(html, /Başarısız/);
     assert.match(html, /Geçersiz model/);
     assert.doesNotMatch(html, /99%/);
+  }],
+
+  ["STEP occurrences with duplicate names stay independently selectable", () => {
+    const part = {positions: new Float32Array([0,0,0,1,0,0,0,1,0]), normals:null,
+      indices:new Uint32Array([0,1,2]), label:"Kapak", group:"Kalıp"};
+    const {nodes,scene} = buildAssembly([part,part]);
+    assert.equal(nodes.length, 2);
+    assert.notEqual(nodes[0].occurrenceId,nodes[1].occurrenceId);
+    assert.deepEqual(nodes.map(n=>n.gltfNodes[0]),scene.children.map(m=>m.name));
+    scene.children[0].visible = false;
+    assert.equal(scene.children[1].visible,true);
   }],
 
   ["dashboard basic render", () => {

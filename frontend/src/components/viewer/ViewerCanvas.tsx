@@ -3,7 +3,17 @@
 import * as React from "react";
 import { Canvas, useLoader, useThree } from "@react-three/fiber";
 import { Html, OrbitControls } from "@react-three/drei";
-import { Box3, Color, Mesh, MeshStandardMaterial, Object3D, PerspectiveCamera, Vector3 } from "three";
+import {
+  Box3,
+  EdgesGeometry,
+  LineSegments,
+  LineBasicMaterial,
+  Mesh,
+  MeshStandardMaterial,
+  Object3D,
+  PerspectiveCamera,
+  Vector3,
+} from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 
@@ -48,10 +58,18 @@ interface OrbitControlsHandle {
   update: () => void;
 }
 
-function fitCameraToObjects(cameraObject: Object3D, controls: OrbitControlsHandle | null, root: Object3D, targetNames?: Set<string>) {
+function fitCameraToObjects(
+  cameraObject: Object3D,
+  controls: OrbitControlsHandle | null,
+  root: Object3D,
+  targetNames?: Set<string>,
+) {
   const bounds = new Box3();
-  root.traverse((object) => {
-    if (targetNames && targetNames.size > 0 && !targetNames.has(object.name)) return;
+  root.updateMatrixWorld(true);
+  root.traverseVisible((object) => {
+    if (!(object instanceof Mesh)) return;
+    if (targetNames && targetNames.size > 0 && !targetNames.has(object.name))
+      return;
     if (!object.visible) return;
     bounds.expandByObject(object);
   });
@@ -61,11 +79,21 @@ function fitCameraToObjects(cameraObject: Object3D, controls: OrbitControlsHandl
   bounds.getSize(size);
   bounds.getCenter(center);
   const maxDimension = Math.max(size.x, size.y, size.z) || 1;
-  const aspect = cameraObject instanceof PerspectiveCamera ? cameraObject.aspect : 1;
-  const fov = cameraObject instanceof PerspectiveCamera ? cameraObject.getEffectiveFOV() : 45;
-  const halfAngle = Math.atan(Math.tan(fov * Math.PI / 360) * Math.min(1, aspect));
-  const distance = 1.08 * (size.length() || 1) / (2 * Math.sin(halfAngle));
-  cameraObject.position.set(1, 1, 1).normalize().multiplyScalar(distance).add(center);
+  const aspect =
+    cameraObject instanceof PerspectiveCamera ? cameraObject.aspect : 1;
+  const fov =
+    cameraObject instanceof PerspectiveCamera
+      ? cameraObject.getEffectiveFOV()
+      : 45;
+  const halfAngle = Math.atan(
+    Math.tan((fov * Math.PI) / 360) * Math.min(1, aspect),
+  );
+  const distance = (1.08 * (size.length() || 1)) / (2 * Math.sin(halfAngle));
+  cameraObject.position
+    .set(1, 1, 1)
+    .normalize()
+    .multiplyScalar(distance)
+    .add(center);
   cameraObject.lookAt(center);
   if ("near" in cameraObject) {
     const camera = cameraObject as Object3D & {
@@ -82,6 +110,7 @@ function fitCameraToObjects(cameraObject: Object3D, controls: OrbitControlsHandl
 }
 
 function ModelScene({
+  assembly,
   nodes,
   onSelectOccurrence,
   selectedOccurrenceIds,
@@ -96,20 +125,85 @@ function ModelScene({
   selectedOccurrenceIds: string[];
   hiddenOccurrenceIds: string[];
   isolatedOccurrenceId: string | null;
+  assembly?: Object3D;
   modelUrl: string;
   fitSequence: number;
   fitMode: "model" | "selection" | "reset" | null;
 }) {
   const gltf = useLoader(GLTFLoader, modelUrl);
-  const scene = React.useMemo(() => gltf.scene.clone(true), [gltf.scene]);
+  const source = assembly ?? gltf.scene;
+  const scene = React.useMemo(() => {
+    const copy = source.clone(true);
+    const meshes: Mesh[] = [];
+    copy.traverse((obj) => {
+      if (obj instanceof Mesh) meshes.push(obj);
+    });
+    const edges =
+      meshes.length <= 500 &&
+      meshes.reduce((n, m) => n + m.geometry.attributes.position.count, 0) <
+        600000;
+    for (const mesh of meshes) {
+      const mat = Array.isArray(mesh.material)
+        ? mesh.material[0]
+        : mesh.material;
+      if (!(mat instanceof MeshStandardMaterial)) continue;
+      const material = mat.clone();
+      mesh.material = material;
+      mesh.userData.base = material.color.clone();
+      material.metalness = 0.12;
+      material.roughness = 0.56;
+      if (edges) {
+        material.polygonOffset = true;
+        material.polygonOffsetFactor = 1;
+        material.polygonOffsetUnits = 1;
+        const lines = new LineSegments(
+          new EdgesGeometry(mesh.geometry, 26),
+          new LineBasicMaterial({
+            color: "#233c57",
+            transparent: true,
+            opacity: 0.45,
+            depthWrite: false,
+          }),
+        );
+        lines.raycast = () => {};
+        lines.name = "__cad_edges";
+        mesh.add(lines);
+      }
+    }
+    return copy;
+  }, [source]);
+  React.useEffect(
+    () => () => {
+      scene.traverse((o) => {
+        if (o instanceof LineSegments && o.name === "__cad_edges") {
+          o.geometry.dispose();
+          o.material.dispose();
+        }
+        if (o instanceof Mesh && o.userData.base) o.material.dispose();
+      });
+    },
+    [scene],
+  );
   const controlsRef = React.useRef<OrbitControlsImpl | null>(null);
   const { camera, size } = useThree();
 
-  const nodeNameToOccurrence = React.useMemo(() => buildNodeNameIndex(nodes), [nodes]);
-  const selectedNodeNames = React.useMemo(() => collectNodeNames(nodes, selectedOccurrenceIds), [nodes, selectedOccurrenceIds]);
-  const hiddenNodeNames = React.useMemo(() => collectNodeNames(nodes, hiddenOccurrenceIds), [hiddenOccurrenceIds, nodes]);
+  const nodeNameToOccurrence = React.useMemo(
+    () => buildNodeNameIndex(nodes),
+    [nodes],
+  );
+  const selectedNodeNames = React.useMemo(
+    () => collectNodeNames(nodes, selectedOccurrenceIds),
+    [nodes, selectedOccurrenceIds],
+  );
+  const hiddenNodeNames = React.useMemo(
+    () => collectNodeNames(nodes, hiddenOccurrenceIds),
+    [hiddenOccurrenceIds, nodes],
+  );
   const isolatedNodeNames = React.useMemo(
-    () => (isolatedOccurrenceId ? collectNodeNames(nodes, [isolatedOccurrenceId]) : null),
+    () =>
+      isolatedOccurrenceId
+        ? collectNodeNames(nodes, [isolatedOccurrenceId])
+        : null,
     [isolatedOccurrenceId, nodes],
   );
 
@@ -119,41 +213,67 @@ function ModelScene({
         object.visible = false;
         return;
       }
-      if (isolatedNodeNames && isolatedNodeNames.size > 0 && nodeNameToOccurrence.has(object.name) && !isolatedNodeNames.has(object.name)) {
+      if (
+        isolatedNodeNames &&
+        isolatedNodeNames.size > 0 &&
+        nodeNameToOccurrence.has(object.name) &&
+        !isolatedNodeNames.has(object.name)
+      ) {
         object.visible = false;
         return;
       }
       object.visible = true;
       if (object instanceof Mesh && object.material) {
-        const material = Array.isArray(object.material) ? object.material[0] : object.material;
+        const material = Array.isArray(object.material)
+          ? object.material[0]
+          : object.material;
         if (!(material instanceof MeshStandardMaterial)) return;
-        material.color.copy(selectedNodeNames.has(object.name) ? new Color("#111111") : new Color("#cfcfcf"));
-        material.emissive.copy(selectedNodeNames.has(object.name) ? new Color("#1f1f1f") : new Color("#000000"));
-        material.emissiveIntensity = selectedNodeNames.has(object.name) ? 0.12 : 0;
-        material.metalness = 0.1;
-        material.roughness = 0.8;
+        const selected = selectedNodeNames.has(object.name);
+        if (selected) material.color.set("#409ff2");
+        else if (object.userData.base)
+          material.color.copy(object.userData.base);
+        material.emissive.set(selected ? "#0853a0" : "#000000");
+        material.emissiveIntensity = selected ? 0.36 : 0;
       }
     });
-  }, [hiddenNodeNames, isolatedNodeNames, nodeNameToOccurrence, scene, selectedNodeNames]);
+  }, [
+    hiddenNodeNames,
+    isolatedNodeNames,
+    nodeNameToOccurrence,
+    scene,
+    selectedNodeNames,
+  ]);
 
+  const lastFit = React.useRef(0);
   React.useEffect(() => {
-    if (!fitMode) return;
+    if (!fitMode || lastFit.current === fitSequence) return;
+    lastFit.current = fitSequence;
     const targetNames = fitMode === "selection" ? selectedNodeNames : undefined;
-    fitCameraToObjects(camera, controlsRef.current as OrbitControlsHandle | null, scene, targetNames);
+    fitCameraToObjects(
+      camera,
+      controlsRef.current as OrbitControlsHandle | null,
+      scene,
+      targetNames,
+    );
   }, [camera, fitMode, fitSequence, scene, selectedNodeNames]);
 
   React.useEffect(() => {
-    fitCameraToObjects(camera, controlsRef.current as OrbitControlsHandle | null, scene);
+    fitCameraToObjects(
+      camera,
+      controlsRef.current as OrbitControlsHandle | null,
+      scene,
+    );
   }, [camera, scene, size.width, size.height]);
 
   return (
     <>
-      <ambientLight intensity={0.9} />
-      <directionalLight intensity={1.2} position={[6, 8, 6]} />
-      <directionalLight intensity={0.4} position={[-6, 4, -4]} />
+      <hemisphereLight args={["#f4f8ff", "#bcc6d1", 1.55]} />
+      <directionalLight intensity={2.1} position={[4, 9, 6]} />
+      <directionalLight intensity={1.15} position={[-6, 2, -4]} />
       <primitive
         object={scene}
         onClick={(event) => {
+          if (event.delta > 4) return;
           event.stopPropagation();
           const clickedName = event.object.name;
           const occurrenceId = nodeNameToOccurrence.get(clickedName);
@@ -161,12 +281,13 @@ function ModelScene({
         }}
       />
       <OrbitControls ref={controlsRef} />
-      <gridHelper args={[200, 20, "#d6d6d6", "#ececec"]} />
     </>
   );
 }
 
 export interface ViewerCanvasProps {
+  assembly?: Object3D;
+  onClear?: () => void;
   viewer: ViewerModel;
   selectedOccurrenceIds: string[];
   hiddenOccurrenceIds: string[];
@@ -177,6 +298,8 @@ export interface ViewerCanvasProps {
 }
 
 export function ViewerCanvas({
+  assembly,
+  onClear,
   fitMode,
   fitSequence,
   hiddenOccurrenceIds,
@@ -186,11 +309,18 @@ export function ViewerCanvas({
   viewer,
 }: ViewerCanvasProps) {
   if (viewer.state === "failed") {
-    return <ErrorState description={viewer.stateMessage} title="Viewer failed" />;
+    return (
+      <ErrorState description={viewer.stateMessage} title="Viewer failed" />
+    );
   }
 
   if (viewer.state === "metadata_missing") {
-    return <ErrorState description={viewer.stateMessage} title="Viewer fail-closed" />;
+    return (
+      <ErrorState
+        description={viewer.stateMessage}
+        title="Viewer fail-closed"
+      />
+    );
   }
 
   if (viewer.state === "processing") {
@@ -201,23 +331,41 @@ export function ViewerCanvas({
     return (
       <div className="h-full min-h-[480px] overflow-hidden rounded-[12px] border border-[#eeeeee] bg-white">
         {viewer.contentUrl ? (
-          <iframe className="h-full min-h-[480px] w-full border-0" src={viewer.contentUrl} title={viewer.file.originalName} />
+          <iframe
+            className="h-full min-h-[480px] w-full border-0"
+            src={viewer.contentUrl}
+            title={viewer.file.originalName}
+          />
         ) : (
-          <EmptyState description="No preview or content URL is available for this file." title="Preview unavailable" />
+          <EmptyState
+            description="No preview or content URL is available for this file."
+            title="Preview unavailable"
+          />
         )}
       </div>
     );
   }
 
   if (!viewer.modelUrl) {
-    return <ErrorState description="GLTF content is missing for this viewer session." title="Model unavailable" />;
+    return (
+      <ErrorState
+        description="GLTF content is missing for this viewer session."
+        title="Model unavailable"
+      />
+    );
   }
 
   return (
-    <div className="h-full min-h-0 overflow-hidden rounded-[12px] border border-[#eeeeee] bg-white">
-      <Canvas camera={{ position: [10, 10, 10], fov: 45 }}>
+    <div className="h-full min-h-0 overflow-hidden rounded-[12px] border border-[#eeeeee] bg-gradient-to-b from-slate-100 to-slate-200">
+      <Canvas
+        onPointerMissed={onClear}
+        dpr={[1, 2]}
+        gl={{ antialias: true, alpha: true }}
+        camera={{ position: [10, 10, 10], fov: 45 }}
+      >
         <React.Suspense fallback={<Html center>Loading model...</Html>}>
           <ModelScene
+            assembly={assembly}
             fitMode={fitMode}
             fitSequence={fitSequence}
             hiddenOccurrenceIds={hiddenOccurrenceIds}
