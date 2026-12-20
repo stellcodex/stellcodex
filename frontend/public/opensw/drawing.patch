@@ -1,0 +1,116 @@
+--- a/sldprt/drawing.py
++++ b/sldprt/drawing.py
+@@ -1,3 +1,4 @@
++# StellCodex 2026-12-21: restore drawing centre marks and keep dimension glyphs as vectors. AGPL-3.0-only.
+ """Read a SolidWorks drawing (``.SLDDRW``) to **look at** it.
+ 
+ A drawing is the same container as a part (:func:`sldprt.open_container`
+@@ -255,6 +256,7 @@
+     largeur: float
+     hauteur: float
+     active: bool
++    centers: list = field(default_factory=list)
+     elements: list = field(default_factory=list)
+     vues: list[Vue] = field(default_factory=list)
+ 
+@@ -276,7 +278,7 @@
+ 
+ #: The :attr:`Drawing.non_lus` reason for centre marks. The value means "at
+ #: least one": the class is declared once, whatever the number of marks.
+-REPERE_CENTRE = "centre marks (Definition, not decoded)"
++REPERE_CENTRE = "unmatched centre marks (Definition)"
+ 
+ 
+ # --- low-level reading --------------------------------------------------------
+@@ -534,6 +536,9 @@
+     style = 0
+     plume_texte = None  # the raw pen colour: a text takes it as is
+     teinte = None  # a table cell's colour, for the next text
++    vector = []
++    glyph_end = 0
++    glyph_name = ""
+     glyphe = 0  # glyph items of a symbol rendered as a character, to skip
+     i = debut
+     n = len(d) - 8
+@@ -582,7 +587,15 @@
+             lu = _symbole(d, corps)
+             if lu is not None:
+                 x, y, lib, sym, k, fin = lu
+-                if lib == "MOD" and sym in SYMBOLES:
++                # Keep the exact vectors instead of relying on font coverage.
++                key = f"{lib}-{sym}"
++                if 0 < k <= 16 and key in {"MOD-DIAM","MOD-PM","MOD-DEG",
++                        "GTOL-POSI","GTOL-FLAT","CL-M","CL-L","HOLE-DEPTH",
++                        "HOLE-CBORE","HOLE-CSINK","GTOL-PERP","GTOL-PARA"}:
++                    if glyph_end:
++                        non_lus["incomplete symbol"] = 1
++                    vector, glyph_end, glyph_name = [], k, key
++                elif lib == "MOD" and sym in SYMBOLES:
+                     out.append((i, Texte(x, y, _mm(hauteur or 0.0035),
+                                          SYMBOLES[sym], nom,
+                                          teinte or plume_texte, police,
+@@ -607,6 +620,14 @@
+                 el.couleur = couleur
+                 if not isinstance(el, Polygone):
+                     el.trait = trait
++            if glyph_end:
++                vector.append(el)
++                glyph_end -= 1
++                if not glyph_end:
++                    for part in vector:
++                        part.symbol = glyph_name
++                        if not isinstance(part, Texte):
++                            part.trait = None
+             if glyphe and not isinstance(el, Texte):
+                 glyphe -= 1
+             else:
+@@ -614,6 +635,8 @@
+             i = corps + 8
+             continue
+         i += 1
++    if glyph_end:
++        non_lus["incomplete symbol"] = 1
+     return out
+ 
+ 
+@@ -1289,10 +1312,11 @@
+                         "shaded view with no mesh read", 0) + 1
+                 elif vue.nom in anciennes:
+                     _cacher(vue, anciennes[vue.nom])
+-    # Centre marks are not in the display list: they live only in
+-    # ``Definition`` (class ``moCenterMarkSym_c``), which is not decoded.
+     if b"moCenterMarkSym_c" in definition:
+-        non_lus[REPERE_CENTRE] = 1
++        from .marks import marks
++        count, missing = marks(definition, feuilles)
++        if missing or not count:
++            non_lus[REPERE_CENTRE] = missing or 1
+     for nom_feuille, image in _images(flux, non_lus):
+         cible = next((f for f in feuilles if f.nom == nom_feuille), None)
+         if cible is None:
+@@ -1453,6 +1477,8 @@
+                        f'points="{pts}"/>')
+         out.append("</g>")
+     out.append("</g>")
++    from .marks import paths
++    out.extend(paths(feuille))
+     # The stored point is the **bottom** of the text box, not its baseline
+     # (the DXF's MTEXT top is 1.289 h above it): ``text-after-edge`` puts the
+     # bottom of the box on the point.
+@@ -1503,9 +1529,14 @@
+ 
+ def _teinte(el, *attributs: str) -> str:
+     """SVG colour attributes of an element; nothing for black."""
++    attrs = ""
++    if getattr(el, "symbol", None):
++        attrs = f' data-symbol="{el.symbol}"'
++        if "stroke" in attributs:
++            attrs += ' stroke-width="0.32"'
+     if el.couleur is None:
+-        return ""
+-    return "".join(f' {a}="{el.couleur}"' for a in attributs)
++        return attrs
++    return attrs + "".join(f' {a}="{el.couleur}"' for a in attributs)
+ 
+ 
+ def _boite(feuille: Feuille) -> tuple[float, float, float, float]:
