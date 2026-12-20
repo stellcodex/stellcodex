@@ -20,3 +20,12 @@ def test_cycle_and_names():
 ])
 def test_mesh_files(ext,data):
     assert convert(mesh_preview(data,ext),step_preview=True)["model.glb"].startswith(b"glTF")
+
+
+def test_folder_bin_keeps_nested_and_independent_deletions():
+    from app.services.drive import descendants
+    links = {"sub":"parent", "nested":"sub", "other":"default"}
+    assert descendants(links, {"parent"}) == {"parent", "sub", "nested"}
+    assert descendants(links, {"sub"}) == {"sub", "nested"}
+    assert descendants(links, set()) == set()
+    assert descendants({"a":"b","b":"a"}, {"a"}) == {"a","b"}

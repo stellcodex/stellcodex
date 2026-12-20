@@ -898,6 +898,8 @@ async def direct_upload(
             if not db.query(Project).filter_by(id=project_uuid, owner_id=str(principal.user_id)).first():
                 raise HTTPException(404, "Project not found")
             effective_project_id = str(project_uuid)
+            if effective_project_id in drive.hidden_folders(db, str(principal.user_id)):
+                raise HTTPException(409, "Hedef klasör çöp kutusunda.")
         is_step = upload.filename.lower().endswith((".stp", ".step"))
         from app.services.compact_stl import mesh_preview
         limit = packed_step.MAX_SOURCE if step_gzip else (MAX_STEP if is_step else drive.MAX_FILE)

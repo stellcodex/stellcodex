@@ -1,6 +1,6 @@
 "use client";
 
-import {format} from "../viewer/format";
+import { format } from "../viewer/format";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { apiJson } from "@/lib/api/fetch";
@@ -47,8 +47,76 @@ function Folder({ small = false }: { small?: boolean }) {
     </svg>
   );
 }
-function Icon({ item, small = false }: { item: Item; small?: boolean }) {
+function ModelIcon({ item }: { item: Item }) {
+  const ref = React.useRef<HTMLSpanElement>(null);
+  const [image, setImage] = React.useState("");
+  const { id, name, model, thumbnail } = item;
+  React.useEffect(() => {
+    const c = new AbortController();
+    const obs = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      obs.disconnect();
+      import("./modelImage")
+        .then((m) => m.modelImage(id, name, !!model, c.signal))
+        .then((src) => {
+          if (!c.signal.aborted) setImage(src);
+        })
+        .catch(() => {
+          if (!c.signal.aborted && thumbnail)
+            setImage("/api/v1/files/" + encodeURIComponent(id) + "/thumbnail");
+        });
+    });
+    obs.observe(ref.current!);
+    return () => {
+      obs.disconnect();
+      c.abort();
+    };
+  }, [id, name, model, thumbnail]);
+  return (
+    <span
+      ref={ref}
+      className="grid h-full w-full min-h-0 grid-rows-1 place-items-center"
+    >
+      {image ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          alt={name + " 3D önizleme"}
+          className="h-full w-full object-contain"
+          draggable={false}
+          src={image}
+        />
+      ) : (
+        <span className="rounded-lg border bg-slate-50 px-3 py-2 text-xs text-slate-600">
+          {name.split(".").pop()?.toUpperCase()}
+        </span>
+      )}
+    </span>
+  );
+}
+function Icon({
+  item,
+  small = false,
+  detail = false,
+}: {
+  item: Item;
+  small?: boolean;
+  detail?: boolean;
+}) {
   if (item.kind === "folder") return <Folder small={small} />;
+  if (
+    item.model ||
+    (format(item.name) === "mesh" &&
+      (detail ||
+        (!/\.sld(prt|asm)$/i.test(item.name) &&
+          (item.size ?? 0) < 8 * 1024 * 1024)))
+  )
+    return small ? (
+      <span className="block size-8">
+        <ModelIcon key={item.id} item={item} />
+      </span>
+    ) : (
+      <ModelIcon key={item.id} item={item} />
+    );
   if (item.thumbnail || /\.(png|jpe?g|gif|webp|bmp)$/i.test(item.name))
     return (
       // eslint-disable-next-line @next/next/no-img-element
@@ -91,13 +159,13 @@ function Preview({ item }: { item: Item }) {
     return () => ac.abort();
   }, [item, text]);
   return (
-    <div className="grid h-52 grid-rows-1 place-items-center overflow-auto rounded-lg border bg-white p-2">
+    <div className="grid h-56 grid-rows-1 place-items-center overflow-auto rounded-lg border bg-white p-2">
       {text ? (
         <pre className="w-full self-start whitespace-pre-wrap break-all text-xs">
           {body}
         </pre>
       ) : (
-        <Icon item={item} />
+        <Icon item={item} detail />
       )}
     </div>
   );
@@ -155,7 +223,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
     };
   }, []);
   const items = data?.items ?? [];
-  const folders = items.filter((f) => f.kind === "folder");
+  const folders = items.filter((f) => f.kind === "folder" && !f.trashed);
   const byId = new Map(folders.map((f) => [f.id, f]));
   const path = (id: string) => {
     const result: Item[] = [];
@@ -232,6 +300,8 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
       });
       await refresh();
       setSelected(r.id);
+      if ("trashed" in payload)
+        setNotice(payload.trashed ? "Çöp kutusuna taşındı." : "Geri yüklendi.");
       setQuery("");
     } catch (e) {
       setNotice(e instanceof Error ? e.message : "İşlem tamamlanamadı.");
@@ -313,6 +383,19 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
       item,
     });
   }
+  function trash(f: Item) {
+    setMenu(undefined);
+    if (
+      f.kind === "folder" &&
+      !window.confirm(
+        "“" +
+          f.name +
+          "” klasörü, alt klasörleri ve dosyalarıyla birlikte çöp kutusuna taşınsın mı?",
+      )
+    )
+      return;
+    void change({ kind: f.kind, id: f.id, trashed: true });
+  }
   function actions(f: Item) {
     const action = "rounded-md px-3 py-2 text-left text-sm hover:bg-blue-50";
     if (bin)
@@ -320,7 +403,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
         <button
           className={btn}
           onClick={() =>
-            void change({ kind: "file", id: f.id, trashed: false })
+            void change({ kind: f.kind, id: f.id, trashed: false })
           }
         >
           Geri yükle
@@ -350,16 +433,11 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
             >
               Dosya ayrıntıları
             </button>
-            <button
-              className={action + " text-red-700"}
-              onClick={() =>
-                void change({ kind: "file", id: f.id, trashed: true })
-              }
-            >
-              Çöp kutusuna taşı
-            </button>
           </>
         )}
+        <button className={action + " text-red-700"} onClick={() => trash(f)}>
+          Çöp kutusuna taşı
+        </button>
       </>
     );
   }
@@ -549,7 +627,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
             className={
               list
                 ? "grid gap-1"
-                : "grid grid-cols-[repeat(auto-fill,minmax(125px,1fr))] gap-2"
+                : "grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-2"
             }
           >
             {visible.map((f) => (
@@ -575,6 +653,8 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
                 onDoubleClick={() => open(f)}
                 onContextMenu={(e) => menuAt(e, f)}
                 onKeyDown={(e) => {
+                  if (e.key === "Delete" && !bin && !e.repeat && !busy)
+                    trash(f);
                   if (e.key === "F2" && !bin) edit("rename", f);
                 }}
                 aria-pressed={selected === f.id}
@@ -587,7 +667,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
                   className={
                     list
                       ? "grid w-9 place-items-center"
-                      : "grid h-20 w-full grid-rows-1 place-items-center overflow-hidden"
+                      : "grid h-24 w-full grid-rows-1 place-items-center overflow-hidden"
                   }
                 >
                   <Icon item={f} small={list} />
@@ -615,7 +695,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
           </div>
         </main>
         {preview && !active && (
-          <aside className="hidden shrink-0 flex-col justify-center gap-2 border-l border-slate-200 bg-slate-50 p-5 text-center text-sm text-slate-500 md:flex md:w-64">
+          <aside className="hidden shrink-0 flex-col justify-center gap-2 border-l border-slate-200 bg-slate-50 p-5 text-center text-sm text-slate-500 md:flex md:w-72">
             <strong className="text-slate-700">Önizleme</strong>
             <span>Bir öğeye tıklayın. Açmak için çift tıklayın.</span>
             <span className="mt-4 text-xs">
@@ -624,15 +704,17 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
           </aside>
         )}
         {preview && active && (
-          <aside className="shrink-0 overflow-auto border-l border-slate-200 bg-slate-50 p-4 md:w-64">
+          <aside className="shrink-0 overflow-auto border-l border-slate-200 bg-slate-50 p-4 md:w-72">
             <Preview key={active.id} item={active} />
             <h2 className="my-3 break-all text-sm font-semibold">
               {active.name}
             </h2>
             <p className="mb-3 text-xs text-slate-600">
               {active.kind === "folder"
-                ? items.filter((f) => f.parent === active.id && !f.trashed)
-                    .length + " öğe"
+                ? bin
+                  ? "Klasör ve içeriği"
+                  : items.filter((f) => f.parent === active.id && !f.trashed)
+                      .length + " öğe"
                 : size(active.size ?? 0)}{" "}
               · {date(active.date)}
             </p>

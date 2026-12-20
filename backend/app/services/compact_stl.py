@@ -66,9 +66,14 @@ def convert(data: bytes, *, original_step: bytes | None = None, step_preview: bo
         xy = (xy - extent / 2) * (290 / max(extent.max(), 1e-9)) + 160
         image = Image.new("RGB", (320, 320), "white")
         draw = ImageDraw.Draw(image)
-        shades = np.abs(normals @ view)
+        # Neutral, directional lighting for the non-WebGL fallback. Orient each
+        # normal toward the camera, including meshes with inconsistent winding.
+        light = view * .6 + np.cross(right, view) * .68 - right * .42
+        facing = np.where(normals @ view < 0, -1., 1.)
+        shades = (108 + 112 * np.maximum(0, facing * (normals @ light))).astype(int)
         for j in np.argsort(faces.mean(1) @ view):
-            draw.polygon(xy[j].ravel().tolist(), (55, 105, int(135 + 110 * shades[j])))
+            grey = int(shades[j])
+            draw.polygon(xy[j].ravel().tolist(), (grey-8, grey, grey+10))
         for ext, fmt in ([("jpg", "JPEG"), ("png", "PNG")] if not i else [("jpg", "JPEG")]):
             stream = io.BytesIO()
             image.save(stream, fmt)

@@ -37,3 +37,37 @@ def set_parent(db, owner, folder, parent):
     db.execute(text("""INSERT INTO drive_folders (owner_id, folder, parent)
         VALUES (:owner, :folder, :parent) ON CONFLICT (owner_id,folder)
         DO UPDATE SET parent=EXCLUDED.parent"""), {"owner":owner, "folder":folder, "parent":parent})
+
+
+def bin_roots(db, owner):
+    if not db.scalar(text("SELECT to_regclass('drive_folder_bin') IS NOT NULL")):
+        return set()
+    return set(db.scalars(text("SELECT folder FROM drive_folder_bin WHERE owner_id=:owner"),
+                          {"owner": owner}))
+
+
+def set_bin(db, owner, folder, trashed):
+    db.execute(text("""CREATE TABLE IF NOT EXISTS drive_folder_bin (
+        owner_id text NOT NULL, folder text NOT NULL, PRIMARY KEY(owner_id, folder))"""))
+    query = ("INSERT INTO drive_folder_bin VALUES (:owner,:folder) ON CONFLICT DO NOTHING"
+             if trashed else "DELETE FROM drive_folder_bin WHERE owner_id=:owner AND folder=:folder")
+    db.execute(text(query), {"owner": owner, "folder": folder})
+
+
+def descendants(links, roots):
+    children = {}
+    for child, parent in links.items():
+        children.setdefault(parent, []).append(child)
+    hidden = set(roots)
+    pending = list(hidden)
+    while pending:
+        for child in children.get(pending.pop(), ()):
+            if child not in hidden:
+                hidden.add(child)
+                pending.append(child)
+    return hidden
+
+
+def hidden_folders(db, owner):
+    roots = bin_roots(db, owner)
+    return descendants(parents(db, owner), roots) if roots else set()
