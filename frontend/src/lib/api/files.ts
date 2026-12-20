@@ -56,6 +56,7 @@ export async function uploadFile(
 ) {
   const formData = new FormData();
   const step = /\.ste?p$/i.test(file.name);
+  if (!step && file.size > 20 * 1024 * 1024) throw new Error("Dosya sınırı 20 MiB.");
   if (step && file.size > 8 * 1024 * 1024) {
     if (file.size > 128 * 1024 * 1024) throw new Error("STEP dosyası en fazla 128 MiB olabilir.");
     const packed = await new Response(file.stream().pipeThrough(new CompressionStream("gzip"))).blob();
@@ -67,6 +68,10 @@ export async function uploadFile(
   }
   if (step) {
     formData.append("step_mesh", await prepareStep(file), "preview.stl");
+  }
+  if (/\.(ige?s|bre?p)$/i.test(file.name)) {
+    const mesh = await prepareStep(file).catch(() => null);
+    if (mesh) formData.append("step_mesh", mesh, "preview.stl");
   }
   if (options?.projectId) formData.append("projectId", options.projectId);
 

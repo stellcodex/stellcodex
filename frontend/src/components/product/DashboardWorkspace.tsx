@@ -1,5 +1,5 @@
-import { DashboardScreen } from "@/components/dashboard/DashboardScreen";
+import { PersonalDrive } from "@/components/projects/PersonalDrive";
 
 export function DashboardWorkspace() {
-  return <DashboardScreen />;
+  return <PersonalDrive />;
 }

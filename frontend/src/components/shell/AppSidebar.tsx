@@ -6,8 +6,7 @@ import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 
 export const primaryNavItems = [
-  { href: "/dashboard", label: "Dashboard", shortLabel: "DA" },
-  { href: "/projects", label: "Projects", shortLabel: "PR" },
+  { href: "/projects", label: "Diskim", shortLabel: "C:" },
   { href: "/viewer", label: "Viewer", shortLabel: "VI" },
   { href: "/shares", label: "Shares", shortLabel: "SH" },
   { href: "/admin", label: "Admin", shortLabel: "AD" },
@@ -61,7 +60,7 @@ export function AppSidebar({ collapsed = false, showAdmin = false, onToggle }: A
 
       <nav className="space-y-2">
         {primaryItems.map((item) => {
-          const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+          const active = (pathname === "/dashboard" && item.href === "/projects") || pathname === item.href || pathname.startsWith(`${item.href}/`);
           return (
             <Link
               aria-current={active ? "page" : undefined}

@@ -25,9 +25,10 @@ async function reducePreview(meshes, count) {
 self.onmessage = async ({data}) => {
   try {
     const occt = await occtimportjs({locateFile: name => "/occt/" + name});
-    const source = new Uint8Array(data);
+    const source = new Uint8Array(data.bytes || data);
+    const reader = /\.ige?s$/i.test(data.name) ? "ReadIgesFile" : /\.br(e)?p$/i.test(data.name) ? "ReadBrepFile" : "ReadStepFile";
     for (const tolerance of [0.001, 0.004, 0.015]) {
-      const result = occt.ReadStepFile(source, {
+      const result = occt[reader](source, {
         linearUnit: "millimeter", linearDeflectionType: "bounding_box_ratio",
         linearDeflection: tolerance, angularDeflection: 0.5
       });

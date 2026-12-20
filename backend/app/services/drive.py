@@ -1,0 +1,39 @@
+"""Personal drive policy. Quotas count original bytes, including items in the bin."""
+from fastapi import HTTPException
+from sqlalchemy import text
+
+QUOTA = 1_000_000_000
+MAX_FILE = 20 * 1024**2
+EXTRA = set("sldprt sldasm slddrw prt asm drw ipt iam idw catpart catproduct catdrawing par psm dft fcstd brep brp xmt_txt xmt_bin stpz 3dxml skp rvt rfa dgn eprt easm edrw cgr model cgr vda neu fbx blend 3ds stlbin pdf doc docx xls xlsx ppt pptx odt ods odp rtf txt log csv tsv md json xml yaml yml ini zip rar 7z tar gz bz2 xz webp heic avif ico psd ai eps nc cnc tap gcode ngc dwt dwf dwfx mp3 mp4 wav mov webm".split())
+
+
+def check_name(value):
+    value = value.strip()
+    if not value or value in {".", ".."} or any(ord(c)<32 or c in '/\\:*?"<>|' for c in value):
+        raise HTTPException(422, "Geçersiz dosya veya klasör adı.")
+    return value
+
+
+def check_parent(parents, folder, target):
+    seen = {folder}
+    while target != "default":
+        if target in seen:
+            raise HTTPException(409, "Klasör kendi içine taşınamaz.")
+        seen.add(target)
+        target = parents.get(target, "default")
+
+
+def parents(db, owner):
+    if not db.scalar(text("SELECT to_regclass('drive_folders') IS NOT NULL")):
+        return {}
+    return dict(db.execute(text("SELECT folder, parent FROM drive_folders WHERE owner_id=:owner"),
+                           {"owner": owner}).all())
+
+
+def set_parent(db, owner, folder, parent):
+    db.execute(text("""CREATE TABLE IF NOT EXISTS drive_folders (
+        owner_id text NOT NULL, folder text NOT NULL, parent text NOT NULL,
+        PRIMARY KEY(owner_id, folder))"""))
+    db.execute(text("""INSERT INTO drive_folders (owner_id, folder, parent)
+        VALUES (:owner, :folder, :parent) ON CONFLICT (owner_id,folder)
+        DO UPDATE SET parent=EXCLUDED.parent"""), {"owner":owner, "folder":folder, "parent":parent})
