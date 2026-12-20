@@ -245,6 +245,8 @@ def infer_mime_from_bytes(head: bytes, filename: str) -> str:
         return "model/step"
     if data[:5].lower() == b"solid":
         return "model/stl"
+    if data.startswith(b"glTF"):
+        return "model/gltf-binary"
     if data.startswith(b"ply"):
         return "model/ply"
     if data.startswith(b"OFF"):

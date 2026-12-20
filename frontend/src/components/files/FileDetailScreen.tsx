@@ -42,7 +42,7 @@ export function FileDetailScreen({ fileId }: FileDetailScreenProps) {
               Create share
             </Button>
             <Link href={`/files/${encodeURIComponent(file.fileId)}/viewer`}>
-              <Button variant="primary">Open viewer</Button>
+              <Button variant="primary">Dosyayı aç</Button>
             </Link>
           </div>
         }
@@ -61,12 +61,6 @@ export function FileDetailScreen({ fileId }: FileDetailScreenProps) {
           <VersionsTable supported={versionsSupported} />
           <Card description="Open the workstation, public share flow, or version surface from the file hub." title="Actions">
             <div className="grid gap-3">
-              <Link href={`/files/${encodeURIComponent(file.fileId)}/viewer`}>
-                <Button className="w-full justify-between" variant="secondary">
-                  Viewer
-                  <span>Open</span>
-                </Button>
-              </Link>
               <Link href={`/files/${encodeURIComponent(file.fileId)}/versions`}>
                 <Button className="w-full justify-between" variant="secondary">
                   Versions

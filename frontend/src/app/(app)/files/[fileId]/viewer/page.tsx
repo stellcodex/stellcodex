@@ -6,4 +6,4 @@ export default async function ViewerPage({ params }: { params: Promise<{ fileId:
   return <ViewerWorkspace fileId={fileId} />;
 }
 
-export const metadata = pageMetadata("Model görünümü", "Dosyanızı üç boyutlu inceleyin.");
+export const metadata = pageMetadata("Dosya görünümü", "Dosyayı kendi biçiminde inceleyin.");

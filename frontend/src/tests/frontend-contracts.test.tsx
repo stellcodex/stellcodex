@@ -1,3 +1,4 @@
+import {format} from "../components/viewer/format";
 import { CadMenu } from "../components/viewer/CadMenu";
 import { buildAssembly } from "../components/viewer/stepAssembly";
 import { uploadFile } from "../lib/api/files";
@@ -344,9 +345,18 @@ const checks: Array<[string, () => void | Promise<void>]> = [
   assert.equal(sidebarActiveItemClassName.includes("accent-default"), false);
   }],
 
+  ["automatic file readers", () => {
+    for(const ext of ["JPEG","jpg","GIF","png"]) assert.equal(format("x."+ext),"image");
+    for(const ext of ["DWG","DXF"]) assert.equal(format("a.v1."+ext),"drawing");
+    assert.equal(format("x.Pdf"),"pdf");
+    assert.equal(format("x.glb"),"mesh");
+    assert.equal(format("x.sldasm"),"native");
+    assert.equal(format("x.step"),null);
+  }],
   ["sidebar-required-sections", () => {
   const sidebarSource = fs.readFileSync(path.join(frontendRoot, "components", "shell", "AppSidebar.tsx"), "utf8");
-  for (const label of ["Diskim", "Viewer", "Shares", "Admin", "Settings"]) {
+  assert.equal(sidebarSource.includes('href: "/viewer"'), false);
+  for (const label of ["Diskim", "Shares", "Admin", "Settings"]) {
     assert.equal(sidebarSource.includes(label), true);
   }
   }],

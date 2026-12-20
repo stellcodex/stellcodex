@@ -1,6 +1,8 @@
 "use client";
 
 import * as React from "react";
+import { format } from "../viewer/format";
+import { FlatView } from "../viewer/FlatView";
 import Link from "next/link";
 import { RouteErrorState } from "@/components/states/RouteErrorState";
 import { RouteLoadingState } from "@/components/states/RouteLoadingState";
@@ -34,6 +36,19 @@ function Workspace({ fileId }: { fileId: string }) {
         description={error}
         onAction={() => void refresh()}
         title="Model açılamadı"
+      />
+    );
+  const mode = viewer && format(viewer.file.originalName);
+  if (viewer && mode && mode !== "mesh")
+    return <FlatView id={fileId} name={viewer.file.originalName} />;
+  if (viewer && mode === "mesh")
+    return (
+      <Inspector
+        viewer={{
+          ...viewer,
+          state: "ready",
+          file: { ...viewer.file, kind: "3d" },
+        }}
       />
     );
   if (!viewer || viewer.state === "processing")
@@ -91,6 +106,20 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
   React.useEffect(() => {
     row.current?.scrollIntoView({ block: "nearest" });
   }, [selected]);
+  const local = format(originalName) === "mesh";
+  React.useEffect(() => {
+    if (!local) return;
+    const c = new AbortController();
+    import("../viewer/localMesh")
+      .then((m) => m.localMesh(fileId, originalName, c.signal))
+      .then((data) => {
+        if (!c.signal.aborted) setAssembly(data);
+      })
+      .catch(() => {
+        if (!c.signal.aborted) setAssembly(null);
+      });
+    return () => c.abort();
+  }, [fileId, originalName, local]);
   const nodes = assembly?.nodes ?? viewer.nodes;
   const parts = React.useMemo(() => leaves(nodes), [nodes]);
   const active = parts.find((n) => n.occurrenceId === selected);
@@ -198,6 +227,20 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
       setExpanded(true);
     }
   }
+  if (local && !assembly)
+    return assembly === null ? (
+      <p>
+        Model açılamadı. Harici dosyaları gömerek GLB olarak kaydedin.{" "}
+        <a
+          className="underline"
+          href={"/api/v1/files/" + encodeURIComponent(fileId) + "/content"}
+        >
+          Orijinali indir
+        </a>
+      </p>
+    ) : (
+      <RouteLoadingState title="Model okunuyor…" />
+    );
   return (
     <div
       ref={root}

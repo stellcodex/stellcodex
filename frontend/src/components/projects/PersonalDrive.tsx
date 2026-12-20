@@ -1,5 +1,6 @@
 "use client";
 
+import {format} from "../viewer/format";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { apiJson } from "@/lib/api/fetch";
@@ -197,7 +198,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
   function open(f: Item) {
     if (bin) return;
     if (f.kind === "folder") go(f.id);
-    else if (f.model && f.status === "ready")
+    else if (format(f.name) || (f.model && f.status === "ready"))
       router.push("/files/" + encodeURIComponent(f.id) + "/viewer");
     else {
       setSelected(f.id);

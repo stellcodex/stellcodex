@@ -7,7 +7,6 @@ import { cn } from "@/lib/utils";
 
 export const primaryNavItems = [
   { href: "/projects", label: "Diskim", shortLabel: "C:" },
-  { href: "/viewer", label: "Viewer", shortLabel: "VI" },
   { href: "/shares", label: "Shares", shortLabel: "SH" },
   { href: "/admin", label: "Admin", shortLabel: "AD" },
   { href: "/settings", label: "Settings", shortLabel: "SE" },

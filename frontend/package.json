@@ -31,15 +31,18 @@
     "node": ">=20.18.0 <23"
   },
   "dependencies": {
+    "@mlightcad/libredwg-web": "^0.9.16",
     "@prisma/client": "^6.19.2",
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.5.0",
     "clsx": "^2.1.1",
+    "dxf": "^5.3.1",
     "meshoptimizer": "0.22.0",
     "nanoid": "^5.1.6",
     "next": "16.1.6",
     "next-auth": "^4.24.7",
     "occt-import-js": "^0.0.23",
+    "pdfjs-dist": "^5.4.624",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "tailwind-merge": "^3.4.0",
