@@ -25,7 +25,8 @@ import { UploadDropzone } from "./UploadDropzone";
 export function DashboardScreen() {
   const router = useRouter();
   const canReadAdminOps = React.useContext(DashboardOpsContext);
-  const { projects, loading: projectsLoading, error: projectsError, refresh: refreshProjects } = useProjects();
+  const [targetId, setTargetId] = React.useState("");
+  const { projects, allProjects, loading: projectsLoading, error: projectsError, refresh: refreshProjects } = useProjects();
   const { items, upload, error: uploadError } = useUpload();
   const [files, setFiles] = React.useState<ReturnType<typeof mapFileRecord>[]>([]);
   const [filesLoading, setFilesLoading] = React.useState(true);
@@ -119,9 +120,16 @@ export function DashboardScreen() {
         subtitle="Upload files, inspect recent work, and review live queue state without leaving the manufacturing flow."
         title="Dashboard"
       />
+      <label className="grid gap-2 text-sm">Dosyanın yükleneceği proje
+        <select className="rounded border p-2" value={targetId} onChange={(event) => setTargetId(event.target.value)}>
+          <option value="">Proje seçin</option>
+          {allProjects.map((project) => <option key={project.projectId} value={project.projectId}>{project.name}</option>)}
+        </select>
+      </label>
       <UploadDropzone
+        disabled={!allProjects.some((project) => project.projectId === targetId)}
         onUpload={async (file) => {
-          const fileId = await upload(file);
+          const fileId = await upload(file, targetId);
           if (fileId) router.push(`/files/${encodeURIComponent(fileId)}`);
         }}
         uploads={items}

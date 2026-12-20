@@ -1,11 +1,13 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import * as React from "react";
 import { createProject } from "@/lib/api/projects";
 import { useProjects } from "@/lib/hooks/useProjects";
 import { ProjectTable } from "./ProjectTable";
 
 export function ProjectsScreen() {
+  const router = useRouter();
   const { filters, projects, loading, error, refresh } = useProjects();
   const [draftName, setDraftName] = React.useState("");
   const busyRef = React.useRef(false);
@@ -20,12 +22,12 @@ export function ProjectsScreen() {
     setBusy(true);
     setCreateError("");
     try {
-      await createProject(draftName.trim());
+      const created = await createProject(draftName.trim());
       setDraftName("");
       setCreating(false);
       filters.setProjectSearch("");
       filters.setProjectStatus("all");
-      await refresh();
+      router.push(`/projects/${encodeURIComponent(created.id)}`);
     } catch {
       setCreateError("Proje klasörü oluşturulamadı. Tekrar dene.");
     } finally {
@@ -53,7 +55,7 @@ export function ProjectsScreen() {
           {creating ? (
             <form className="flex flex-wrap gap-2 rounded border border-slate-200 p-2" onSubmit={(e) => void handleCreateProject(e)}>
               <input aria-label="Proje klasörü adı" className="min-w-0 flex-1 rounded border border-slate-300 px-2 py-2 text-sm" disabled={busy} maxLength={128} onChange={(event) => setDraftName(event.target.value)} placeholder="Klasör adı" required value={draftName} />
-              <button className="rounded border border-slate-300 px-3 py-2 text-sm disabled:opacity-50" disabled={busy || !draftName.trim()} type="submit">{busy ? "Oluşturuluyor…" : "Oluştur"}</button>
+              <button className="rounded border border-slate-300 px-3 py-2 text-sm disabled:opacity-50" disabled={busy || !draftName.trim()} type="submit">{busy ? "Oluşturuluyor…" : "Oluştur ve dosya ekle"}</button>
               {createError ? <p className="basis-full text-sm text-red-800" role="alert">{createError}</p> : null}
             </form>
           ) : null}

@@ -6,7 +6,7 @@ import { uploadFile } from "@/lib/api/files";
 import { listProjects } from "@/lib/api/projects";
 import type { RawProject } from "@/lib/contracts/projects";
 
-export function ViewerUpload({ fixedProject, onAccepted }: { fixedProject?: { id: string; name: string }; onAccepted?: () => void }) {
+export function ViewerUpload({ fixedProject, onAccepted }: { fixedProject?: { id: string; name: string }; onAccepted?: (fileId: string) => void }) {
   const [projects, setProjects] = React.useState<RawProject[] | null>(null);
   const [projectError, setProjectError] = React.useState(false);
   const [check, setCheck] = React.useState(0);
@@ -44,7 +44,7 @@ export function ViewerUpload({ fixedProject, onAccepted }: { fixedProject?: { id
       setReceipt(result.file_id);
       setFile(null);
       if (fileInput.current) fileInput.current.value = "";
-      onAccepted?.();
+      onAccepted?.(result.file_id);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Dosya yüklenemedi.");
     } finally {
@@ -70,7 +70,7 @@ export function ViewerUpload({ fixedProject, onAccepted }: { fixedProject?: { id
             </select>
           </label> : null}
           <label className="grid min-w-0 gap-1 text-sm">CAD dosyası
-            <input className="max-w-full min-w-0 text-sm" disabled={busy} ref={fileInput} onChange={(event) => setFile(event.target.files?.[0] ?? null)} required type="file" />
+            <input className="max-w-full min-w-0 text-sm" disabled={busy} ref={fileInput} onChange={(event) => { setFile(event.target.files?.[0] ?? null); setReceipt(null); setError(""); }} required type="file" />
           </label>
           <button className="min-h-11 w-fit rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white disabled:opacity-50" disabled={!file || !targetProjectId || busy} type="submit">Yüklemeyi başlat</button>
         </form>

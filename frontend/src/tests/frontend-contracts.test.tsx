@@ -1,3 +1,4 @@
+import { uploadFile } from "../lib/api/files";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -525,6 +526,36 @@ const checks: Array<[string, () => void | Promise<void>]> = [
     assert.doesNotMatch(html, /href="\/dashboard"/);
   }],
 
+  ["upload sends the selected project and selects the accepted file", async () => {
+    const original = globalThis.XMLHttpRequest;
+    const file = new File(["fixture"], "example.step");
+    class RequestStub {
+      upload = { addEventListener() {} };
+      status = 200;
+      response = { file_id: "accepted" };
+      onload = () => {};
+      open(method: string, url: string) {
+        assert.equal(method, "POST");
+        assert.match(url, /files\/upload$/);
+      }
+      send(data: FormData) {
+        assert.equal(data.get("upload"), file);
+        assert.equal(data.get("projectId"), "selected-project");
+        this.onload();
+      }
+    }
+    try {
+      globalThis.XMLHttpRequest = RequestStub as unknown as typeof XMLHttpRequest;
+      const receipt = await uploadFile(file, { projectId: "selected-project" });
+      const html = renderToStaticMarkup(<ExplorerFilePane initialId={receipt.file_id} files={[{ fileId: "accepted", originalFilename: file.name, status: "queued", kind: "3d", mode: null, createdAt: null }]} onShare={() => undefined} />);
+      assert.match(html, /aria-pressed="true"/);
+      assert.match(html, /href="\/files\/accepted"/);
+      assert.doesNotMatch(html, /accepted\/viewer/);
+    } finally {
+      globalThis.XMLHttpRequest = original;
+    }
+  }],
+
   ["project folders open the real project route", () => {
     const html = renderToStaticMarkup(<ProjectTable projects={[{ projectId: "test/project", name: "Örnek proje", fileCount: 2, updatedAt: null, files: [] }]} />);
     assert.match(html, /Proje klasörleri/);
@@ -538,7 +569,7 @@ const checks: Array<[string, () => void | Promise<void>]> = [
     assert.match(html, /Hazır.model.step/);
     assert.match(html, /aria-controls="explorer-details"/);
     assert.match(html, /Listeden bir dosya seç/);
-    assert.doesNotMatch(html, /href="[^"]*fixture-id|>3B aç<|>Paylaş</);
+    assert.doesNotMatch(html, /href="[^"]*fixture-id|>3D modeli aç<|>Paylaş</);
   }],
 
   ["viewer-route-shell-contract", () => {

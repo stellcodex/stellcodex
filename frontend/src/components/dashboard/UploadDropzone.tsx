@@ -8,15 +8,16 @@ import type { UploadQueueItem } from "@/lib/stores/uploadStore";
 
 export interface UploadDropzoneProps {
   busy?: boolean;
+  disabled?: boolean;
   uploads: UploadQueueItem[];
   onUpload: (file: File) => Promise<void>;
 }
 
-export function UploadDropzone({ busy, onUpload, uploads }: UploadDropzoneProps) {
+export function UploadDropzone({ busy, disabled, onUpload, uploads }: UploadDropzoneProps) {
   const inputRef = React.useRef<HTMLInputElement | null>(null);
 
   async function handleFiles(list: FileList | null) {
-    if (!list?.[0]) return;
+    if (disabled || busy || !list?.[0]) return;
     try {
       await onUpload(list[0]);
     } catch {
@@ -44,18 +45,20 @@ export function UploadDropzone({ busy, onUpload, uploads }: UploadDropzoneProps)
           }
         }}
         role="button"
-        tabIndex={0}
+        aria-disabled={disabled || busy}
+        tabIndex={disabled || busy ? -1 : 0}
       >
         <div className="text-lg font-semibold text-[var(--foreground-strong)]">
-          {busy ? "Uploading file..." : "Drop a CAD file here or browse"}
+          {disabled ? "Önce hedef projeyi seçin" : busy ? "Uploading file..." : "Drop a CAD file here or browse"}
         </div>
         <p className="mx-auto mt-2 max-w-xl text-sm text-[var(--foreground-muted)]">
           STEP, STL, DXF, PDF, image, and supported archive flows go through the real backend upload contract. No local-only mode is used.
         </p>
-        <Button className="mt-5" variant="primary">
+        <Button disabled={disabled || busy} className="mt-5" variant="primary">
           Select file
         </Button>
         <input
+          disabled={disabled || busy}
           className="hidden"
           onChange={(event) => {
             void handleFiles(event.target.files);
