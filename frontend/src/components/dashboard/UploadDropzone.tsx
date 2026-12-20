@@ -52,7 +52,7 @@ export function UploadDropzone({ busy, disabled, onUpload, uploads }: UploadDrop
           {disabled ? "Önce hedef projeyi seçin" : busy ? "Dosya işleniyor…" : "CAD dosyasını buraya bırakın veya seçin"}
         </div>
         <p className="mx-auto mt-2 max-w-xl text-sm text-[var(--foreground-muted)]">
-          STEP / STP (8 MiB) ve ikili STL (1 MiB).
+          STEP / STP (128 MiB, sıkıştırıldığında en fazla 20 MiB) ve ikili STL (1 MiB).
         </p>
         <Button disabled={disabled || busy} className="mt-5" variant="primary">
           Dosya seç
@@ -81,7 +81,7 @@ export function UploadDropzone({ busy, disabled, onUpload, uploads }: UploadDrop
                       : upload.status === "verifying" ? "Dosya gönderildi. Sunucu yanıtı bekleniyor."
                       : upload.status === "failed" ? (upload.error || "Dosya yüklenemedi.")
                       : upload.status === "uploading" ? "Dosya gönderiliyor…"
-                      : /\.ste?p$/i.test(upload.fileName) ? "STEP modeli hazırlanıyor…" : "Sırada"}
+                      : /\.ste?p$/i.test(upload.fileName) ? "STEP modeli hazırlanıyor. Büyük modeller birkaç dakika sürebilir…" : "Sırada"}
                   </div>
                 </div>
                 <div className="text-sm font-medium">{upload.status === "failed" ? "Başarısız" : upload.status === "verifying" ? "İşleniyor" : upload.status === "queued" ? "" : `${upload.progress}%`}</div>

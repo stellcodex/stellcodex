@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.services import cad_objects
+from app.services import cad_objects, packed_step
 from app.core.format_registry import (
     allowed_extensions as registry_allowed_extensions,
     extension_from_filename,
@@ -831,6 +831,7 @@ async def direct_upload(
     upload: UploadFile = FastAPIFile(...),
     project_id: str | None = Form(default=None),
     projectId: str | None = Form(default=None),
+    step_gzip: bool = Form(default=False),
     step_mesh: UploadFile | None = FastAPIFile(default=None),
     db: Session = Depends(get_db),
     principal: Principal = Depends(_require_principal),
@@ -850,6 +851,18 @@ async def direct_upload(
     # MIME sniff guard (first bytes only) to block extension spoofing.
     head = upload.file.read(8192)
     upload.file.seek(0)
+    if step_gzip:
+        from starlette.concurrency import run_in_threadpool
+        if settings.s3_enabled or os.getenv("COMPACT_STL_ENABLED") != "1" or not upload.filename.lower().endswith((".step", ".stp")):
+            raise HTTPException(422, "Sıkıştırılmış STEP desteklenmiyor.")
+        if size_bytes > packed_step.MAX_PACKED:
+            raise HTTPException(413, "Sıkıştırılmış STEP en fazla 20 MiB olabilir.")
+        packed = await upload.read(packed_step.MAX_PACKED + 1)
+        try:
+            size_bytes, head = await run_in_threadpool(packed_step.inspect_step, packed)
+        except ValueError:
+            raise HTTPException(422, "STEP geçersiz veya 128 MiB sınırını aşıyor.")
+        content_type = "model/step"
     sniffed = infer_mime_from_bytes(head, upload.filename)
     _validate_upload(content_type, size_bytes, upload.filename, sniffed_content_type=sniffed)
 
@@ -882,10 +895,10 @@ async def direct_upload(
         is_step = upload.filename.lower().endswith((".stp", ".step"))
         if not is_step and not upload.filename.lower().endswith(".stl"):
             raise HTTPException(422, "Desteklenen biçimler STEP, STP ve ikili STL.")
-        limit = MAX_STEP if is_step else MAX_BYTES
+        limit = packed_step.MAX_SOURCE if step_gzip else (MAX_STEP if is_step else MAX_BYTES)
         if size_bytes > limit:
             raise HTTPException(413, "STEP sınırı 8 MiB, STL sınırı 1 MiB.")
-        data = await upload.read(limit + 1)
+        data = packed if step_gzip else await upload.read(limit + 1)
         mesh = data
         if is_step:
             if not step_mesh:
@@ -894,7 +907,9 @@ async def direct_upload(
         if scan_bytes(data) != "clean" or (is_step and scan_bytes(mesh) != "clean"):
             raise HTTPException(422, "Dosya güvenlik kontrolünden geçemedi.")
         try:
-            artifacts = await run_in_threadpool(convert, mesh, original_step=data if is_step else None)
+            artifacts = await run_in_threadpool(convert, mesh, original_step=data if is_step and not step_gzip else None, step_preview=step_gzip)
+            if step_gzip:
+                artifacts["original"] = packed
         except ValueError:
             raise HTTPException(422, "Geçerli bir STEP, STP veya ikili STL dosyası seçin.")
         bucket = BUCKET
@@ -902,6 +917,7 @@ async def direct_upload(
         file_meta = {
             "kind": kind, "mode": mode, "project_id": effective_project_id,
             "virus_scan_status": "clean", "decision_json": {}, "rule_version": rule_version,
+            "step_gzip": step_gzip,
             "preview_source": "client_step_mesh" if is_step else "binary_stl",
             "analysis_available": False, "stage": "ready", "progress_percent": 100,
             "assembly_meta_key": prefix + "assembly.json", "part_count": 1,
@@ -1494,6 +1510,10 @@ def download_content(
         raise HTTPException(status_code=409, detail="File not ready")
 
     if f.bucket == "postgres-cad-v1":
+        if (f.meta or {}).get("step_gzip"):
+            data = cad_objects.read(db, f.file_id, f.object_key)
+            return StreamingResponse(packed_step.unpack(data), media_type="application/octet-stream",
+                                     headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
         return Response(cad_objects.read(db, f.file_id, f.object_key), media_type="application/octet-stream",
                         headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
     s3 = s3_client()
