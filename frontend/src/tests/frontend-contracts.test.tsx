@@ -452,6 +452,15 @@ const checks: Array<[string, () => void | Promise<void>]> = [
   assert.match(html, /Approval/);
   }],
 
+  ["a rejected upload never shows a stuck percentage", () => {
+    const html = renderToStaticMarkup(<UploadDropzone uploads={[{
+      localId: "rejected", fileName: "model.stp", progress: 99, status: "failed", error: "Geçersiz model"
+    }]} onUpload={async () => undefined} />);
+    assert.match(html, /Başarısız/);
+    assert.match(html, /Geçersiz model/);
+    assert.doesNotMatch(html, /99%/);
+  }],
+
   ["dashboard basic render", () => {
   const html = renderToStaticMarkup(
     <div>
@@ -528,7 +537,7 @@ const checks: Array<[string, () => void | Promise<void>]> = [
 
   ["upload sends the selected project and selects the accepted file", async () => {
     const original = globalThis.XMLHttpRequest;
-    const file = new File(["fixture"], "example.step");
+    const file = new File(["fixture"], "example.stl");
     class RequestStub {
       upload = { addEventListener() {} };
       status = 200;
