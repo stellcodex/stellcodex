@@ -21,3 +21,9 @@ for (const file of [
   fs.mkdirSync(path.dirname(dest),{recursive:true});
   fs.copyFileSync(path.join("node_modules",file),dest);
 }
+
+// Pyodide runs only inside the optional, standalone OpenSW converter.
+for (const name of ["pyodide.js","pyodide.asm.js","pyodide.asm.wasm","python_stdlib.zip","pyodide-lock.json"]) {
+  fs.mkdirSync("public/readers/python",{recursive:true});
+  fs.copyFileSync("node_modules/pyodide/"+name,"public/readers/python/"+name);
+}

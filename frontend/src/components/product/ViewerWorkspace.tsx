@@ -106,6 +106,18 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
   React.useEffect(() => {
     row.current?.scrollIntoView({ block: "nearest" });
   }, [selected]);
+  const [skipped, setSkipped] = React.useState(0);
+  const sw = /\.sld(prt|asm)$/i.test(originalName);
+  const rights = sw ? (
+    <a
+      className="text-xs text-blue-700 underline"
+      href="/opensw/rights.html"
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      OpenSW · Kaynak ve lisans
+    </a>
+  ) : null;
   const local = format(originalName) === "mesh";
   React.useEffect(() => {
     if (!local) return;
@@ -113,7 +125,10 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
     import("../viewer/localMesh")
       .then((m) => m.localMesh(fileId, originalName, c.signal))
       .then((data) => {
-        if (!c.signal.aborted) setAssembly(data);
+        if (!c.signal.aborted) {
+          setAssembly(data);
+          setSkipped(data.skipped);
+        }
       })
       .catch(() => {
         if (!c.signal.aborted) setAssembly(null);
@@ -230,7 +245,10 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
   if (local && !assembly)
     return assembly === null ? (
       <p>
-        Model açılamadı. Harici dosyaları gömerek GLB olarak kaydedin.{" "}
+        {sw
+          ? "SolidWorks geometrisi okunamadı. Montajda görünür parça verisi eksik olabilir. STEP olarak dışa aktarıp tekrar deneyin."
+          : "Model açılamadı. Harici dosyaları gömerek GLB olarak kaydedin."}{" "}
+        {rights}{" "}
         <a
           className="underline"
           href={"/api/v1/files/" + encodeURIComponent(fileId) + "/content"}
@@ -239,7 +257,16 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
         </a>
       </p>
     ) : (
-      <RouteLoadingState title="Model okunuyor…" />
+      <div>
+        <RouteLoadingState
+          title={
+            sw
+              ? "SolidWorks modeli tarayıcıda hazırlanıyor…"
+              : "Model okunuyor…"
+          }
+        />
+        {rights}
+      </div>
     );
   return (
     <div
@@ -256,6 +283,7 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
         >
           {originalName}
         </h1>
+        {rights}
         {three && (
           <button className={button} onClick={() => frame("model")}>
             Sığdır
@@ -268,6 +296,18 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
           {full || expanded ? "Tam ekrandan çık" : "Tam ekran"}
         </button>
       </header>
+      {sw && (
+        <div className="bg-slate-50 px-4 py-1 text-xs text-slate-600">
+          {/sldasm$/i.test(originalName)
+            ? "Montaj önizlemesi · Dosyada kayıtlı görünür parçalar"
+            : "Parça önizlemesi · STEP dönüşümü"}
+          {skipped > 0 && (
+            <strong className="ml-2 text-amber-800">
+              {skipped} öğe görüntülenemedi.
+            </strong>
+          )}
+        </div>
+      )}
       <div className="flex min-h-0 flex-1 flex-col-reverse md:flex-row">
         {three && (
           <aside className="flex h-[35%] min-h-0 flex-col border-r border-slate-200 md:h-full md:w-[260px]">

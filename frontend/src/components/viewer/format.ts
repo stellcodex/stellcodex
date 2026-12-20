@@ -8,12 +8,22 @@ export function format(name: string) {
     return "image";
   if (["dxf", "dwg"].includes(ext)) return "drawing";
   if (ext === "pdf") return "pdf";
-  if (["glb", "gltf", "ply", "3mf", "fbx", "3ds", "amf"].includes(ext))
-    return "mesh";
   if (
     [
       "sldprt",
       "sldasm",
+      "glb",
+      "gltf",
+      "ply",
+      "3mf",
+      "fbx",
+      "3ds",
+      "amf",
+    ].includes(ext)
+  )
+    return "mesh";
+  if (
+    [
       "slddrw",
       "ipt",
       "iam",
