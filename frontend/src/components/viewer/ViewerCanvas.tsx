@@ -13,6 +13,8 @@ import {
   Object3D,
   PerspectiveCamera,
   Vector3,
+  Vector2,
+  Raycaster,
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
@@ -110,6 +112,7 @@ function fitCameraToObjects(
 }
 
 function ModelScene({
+  onClear,
   assembly,
   nodes,
   onSelectOccurrence,
@@ -121,6 +124,7 @@ function ModelScene({
   fitMode,
 }: {
   nodes: ViewerNodeRecord[];
+  onClear?: () => void;
   onSelectOccurrence: (occurrenceId: string) => void;
   selectedOccurrenceIds: string[];
   hiddenOccurrenceIds: string[];
@@ -185,7 +189,7 @@ function ModelScene({
     [scene],
   );
   const controlsRef = React.useRef<OrbitControlsImpl | null>(null);
-  const { camera, size } = useThree();
+  const { camera, size, gl, invalidate } = useThree();
 
   const nodeNameToOccurrence = React.useMemo(
     () => buildNodeNameIndex(nodes),
@@ -244,6 +248,61 @@ function ModelScene({
     selectedNodeNames,
   ]);
 
+  // Raycast against the current assembly, including after the preview has been replaced.
+  React.useEffect(() => {
+    const canvas = gl.domElement;
+    const ray = new Raycaster();
+    let start: PointerEvent | null = null;
+    function down(e: PointerEvent) {
+      start = e.isPrimary && e.button === 0 ? e : null;
+    }
+    function up(e: PointerEvent) {
+      const first = start;
+      start = null;
+      if (
+        !first ||
+        first.pointerId !== e.pointerId ||
+        Math.hypot(e.clientX - first.clientX, e.clientY - first.clientY) > 4
+      )
+        return;
+      const rect = canvas.getBoundingClientRect();
+      const pointer = new Vector2(
+        (2 * (e.clientX - rect.left)) / rect.width - 1,
+        1 - (2 * (e.clientY - rect.top)) / rect.height,
+      );
+      camera.updateMatrixWorld();
+      scene.updateMatrixWorld(true);
+      ray.setFromCamera(pointer, camera);
+      const targets: Mesh[] = [];
+      scene.traverseVisible((o) => {
+        if (o instanceof Mesh) targets.push(o);
+      });
+      const hit = ray.intersectObjects(targets, false)[0];
+      for (
+        let obj: Object3D | null = hit?.object ?? null;
+        obj;
+        obj = obj.parent
+      ) {
+        const id = nodeNameToOccurrence.get(obj.name);
+        if (id) {
+          onSelectOccurrence(id);
+          return;
+        }
+      }
+      onClear?.();
+    }
+    canvas.addEventListener("pointerdown", down, true);
+    canvas.addEventListener("pointerup", up, true);
+    return () => {
+      canvas.removeEventListener("pointerdown", down, true);
+      canvas.removeEventListener("pointerup", up, true);
+    };
+  }, [camera, gl, scene, nodeNameToOccurrence, onClear, onSelectOccurrence]);
+
+  React.useEffect(() => {
+    invalidate();
+  });
+
   const lastFit = React.useRef(0);
   React.useEffect(() => {
     if (!fitMode || lastFit.current === fitSequence) return;
@@ -270,16 +329,7 @@ function ModelScene({
       <hemisphereLight args={["#f4f8ff", "#bcc6d1", 1.55]} />
       <directionalLight intensity={2.1} position={[4, 9, 6]} />
       <directionalLight intensity={1.15} position={[-6, 2, -4]} />
-      <primitive
-        object={scene}
-        onClick={(event) => {
-          if (event.delta > 4) return;
-          event.stopPropagation();
-          const clickedName = event.object.name;
-          const occurrenceId = nodeNameToOccurrence.get(clickedName);
-          if (occurrenceId) onSelectOccurrence(occurrenceId);
-        }}
-      />
+      <primitive object={scene} />
       <OrbitControls ref={controlsRef} />
     </>
   );
@@ -358,13 +408,14 @@ export function ViewerCanvas({
   return (
     <div className="h-full min-h-0 overflow-hidden rounded-[12px] border border-[#eeeeee] bg-gradient-to-b from-slate-100 to-slate-200">
       <Canvas
-        onPointerMissed={onClear}
+        frameloop="demand"
         dpr={[1, 2]}
         gl={{ antialias: true, alpha: true }}
         camera={{ position: [10, 10, 10], fov: 45 }}
       >
         <React.Suspense fallback={<Html center>Loading model...</Html>}>
           <ModelScene
+            onClear={onClear}
             assembly={assembly}
             fitMode={fitMode}
             fitSequence={fitSequence}
