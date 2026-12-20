@@ -1,3 +1,4 @@
+import { CadMenu } from "../components/viewer/CadMenu";
 import { buildAssembly } from "../components/viewer/stepAssembly";
 import { uploadFile } from "../lib/api/files";
 import assert from "node:assert/strict";
@@ -471,6 +472,18 @@ const checks: Array<[string, () => void | Promise<void>]> = [
     assert.deepEqual(nodes.map(n=>n.gltfNodes[0]),scene.children.map(m=>m.name));
     scene.children[0].visible = false;
     assert.equal(scene.children[1].visible,true);
+  }],
+
+  ["CAD popups separate orientation presets from part actions", () => {
+    const render = (views: boolean) => renderToStaticMarkup(<CadMenu
+      popup={{x:10, y:20, views}} actions={[["Gizle", () => undefined]]}
+      title="Plaka" close={() => undefined} showViews={() => undefined} orient={() => undefined} />);
+    const directions = render(true);
+    for (const name of ["Ön", "Arka", "Sol", "Sağ", "Üst", "Alt", "İzometrik"]) {
+      assert.ok(directions.includes(">" + name + "<"));
+    }
+    assert.doesNotMatch(directions, /Gizle/);
+    assert.match(render(false), /Gizle/);
   }],
 
   ["dashboard basic render", () => {

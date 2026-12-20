@@ -15,6 +15,8 @@ import {
   Vector3,
   Vector2,
   Raycaster,
+  MOUSE,
+  Matrix3,
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
@@ -55,6 +57,9 @@ function collectNodeNames(nodes: ViewerNodeRecord[], targetIds: string[]) {
   return names;
 }
 
+import type { CadPopup, Direction } from "./CadMenu";
+const buttons = { LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.ROTATE, RIGHT: MOUSE.PAN };
+
 interface OrbitControlsHandle {
   target: Vector3;
   update: () => void;
@@ -65,6 +70,7 @@ function fitCameraToObjects(
   controls: OrbitControlsHandle | null,
   root: Object3D,
   targetNames?: Set<string>,
+  direction?: Direction,
 ) {
   const bounds = new Box3();
   root.updateMatrixWorld(true);
@@ -91,8 +97,13 @@ function fitCameraToObjects(
     Math.tan((fov * Math.PI) / 360) * Math.min(1, aspect),
   );
   const distance = (1.08 * (size.length() || 1)) / (2 * Math.sin(halfAngle));
+  const axis = direction
+    ? new Vector3(...direction)
+    : cameraObject.position.clone().sub(controls?.target ?? new Vector3());
+  if (!axis.lengthSq()) axis.set(1, 1, 1);
+  if (axis.x === 0 && axis.z === 0) axis.z = 0.000001;
   cameraObject.position
-    .set(1, 1, 1)
+    .copy(axis)
     .normalize()
     .multiplyScalar(distance)
     .add(center);
@@ -113,6 +124,8 @@ function fitCameraToObjects(
 
 function ModelScene({
   onClear,
+  onPopup,
+  direction,
   assembly,
   nodes,
   onSelectOccurrence,
@@ -125,6 +138,8 @@ function ModelScene({
 }: {
   nodes: ViewerNodeRecord[];
   onClear?: () => void;
+  onPopup?: (popup: CadPopup) => void;
+  direction?: Direction;
   onSelectOccurrence: (occurrenceId: string) => void;
   selectedOccurrenceIds: string[];
   hiddenOccurrenceIds: string[];
@@ -248,23 +263,43 @@ function ModelScene({
     selectedNodeNames,
   ]);
 
+  const press = React.useRef<PointerEvent | null>(null);
   // Raycast against the current assembly, including after the preview has been replaced.
   React.useEffect(() => {
     const canvas = gl.domElement;
     const ray = new Raycaster();
-    let start: PointerEvent | null = null;
+
     function down(e: PointerEvent) {
-      start = e.isPrimary && e.button === 0 ? e : null;
+      press.current = e.isPrimary && (e.button === 0 || onPopup) ? e : null;
+      if (onPopup && e.button === 1) e.preventDefault();
+    }
+    function moved(e: PointerEvent) {
+      if (
+        press.current &&
+        Math.hypot(
+          e.clientX - press.current.clientX,
+          e.clientY - press.current.clientY,
+        ) > 4
+      )
+        press.current = null;
+    }
+    function suppress(e: MouseEvent) {
+      if (onPopup) e.preventDefault();
     }
     function up(e: PointerEvent) {
-      const first = start;
-      start = null;
+      const first = press.current;
+      press.current = null;
       if (
         !first ||
         first.pointerId !== e.pointerId ||
         Math.hypot(e.clientX - first.clientX, e.clientY - first.clientY) > 4
       )
         return;
+      const point = { x: e.clientX, y: e.clientY };
+      if (first.button === 1) {
+        onPopup?.({ ...point, views: true });
+        return;
+      }
       const rect = canvas.getBoundingClientRect();
       const pointer = new Vector2(
         (2 * (e.clientX - rect.left)) / rect.width - 1,
@@ -285,19 +320,47 @@ function ModelScene({
       ) {
         const id = nodeNameToOccurrence.get(obj.name);
         if (id) {
-          onSelectOccurrence(id);
+          if (first.button === 2) {
+            const n = hit.face?.normal
+              .clone()
+              .applyNormalMatrix(
+                new Matrix3().getNormalMatrix(hit.object.matrixWorld),
+              );
+            if (n && n.dot(ray.ray.direction) > 0) n.negate();
+            onPopup?.({
+              ...point,
+              views: false,
+              id,
+              normal: n?.toArray() as Direction | undefined,
+            });
+          } else onSelectOccurrence(id);
           return;
         }
       }
-      onClear?.();
+      if (first.button === 2) onPopup?.({ ...point, views: false });
+      else onClear?.();
     }
     canvas.addEventListener("pointerdown", down, true);
+    canvas.addEventListener("pointermove", moved, true);
+    canvas.addEventListener("contextmenu", suppress, true);
+    canvas.addEventListener("auxclick", suppress, true);
     canvas.addEventListener("pointerup", up, true);
     return () => {
       canvas.removeEventListener("pointerdown", down, true);
+      canvas.removeEventListener("pointermove", moved, true);
+      canvas.removeEventListener("contextmenu", suppress, true);
+      canvas.removeEventListener("auxclick", suppress, true);
       canvas.removeEventListener("pointerup", up, true);
     };
-  }, [camera, gl, scene, nodeNameToOccurrence, onClear, onSelectOccurrence]);
+  }, [
+    camera,
+    gl,
+    scene,
+    nodeNameToOccurrence,
+    onClear,
+    onSelectOccurrence,
+    onPopup,
+  ]);
 
   React.useEffect(() => {
     invalidate();
@@ -313,8 +376,9 @@ function ModelScene({
       controlsRef.current as OrbitControlsHandle | null,
       scene,
       targetNames,
+      direction,
     );
-  }, [camera, fitMode, fitSequence, scene, selectedNodeNames]);
+  }, [camera, fitMode, fitSequence, scene, selectedNodeNames, direction]);
 
   React.useEffect(() => {
     fitCameraToObjects(
@@ -330,7 +394,11 @@ function ModelScene({
       <directionalLight intensity={2.1} position={[4, 9, 6]} />
       <directionalLight intensity={1.15} position={[-6, 2, -4]} />
       <primitive object={scene} />
-      <OrbitControls ref={controlsRef} />
+      <OrbitControls
+        ref={controlsRef}
+        mouseButtons={buttons}
+        enableDamping={false}
+      />
     </>
   );
 }
@@ -338,6 +406,8 @@ function ModelScene({
 export interface ViewerCanvasProps {
   assembly?: Object3D;
   onClear?: () => void;
+  onPopup?: (popup: CadPopup) => void;
+  direction?: Direction;
   viewer: ViewerModel;
   selectedOccurrenceIds: string[];
   hiddenOccurrenceIds: string[];
@@ -350,6 +420,8 @@ export interface ViewerCanvasProps {
 export function ViewerCanvas({
   assembly,
   onClear,
+  onPopup,
+  direction,
   fitMode,
   fitSequence,
   hiddenOccurrenceIds,
@@ -415,6 +487,8 @@ export function ViewerCanvas({
       >
         <React.Suspense fallback={<Html center>Loading model...</Html>}>
           <ModelScene
+            onPopup={onPopup}
+            direction={direction}
             onClear={onClear}
             assembly={assembly}
             fitMode={fitMode}
