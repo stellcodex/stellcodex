@@ -25,6 +25,7 @@ from app.models.file import UploadFile
 from app.models.job_failure import JobFailure
 from app.models.orchestrator import OrchestratorSession
 from app.queue import get_queue
+from app.services.scan import scan_bytes
 from app.services.audit import log_event
 from app.services.file_versions import sync_current_file_version
 from app.services.orchestra_client import sync_orchestrator_file
@@ -36,7 +37,7 @@ DEFAULT_RESULT_TTL_SECONDS = 3600
 DEFAULT_JOB_TTL_SECONDS = 3600
 PREVIEW_ANGLES = ("iso_front", "iso_back", "top")
 STEP_EXTS = {"step", "stp"}
-EICAR_SIGNATURE = b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
+
 
 FALLBACK_JPG = bytes.fromhex(
     "ffd8ffe000104a46494600010100000100010000ffdb0043001011121412181414181b18181b201d1b1b1d20"
@@ -343,9 +344,7 @@ def _set_progress(db, f: UploadFile, *, stage: str, percent: int, hint: str, sta
 
 def _scan_file_for_virus(input_path: Path) -> str:
     chunk = input_path.read_bytes()[:5_000_000]
-    if EICAR_SIGNATURE in chunk:
-        return "infected"
-    return "clean"
+    return scan_bytes(chunk)
 
 
 def _convert_with_assimp(input_path: Path, output_path: Path) -> bool:

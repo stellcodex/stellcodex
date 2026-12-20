@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.services import cad_objects
 from app.core.format_registry import (
     allowed_extensions as registry_allowed_extensions,
     extension_from_filename,
@@ -860,13 +861,53 @@ async def direct_upload(
     kind, mode = _derive_kind_mode(upload.filename)
     effective_project_id = (project_id or projectId or "default").strip() or "default"
     _cfg, rule_version = _load_rule_context(db, effective_project_id)
-    file_meta = _base_file_meta(
-        project_id=effective_project_id,
-        kind=kind,
-        mode=mode,
-        rule_version=rule_version,
-        sniffed_content_type=sniffed,
-    )
+    compact = not settings.s3_enabled and os.getenv("COMPACT_STL_ENABLED") == "1"
+    if compact:
+        from starlette.concurrency import run_in_threadpool
+        from app.models.core import Project
+        from app.services.compact_stl import BUCKET, MAX_BYTES, convert
+        from app.services.scan import scan_bytes
+
+        if principal.typ != "user" or not principal.user_id:
+            raise HTTPException(401, "Sign in required")
+        if effective_project_id != "default":
+            try:
+                project_uuid = UUID(effective_project_id)
+            except ValueError:
+                raise HTTPException(404, "Project not found")
+            if not db.query(Project).filter_by(id=project_uuid, owner_id=str(principal.user_id)).first():
+                raise HTTPException(404, "Project not found")
+            effective_project_id = str(project_uuid)
+        if not upload.filename.lower().endswith(".stl"):
+            raise HTTPException(422, "Bu sunucuda şu an yalnızca ikili STL dosyaları işlenebiliyor.")
+        if size_bytes > MAX_BYTES:
+            raise HTTPException(413, "STL dosyası en fazla 1 MiB olabilir.")
+        data = await upload.read(MAX_BYTES + 1)
+        if scan_bytes(data) != "clean":
+            raise HTTPException(422, "Dosya güvenlik kontrolünden geçemedi.")
+        try:
+            artifacts = await run_in_threadpool(convert, data)
+        except ValueError:
+            raise HTTPException(422, "Geçerli bir ikili STL dosyası seçin.")
+        bucket = BUCKET
+        prefix = key.removesuffix("original")
+        file_meta = {
+            "kind": kind, "mode": mode, "project_id": effective_project_id,
+            "virus_scan_status": "clean", "decision_json": {}, "rule_version": rule_version,
+            "analysis_available": False, "stage": "ready", "progress_percent": 100,
+            "assembly_meta_key": prefix + "assembly.json", "part_count": 1,
+            "assembly_tree": [{"id": "STL", "occurrence_id": "STL", "part_id": "STL",
+                               "name": "STL", "kind": "part", "gltf_nodes": ["STL"], "children": []}],
+            "preview_jpg_keys": [prefix + str(i) + ".jpg" for i in range(3)],
+        }
+    else:
+        file_meta = _base_file_meta(
+            project_id=effective_project_id,
+            kind=kind,
+            mode=mode,
+            rule_version=rule_version,
+            sniffed_content_type=sniffed,
+        )
 
     f = UploadFileModel(
         owner_sub=owner_sub,
@@ -888,6 +929,19 @@ async def direct_upload(
         created_at=_now(),
         updated_at=_now(),
     )
+    if compact:
+        f.gltf_key = prefix + "model.glb"
+        f.thumbnail_key = prefix + "0.png"
+        f.status = "ready"
+        db.add(f)
+        db.flush()
+        cad_objects.save(db, f.file_id, {prefix + name: blob for name, blob in artifacts.items()})
+        sync_current_file_version(db, f, created_by_user_id=principal.user_id)
+        log_event(db, "upload.created", actor_user_id=principal.user_id, file_id=f.file_id,
+                  data={"filename": f.original_filename, "size_bytes": size_bytes, "project_id": effective_project_id})
+        db.commit()
+        return _serialize_file_out(f)
+
     db.add(f)
     db.commit()
     db.refresh(f)
@@ -1430,6 +1484,9 @@ def download_content(
     if f.status != "ready":
         raise HTTPException(status_code=409, detail="File not ready")
 
+    if f.bucket == "postgres-cad-v1":
+        return Response(cad_objects.read(db, f.file_id, f.object_key), media_type="application/octet-stream",
+                        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
     s3 = s3_client()
     obj = s3.get_object(Bucket=f.bucket, Key=f.object_key)
     stream = obj["Body"].iter_chunks()
@@ -1449,6 +1506,9 @@ def download_thumbnail(
     _assert_file_access(f, principal)
     if not f.thumbnail_key:
         raise HTTPException(status_code=404, detail="Thumbnail not found")
+    if f.bucket == "postgres-cad-v1":
+        return Response(cad_objects.read(db, f.file_id, f.thumbnail_key), media_type="image/png",
+                        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
     s3 = s3_client()
     obj = s3.get_object(Bucket=f.bucket, Key=f.thumbnail_key)
     stream = obj["Body"].iter_chunks()
@@ -1473,6 +1533,9 @@ def download_preview_jpg(
     key = previews[index]
     if not isinstance(key, str) or not key:
         raise HTTPException(status_code=404, detail="Preview not found")
+    if f.bucket == "postgres-cad-v1":
+        return Response(cad_objects.read(db, f.file_id, key), media_type="image/jpeg",
+                        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
     s3 = s3_client()
     obj = s3.get_object(Bucket=f.bucket, Key=key)
     stream = obj["Body"].iter_chunks()
@@ -1515,6 +1578,9 @@ def download_gltf(
     if not f.gltf_key:
         raise HTTPException(status_code=404, detail="GLTF not found")
 
+    if f.bucket == "postgres-cad-v1":
+        return Response(cad_objects.read(db, f.file_id, f.gltf_key), media_type="model/gltf-binary",
+                        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
     s3 = s3_client()
     obj = s3.get_object(Bucket=f.bucket, Key=f.gltf_key)
     stream = obj["Body"].iter_chunks()
