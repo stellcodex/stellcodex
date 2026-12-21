@@ -1,3 +1,4 @@
+import { planFiles } from "../components/projects/organize";
 import { labels, matches, fingerprint } from "../components/projects/driveTools";
 import {format} from "../components/viewer/format";
 import { CadMenu } from "../components/viewer/CadMenu";
@@ -220,6 +221,13 @@ const checks: Array<[string, () => void | Promise<void>]> = [
     assert.equal(mapShareRecord({ ...input, expires_at: "invalid" }, "").status, "expired");
   }],
 
+  ["drive bulk preview retains suffix and rejects collisions", () => {
+    const a = {id:"a",parent:"root",kind:"file",name:"test.v1.STP"};
+    const b = {...a,id:"b",name:"parça-003.stp"};
+    const [plan] = planFiles([a],[a,b],"Parça",false,3);
+    assert.equal(plan.name,"Parça-003.STP"); assert.ok(plan.error);
+    assert.equal(planFiles([a],[a],"",true,1)[0].folder,"STP");
+  }],
   ["drive label normalization", () => { assert.deepEqual(labels(" Kalıp , ,Kalıp, Mavi "), ["Kalıp", "Mavi"]); }],
   ["drive fingerprints exclude read failures and distinguish equal lengths", async () => {
     const a = await fingerprint(new Uint8Array([1,2]).buffer);

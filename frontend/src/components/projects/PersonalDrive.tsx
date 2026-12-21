@@ -1,6 +1,7 @@
 "use client";
 
 import "./driveTheme.css";
+import { OrganizeDialog } from "./OrganizeDialog";
 import { DriveDialog, type Tags } from "./DriveDialog";
 import { quickAccess } from "./quickAccess";
 import Link from "next/link";
@@ -223,6 +224,21 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
       .catch(() => {});
     return () => media.removeEventListener("change", sync);
   }, []);
+  const [organize, arrange] = React.useState<Item[]>();
+  const [notes, setNotes] = React.useState<Record<string, string>>({});
+  React.useEffect(() => {
+    void quickAccess("sc-notes")
+      .then(([json]) => {
+        const parsed = JSON.parse(json || "{}");
+        if (
+          parsed &&
+          typeof parsed === "object" &&
+          Object.values(parsed).every((x) => typeof x === "string")
+        )
+          setNotes(parsed);
+      })
+      .catch(() => {});
+  }, []);
   function toolsFor(rows: Item[]) {
     return (
       <>
@@ -234,8 +250,20 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
             setTool({ rows, compare: false });
           }}
         >
-          Etiketler
+          {rows.length === 1 ? "Etiketler ve açıklama" : "Etiketler"}
         </button>
+        {rows.length > 0 && multi && rows.every((f) => f.kind === "file") && (
+          <button
+            className={btn}
+            disabled={busy}
+            onClick={() => {
+              setMenu(undefined);
+              arrange(rows);
+            }}
+          >
+            Toplu düzenle
+          </button>
+        )}
         {rows.length > 1 && rows.every((f) => f.kind === "file") && (
           <button
             disabled={busy}
@@ -429,7 +457,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
           (ext === ":archives" &&
             format(f.name) === "archive" &&
             f.kind === "file")) &&
-        f.name
+        (f.name + " " + (notes[f.id] || ""))
           .toLocaleLowerCase("tr")
           .includes(query.trim().toLocaleLowerCase("tr")),
     )
@@ -1612,15 +1640,44 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
                 : size(active.size ?? 0)}{" "}
               · {date(active.date)}
             </p>
+            {notes[active.id] && (
+              <p className="mb-3 whitespace-pre-wrap break-words text-sm">
+                {notes[active.id]}
+              </p>
+            )}
             <div className="grid">{actions(active)}</div>
           </aside>
         )}
       </div>
+      {organize && (
+        <OrganizeDialog
+          rows={organize}
+          items={items}
+          finish={(message) => {
+            arrange(undefined);
+            if (message) {
+              clear();
+              setNotice(message);
+              void refresh();
+            }
+          }}
+        />
+      )}
       {tool && (
         <DriveDialog
           {...tool}
           tags={tags}
-          save={async (next) => {
+          note={notes[tool.rows[0].id] || ""}
+          save={async (next, note) => {
+            if (
+              tool.rows.length === 1 &&
+              note !== (notes[tool.rows[0].id] || "")
+            ) {
+              const updated = { ...notes, [tool.rows[0].id]: note };
+              if (!note) delete updated[tool.rows[0].id];
+              await quickAccess("sc-notes", [JSON.stringify(updated)]);
+              setNotes(updated);
+            }
             await quickAccess("sc-drive-tags", [JSON.stringify(next)]);
             setTags(next);
             if (quick.startsWith("tag:")) view("");

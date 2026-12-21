@@ -38,3 +38,9 @@ Diskim için açık, koyu ve sistem teması. Dosya ve klasörlere tekli veya top
 İki veya daha fazla dosya seçip İçeriği karşılaştır komutunu kullanın. Özdeşlik için tarayıcı özgün içerikleri sırayla alıp SHA-256 hesaplar. Dosya başına 128 MiB sınırı vardır. Bu işlem indirme trafiği kullanır. Hatalı okumalar gruplandırılmaz. Dosyalar otomatik silinmez. Aynı boyut yalnızca ön filtredir.
 
 Kabul senaryosu tema ve etiketin yenilemede korunması, etiket filtresi ve aynı boyutta üç örnekten yalnızca iki eş dosyanın gruplandırılmasıdır.
+
+## Dördüncü uygulama dilimi
+
+Diskim içinde dosya ve klasör açıklamaları bu tarayıcıda saklanır ve arama alanından bulunur. Çoklu seçimde Toplu düzenle ile sıra numarası ve ön ek kullanarak yeniden adlandırma veya dosyaları bulundukları konumda uzantı klasörlerine taşıma yapılır. Uzantılar korunur. Önizleme bilinen ad çakışmalarını engeller. Değişiklikler sırayla uygulanır. Bağlantı kesilirse tamamlanan işlemler kalır. Uzantısız ve standart dışı uzantılı dosyalar Diğer klasörüne gider.
+
+Canlı kabul kapsamı açıklama araması, çakışma denetimi, numaralı yeniden adlandırma ve klasör içeriğini yenileme sonrası doğrulamadır.
