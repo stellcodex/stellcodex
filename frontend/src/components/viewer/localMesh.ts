@@ -35,6 +35,12 @@ export async function parseMesh(data: ArrayBuffer, name: string) {
   const scene = new Group();
   switch (name.split(".").pop()?.toLowerCase()) {
     case "vtk": {
+      // Three reads a fixed 250-byte header even for smaller ASCII POLYDATA files.
+      if (data.byteLength < 250 && new TextDecoder().decode(data).split("\n")[2]?.trim() === "ASCII") {
+        const padded = new Uint8Array(250).fill(32);
+        padded.set(new Uint8Array(data));
+        data = padded.buffer;
+      }
       const { VTKLoader } =
         await import("three/examples/jsm/loaders/VTKLoader.js");
       scene.add(
