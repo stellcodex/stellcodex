@@ -1,5 +1,6 @@
 "use client";
 import * as React from "react";
+import { downloadCopy } from "./FileTools";
 import { Paint } from "./Paint";
 import { format } from "./format";
 import type { PDFDocumentProxy } from "pdfjs-dist";
@@ -22,9 +23,17 @@ function drawing(bytes: ArrayBuffer, dwg: boolean, signal: AbortSignal) {
 }
 const btn =
   "rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm hover:bg-blue-50 disabled:opacity-40";
-export function FlatView({ id, name }: { id: string; name: string }) {
+export function FlatView({
+  id,
+  name,
+  shared,
+}: {
+  id: string;
+  name: string;
+  shared?: string;
+}) {
   const kind = format(name),
-    src = "/api/v1/files/" + encodeURIComponent(id) + "/content";
+    src = shared || "/api/v1/files/" + encodeURIComponent(id) + "/content";
   const sw = /\.slddrw$/i.test(name);
   const [sheets, setSheets] = React.useState<{ name: string; url: string }[]>(
     [],
@@ -181,6 +190,7 @@ export function FlatView({ id, name }: { id: string; name: string }) {
     }
   }
   const current = sheets[page - 1];
+  const [converting, status] = React.useState("");
   const unavailable = error || kind === "native";
   return (
     <section className="flex h-full min-h-[350px] flex-col overflow-hidden rounded-xl border border-slate-200">
@@ -252,6 +262,45 @@ export function FlatView({ id, name }: { id: string; name: string }) {
             {search}
           </>
         )}
+        {(kind === "image" || kind === "drawing") && (
+          <select
+            className={btn + " max-w-44"}
+            value=""
+            aria-label="Dönüştür"
+            disabled={converting === "Hazırlanıyor…"}
+            onChange={async (e) => {
+              const out = e.target.value;
+              if (!out) return;
+              status("Hazırlanıyor…");
+              try {
+                const { convertImage, convertCad } = await import("./convert");
+                const cad = out === "dwg" || out === "dxf";
+                const blob = cad
+                  ? await convertCad(src, out === "dxf")
+                  : await convertImage(current?.url ?? url, out);
+                downloadCopy(blob, name.replace(/\.[^.]+$/, "") + "." + out);
+                status(
+                  cad
+                    ? "Çıktıdaki katman ve ölçüleri doğrulayın."
+                    : "İndirildi.",
+                );
+              } catch {
+                status("Dönüşüm yapılamadı. Biçimi ve boyutu kontrol edin.");
+              }
+            }}
+          >
+            <option value="">Dönüştür…</option>
+            {/\.dxf$/i.test(name) && <option value="dwg">DWG 2013</option>}
+            {/\.dwg$/i.test(name) && <option value="dxf">DXF</option>}
+            {(url || current) &&
+              ["png", "jpeg", "webp", "gif", "pdf"].map((x) => (
+                <option key={x} value={x}>
+                  {x === "gif" ? "GIF (tek kare)" : x.toUpperCase()}
+                </option>
+              ))}
+          </select>
+        )}
+        {converting && <span role="status">{converting}</span>}
         {kind === "image" && url && (
           <button className={btn} onClick={() => edit(true)}>
             Çizim

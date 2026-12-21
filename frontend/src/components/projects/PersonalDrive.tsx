@@ -30,6 +30,11 @@ const size = (n: number) =>
       : n >= 1000
         ? Math.ceil(n / 1000) + " KB"
         : n + " B";
+function extension(f: Item) {
+  return f.kind === "folder"
+    ? ""
+    : /\.([^.]+)$/.exec(f.name)?.[1].toLowerCase() || "—";
+}
 const date = (s: string) => (s ? new Date(s).toLocaleDateString("tr-TR") : "");
 const btn =
   "inline-flex items-center justify-center gap-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm hover:bg-blue-50 disabled:opacity-40";
@@ -133,12 +138,25 @@ function Icon({
         src={link(item) + (item.thumbnail ? "/thumbnail" : "/content")}
       />
     );
-  const ext = item.name.split(".").pop()?.toUpperCase();
+  const ext = extension(item).toUpperCase();
+  const tone =
+    format(item.name) === "archive"
+      ? "bg-amber-50 text-amber-900 border-amber-300"
+      : ext === "PDF"
+        ? "bg-red-50 text-red-700 border-red-200"
+        : ext === "XLSX"
+          ? "bg-green-50 text-green-800 border-green-200"
+          : ext === "PPTX"
+            ? "bg-orange-50 text-orange-800 border-orange-200"
+            : format(item.name) === "video"
+              ? "bg-violet-50 text-violet-700 border-violet-200"
+              : "bg-blue-50 text-blue-800 border-blue-200";
   return (
     <span
       className={
         (small ? "w-8 py-1 text-[9px]" : "w-20 py-5 text-xs") +
-        " block truncate rounded-lg border border-slate-200 bg-slate-50 text-center font-semibold text-blue-700"
+        " block truncate rounded-lg border text-center font-semibold " +
+        tone
       }
     >
       {ext}
@@ -175,7 +193,48 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
   const router = useRouter();
   const [data, setData] = React.useState<Drive>();
   const [selected, setSelected] = React.useState("");
+  const [ext, filter] = React.useState("");
+  const [all, scope] = React.useState(false);
+  const [sort, order] = React.useState("name");
+  const [multi, selectMode] = React.useState(false);
+  const [checked, check] = React.useState<string[]>([]);
+  const anchor = React.useRef("");
+  function clear() {
+    check([]);
+    selectMode(false);
+    anchor.current = "";
+  }
   const [query, setQuery] = React.useState("");
+  const [incoming, receive] = React.useState<File[]>([]);
+  React.useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    void navigator.serviceWorker.register("/drive-share.js").catch(() => {});
+    const key = location.hash.split("#receive=")[1];
+    if (!key) return;
+    history.replaceState(
+      history.state,
+      "",
+      location.pathname + location.search,
+    );
+    const worker = navigator.serviceWorker.controller;
+    const fail = () =>
+      setNotice(
+        "Dosya aktarımı tamamlanamadı. Tekrar paylaşın veya Dosya yükle ile İndirilenler’i açın.",
+      );
+    if (!worker || key === "error") {
+      fail();
+      return;
+    }
+    const channel = new MessageChannel();
+    const timer = setTimeout(fail, 10000);
+    channel.port1.onmessage = (e) => {
+      clearTimeout(timer);
+      channel.port1.close();
+      if (e.data.length) receive(e.data);
+      else fail();
+    };
+    worker.postMessage({ type: "drive-receive", key }, [channel.port2]);
+  }, []);
   const [sharing, share] = React.useState<Item>();
   const [bin, setBin] = React.useState(false);
   const [list, setList] = React.useState(false);
@@ -212,6 +271,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
     const dismiss = () => setMenu(undefined);
     const escape = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        clear();
         dismiss();
         setForm(undefined);
         setSelected("");
@@ -240,10 +300,23 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
   };
   const trail = path(folder);
   const missing = !!data && folder !== root && !byId.has(folder);
+  const across = !bin && (all || (folder === root && !!(query.trim() || ext)));
+  const extensions = Array.from(
+    new Set(
+      items
+        .filter((f) => f.kind === "file" && !!f.trashed === bin)
+        .map(extension),
+    ),
+  ).sort();
   const visible = items
     .filter(
       (f) =>
-        (bin ? f.trashed : !f.trashed && f.parent === folder) &&
+        (bin ? f.trashed : !f.trashed && (across || f.parent === folder)) &&
+        (!ext ||
+          extension(f) === ext ||
+          (ext === ":archives" &&
+            format(f.name) === "archive" &&
+            f.kind === "file")) &&
         f.name
           .toLocaleLowerCase("tr")
           .includes(query.trim().toLocaleLowerCase("tr")),
@@ -251,12 +324,117 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
     .sort(
       (a, b) =>
         Number(a.kind === "file") - Number(b.kind === "file") ||
+        (sort === "type"
+          ? extension(a).localeCompare(extension(b))
+          : sort === "size"
+            ? (b.size || 0) - (a.size || 0)
+            : sort === "date"
+              ? b.date.localeCompare(a.date)
+              : 0) ||
         a.name.localeCompare(b.name, "tr", { numeric: true }),
     );
-  const active = visible.find((f) => f.id === selected);
+  const picked = visible.filter((f) => checked.includes(f.id));
+  function choose(f: Item, e: React.MouseEvent) {
+    const i = visible.findIndex((x) => x.id === (anchor.current || selected));
+    const j = visible.indexOf(f);
+    if (e.shiftKey && i >= 0) {
+      const ids = visible
+        .slice(Math.min(i, j), Math.max(i, j) + 1)
+        .map((x) => x.id);
+      check(
+        e.ctrlKey || e.metaKey
+          ? Array.from(new Set([...checked, ...ids]))
+          : ids,
+      );
+    } else {
+      const ids = multi ? checked : selected ? [selected] : [];
+      check(
+        ids.includes(f.id) ? ids.filter((id) => id !== f.id) : [...ids, f.id],
+      );
+      anchor.current = f.id;
+    }
+    selectMode(true);
+    setSelected("");
+    setMenu(undefined);
+  }
+  async function bulk(action: string, target?: string) {
+    if (!picked.length || lock.current) return;
+    if (
+      action === "trash" &&
+      !confirm(
+        picked.length + " öğe ve klasör içerikleri çöp kutusuna taşınsın mı?",
+      )
+    )
+      return;
+    lock.current = true;
+    setBusy(true);
+    let count = 0;
+    try {
+      if (action === "zip") {
+        if (
+          picked.some((f) => f.kind !== "file") ||
+          picked.reduce((a, f) => a + (f.size || 0), 0) > 50000000
+        )
+          throw Error("ZIP için toplam 50 MB altında dosyalar seçin.");
+        const { zipSync } = await import("fflate");
+        const files: Record<string, Uint8Array> = Object.create(null);
+        for (const f of picked) {
+          const r = await fetch(link(f) + "/content");
+          if (!r.ok) throw Error("İndirme durdu.");
+          let name = f.name;
+          for (
+            let i = 2;
+            Object.hasOwn(files, name) || name === "__proto__";
+            i++
+          )
+            name = i + "-" + f.name;
+          files[name] = new Uint8Array(await r.arrayBuffer());
+        }
+        const { downloadCopy } = await import("../viewer/FileTools");
+        downloadCopy(
+          new Blob([zipSync(files, { level: 0 }).slice()]),
+          "Diskim.zip",
+        );
+        setNotice("ZIP hazır.");
+        return;
+      }
+      const subset = picked.filter(
+        (f) => !path(f.parent).some((p) => picked.includes(p)),
+      );
+      for (const f of subset) {
+        await apiJson("/drive", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            id: f.id,
+            kind: f.kind,
+            ...(action === "move"
+              ? { parent: target }
+              : { trashed: action === "trash" }),
+          }),
+        });
+        count++;
+      }
+      setNotice(count + " öğe işlendi.");
+      clear();
+    } catch (e) {
+      setNotice(
+        (count ? count + " öğe işlendi. " : "") +
+          (e instanceof Error ? e.message : "İşlem durdu."),
+      );
+    } finally {
+      await refresh();
+      setBusy(false);
+      lock.current = false;
+    }
+  }
+  const active = multi ? undefined : visible.find((f) => f.id === selected);
   function go(id: string) {
     if (busy) return;
     setSelected("");
+    clear();
+    scope(false);
+    filter("");
     setQuery("");
     setBin(false);
     setMenu(undefined);
@@ -309,6 +487,9 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
         setNotice("Kalıcı olarak silindi. " + size(r.freed) + " alan açıldı.");
       if ("trashed" in payload)
         setNotice(payload.trashed ? "Çöp kutusuna taşındı." : "Geri yüklendi.");
+      clear();
+      scope(false);
+      filter("");
       setQuery("");
     } catch (e) {
       setNotice(e instanceof Error ? e.message : "İşlem tamamlanamadı.");
@@ -325,6 +506,9 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
     if (lock.current || bin || missing || !files.length) return;
     lock.current = true;
     setBusy(true);
+    clear();
+    scope(false);
+    filter("");
     setQuery("");
     setMenu(undefined);
     const errors: string[] = [];
@@ -510,13 +694,32 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
     if (bin) {
       setBin(false);
       setSelected("");
+      clear();
+      scope(false);
+      filter("");
       setQuery("");
     } else go(byId.get(folder)?.parent ?? root);
   };
   return (
     <div
-      className="flex min-h-[530px] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 md:h-[calc(100dvh-128px)]"
+      className="flex w-full min-w-0 min-h-[530px] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 md:h-[calc(100dvh-128px)]"
       onDragOver={(e) => e.preventDefault()}
+      onKeyDown={(e) => {
+        if (
+          e.target instanceof HTMLInputElement ||
+          e.target instanceof HTMLSelectElement
+        )
+          return;
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+          e.preventDefault();
+          selectMode(true);
+          check(visible.map((f) => f.id));
+        }
+        if (multi && e.key === "Delete" && !bin && !e.repeat) {
+          e.preventDefault();
+          void bulk("trash");
+        }
+      }}
       onDrop={(e) => drop(e)}
     >
       <input
@@ -559,13 +762,18 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
         <input
           type="search"
           aria-label="Klasörde ara"
-          placeholder="Bu klasörde ara"
+          placeholder={
+            across || folder === root ? "Diskte ara" : "Bu klasörde ara"
+          }
           className="min-w-0 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            clear();
+            setQuery(e.target.value);
+          }}
         />
       </div>
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 p-3">
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 p-2 md:p-3">
         {!bin && tools}
         {bin && (
           <button
@@ -594,6 +802,9 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
           className={btn}
           onClick={() => {
             setBin(!bin);
+            clear();
+            scope(false);
+            filter("");
             setQuery("");
             setSelected("");
           }}
@@ -601,6 +812,168 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
           {bin ? "Klasöre dön" : "Çöp kutusu"}
         </button>
       </div>
+      <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2 text-sm">
+        <select
+          className={btn + " max-w-44"}
+          aria-label="Uzantı"
+          value={ext}
+          onChange={(e) => {
+            clear();
+            filter(e.target.value);
+            if (e.target.value && !bin) scope(true);
+          }}
+        >
+          <option value="">Tüm uzantılar</option>
+          <option value=":archives">Arşivler</option>
+          {extensions.map((x) => (
+            <option key={x} value={x}>
+              {x.toUpperCase()}
+            </option>
+          ))}
+        </select>
+        <select
+          className={btn}
+          aria-label="Sıralama"
+          value={sort}
+          onChange={(e) => order(e.target.value)}
+        >
+          <option value="name">Ad</option>
+          <option value="type">Uzantı</option>
+          <option value="date">En yeni</option>
+          <option value="size">En büyük</option>
+        </select>
+        {!bin && (
+          <button
+            className={btn + " aria-pressed:bg-blue-100"}
+            aria-pressed={across}
+            onClick={() => {
+              clear();
+              scope(!across);
+              if (across) {
+                filter("");
+                setQuery("");
+              }
+            }}
+          >
+            {across ? "Klasöre dön" : "Tüm diski göster"}
+          </button>
+        )}
+        <button
+          className={btn}
+          onClick={() => {
+            if (multi) clear();
+            else {
+              selectMode(true);
+              check(selected ? [selected] : []);
+              setSelected("");
+            }
+          }}
+        >
+          {multi ? "Seçimi bitir" : "Çoklu seç"}
+        </button>
+        {multi && (
+          <>
+            <button
+              className={btn}
+              onClick={() =>
+                check(
+                  picked.length === visible.length
+                    ? []
+                    : visible.map((f) => f.id),
+                )
+              }
+            >
+              {picked.length === visible.length
+                ? "Seçimi kaldır"
+                : "Tümünü seç"}
+            </button>
+            <strong>{picked.length} seçili</strong>
+            {bin ? (
+              <button
+                className={btn}
+                disabled={!picked.length || busy}
+                onClick={() => bulk("restore")}
+              >
+                Geri yükle
+              </button>
+            ) : (
+              <>
+                <button
+                  className={btn}
+                  disabled={
+                    !picked.length ||
+                    busy ||
+                    picked.some((f) => f.kind === "folder")
+                  }
+                  onClick={() => bulk("zip")}
+                >
+                  ZIP indir
+                </button>
+                <select
+                  aria-label="Seçilenleri taşı"
+                  className={btn + " max-w-52"}
+                  value=""
+                  disabled={!picked.length || busy}
+                  onChange={(e) => bulk("move", e.target.value)}
+                >
+                  <option value="" disabled>
+                    Taşı…
+                  </option>
+                  <option value={root}>Diskim (C:)</option>
+                  {folders
+                    .filter((f) => !path(f.id).some((p) => picked.includes(p)))
+                    .map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {path(f.id)
+                          .map((p) => p.name)
+                          .join(" / ")}
+                      </option>
+                    ))}
+                </select>
+                <button
+                  className={btn + " text-red-700"}
+                  disabled={!picked.length || busy}
+                  onClick={() => bulk("trash")}
+                >
+                  Çöp kutusuna taşı
+                </button>
+              </>
+            )}
+          </>
+        )}
+      </div>
+      {!bin && (
+        <details className="border-b px-3 py-2 text-sm md:hidden">
+          <summary>WhatsApp’tan nasıl yüklerim?</summary>
+          <p className="py-2">
+            WhatsApp’ta dosyayı açın ve Paylaş’a dokunun. Android’de
+            StellCodex’i Chrome’dan uygulama olarak yüklediyseniz paylaşım
+            listesinden seçebilirsiniz. Listede yoksa Dosyalar’a kaydedin.
+            Burada Dosya yükle → Dosyalar → Son kullanılanlar veya
+            İndirilenler’i açın. iPhone ve iPad’de Dosyalara Kaydet’i kullanın.
+          </p>
+        </details>
+      )}
+      {incoming.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 bg-blue-50 p-3 text-sm">
+          <span className="break-all">
+            {incoming.map((f) => f.name).join(", ")}
+          </span>
+          <button
+            className={btn}
+            disabled={busy || !data || bin}
+            onClick={() => {
+              void upload(incoming);
+              receive([]);
+            }}
+          >
+            Diskim’e yükle
+          </button>
+          <button className={btn} onClick={() => receive([])}>
+            İptal
+          </button>
+        </div>
+      )}
       {notice && (
         <p
           role="status"
@@ -663,7 +1036,10 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
               setDrag(false);
           }}
           onContextMenu={(e) => menuAt(e)}
-          onClick={() => setSelected("")}
+          onClick={() => {
+            setSelected("");
+            clear();
+          }}
         >
           {missing ? (
             <p>Klasör bulunamadı.</p>
@@ -671,7 +1047,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
             <p>Disk açılıyor…</p>
           ) : !visible.length ? (
             <p className="py-16 text-center text-sm text-slate-500">
-              {query
+              {query || ext
                 ? "Sonuç bulunamadı."
                 : bin
                   ? "Çöp kutusu boş."
@@ -682,42 +1058,64 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
             className={
               list
                 ? "grid gap-1"
-                : "grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-2"
+                : "grid grid-cols-[repeat(auto-fill,minmax(106px,1fr))] sm:grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-2"
             }
           >
             {visible.map((f) => (
               <button
                 key={f.id}
                 title={f.name}
-                draggable={!busy && !bin}
+                draggable={!busy && !bin && !multi}
                 onDragStart={(e) =>
                   e.dataTransfer.setData("application/x-stell-item", f.id)
                 }
                 onDrop={(e) => drop(e, f.kind === "folder" ? f.id : folder)}
                 onClick={(e) => {
                   e.stopPropagation();
+                  if (multi || e.ctrlKey || e.metaKey || e.shiftKey) {
+                    choose(f, e);
+                    return;
+                  }
+                  anchor.current = f.id;
                   setSelected(f.id);
                   setMenu(undefined);
                   if (
                     e.detail === 0 ||
                     (window.matchMedia("(pointer:coarse)").matches &&
-                      f.kind === "folder")
+                      (f.kind === "folder" || !preview))
                   )
                     open(f);
                 }}
-                onDoubleClick={() => open(f)}
-                onContextMenu={(e) => menuAt(e, f)}
+                onDoubleClick={() => !multi && open(f)}
+                onContextMenu={(e) => {
+                  if (multi) e.preventDefault();
+                  else menuAt(e, f);
+                }}
                 onKeyDown={(e) => {
+                  if (multi) return;
                   if (e.key === "Delete" && !bin && !e.repeat && !busy)
                     trash(f);
                   if (e.key === "F2" && !bin) edit("rename", f);
                 }}
-                aria-pressed={selected === f.id}
+                aria-pressed={
+                  multi ? checked.includes(f.id) : selected === f.id
+                }
                 className={
-                  "flex min-w-0 items-center gap-2 rounded-lg border border-transparent p-2 hover:bg-blue-50 aria-pressed:border-blue-300 aria-pressed:bg-blue-100 " +
+                  "relative flex min-w-0 items-center gap-2 rounded-lg border border-transparent p-2 hover:bg-blue-50 aria-pressed:border-blue-300 aria-pressed:bg-blue-100 " +
                   (list ? "text-left" : "flex-col")
                 }
               >
+                {multi && (
+                  <span
+                    aria-hidden
+                    className={
+                      (list ? "" : "absolute top-2 left-2 ") +
+                      "grid h-5 w-5 shrink-0 place-items-center rounded border bg-white text-blue-700"
+                    }
+                  >
+                    {checked.includes(f.id) ? "✓" : ""}
+                  </span>
+                )}
                 <span
                   className={
                     list
@@ -734,6 +1132,14 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
                   }
                 >
                   {f.name}
+                  {across && (
+                    <small className="block truncate text-slate-500">
+                      C: /{" "}
+                      {path(f.parent)
+                        .map((x) => x.name)
+                        .join(" / ")}
+                    </small>
+                  )}
                 </span>
                 {list && (
                   <>
@@ -749,8 +1155,8 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
             ))}
           </div>
         </main>
-        {preview && !active && (
-          <aside className="hidden shrink-0 flex-col justify-center gap-2 border-l border-slate-200 bg-slate-50 p-5 text-center text-sm text-slate-500 md:flex md:w-72">
+        {preview && !active && !multi && (
+          <aside className="hidden shrink-0 flex-col justify-center gap-2 border-l border-slate-200 bg-slate-50 p-5 text-center text-sm text-slate-500 lg:flex lg:w-72">
             <strong className="text-slate-700">Önizleme</strong>
             <span>Bir öğeye tıklayın. Açmak için çift tıklayın.</span>
             <span className="mt-4 text-xs">
@@ -759,7 +1165,17 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
           </aside>
         )}
         {preview && active && (
-          <aside className="shrink-0 overflow-auto border-l border-slate-200 bg-slate-50 p-4 md:w-72">
+          <aside className="shrink-0 overflow-auto border-l border-slate-200 bg-slate-50 p-4 max-md:fixed max-md:inset-x-2 max-md:bottom-2 max-md:z-30 max-md:max-h-[58dvh] max-md:rounded-xl max-md:shadow-xl md:w-60 lg:w-72">
+            <div className="flex items-center justify-between md:hidden">
+              {!bin && (
+                <button className={btn} onClick={() => open(active)}>
+                  Aç
+                </button>
+              )}
+              <button className={btn} onClick={() => setSelected("")}>
+                Kapat
+              </button>
+            </div>
             <Preview key={active.id} item={active} />
             <h2 className="my-3 break-all text-sm font-semibold">
               {active.name}

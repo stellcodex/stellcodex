@@ -138,10 +138,12 @@ export function FileTools({
   id,
   name,
   mode,
+  shared,
 }: {
   id: string;
   name: string;
   mode: string;
+  shared?: string;
 }) {
   const [entries, setEntries] = React.useState<Entry[]>([]),
     [message, msg] = React.useState("Hazırlanıyor…"),
@@ -157,7 +159,7 @@ export function FileTools({
       local = "";
     async function load() {
       const r = await fetch(
-        "/api/v1/files/" + encodeURIComponent(id) + "/content",
+        shared || "/api/v1/files/" + encodeURIComponent(id) + "/content",
       );
       if (!r.ok) throw Error();
       const b = await r.arrayBuffer();
@@ -199,7 +201,7 @@ export function FileTools({
       active = false;
       if (local) URL.revokeObjectURL(local);
     };
-  }, [ext, id, mode, name]);
+  }, [ext, id, mode, name, shared]);
   async function save(list?: Entry[]) {
     lock(true);
     msg("Kaydediliyor…");
@@ -276,7 +278,44 @@ export function FileTools({
           ← Geri
         </button>
         <strong className="flex-1 truncate">{name}</strong>
-        {entries.length > 0 && (
+        {(book || url === "text") && (
+          <button
+            className={btn}
+            disabled={busy}
+            onClick={async () => {
+              lock(true);
+              msg("PDF hazırlanıyor…");
+              try {
+                const { textPdf } = await import("./convert");
+                const content = book
+                  ? book.sheets
+                      .map((s) =>
+                        s.rows
+                          .map((r) =>
+                            r
+                              .map((c) => c.value)
+                              .join(ext === "xlsx" ? "   " : ""),
+                          )
+                          .join("\n"),
+                      )
+                      .join("\n\n")
+                  : text.current;
+                downloadCopy(
+                  await textPdf(content),
+                  name.replace(/\.[^.]+$/, "") + ".pdf",
+                );
+                msg("Metin PDF olarak indirildi. Özgün sayfa düzeni korunmaz.");
+              } catch {
+                msg("PDF oluşturulamadı. Metin sınırı 200.000 karakter.");
+              } finally {
+                lock(false);
+              }
+            }}
+          >
+            Metni PDF indir
+          </button>
+        )}
+        {!shared && entries.length > 0 && (
           <button
             className={btn}
             disabled={busy}
@@ -285,7 +324,7 @@ export function FileTools({
             Tümünü yeni klasöre çıkar
           </button>
         )}
-        {((book && !ext.startsWith("od")) || url === "text") && (
+        {!shared && ((book && !ext.startsWith("od")) || url === "text") && (
           <button disabled={busy} className={btn} onClick={() => void save()}>
             Kopya kaydet
           </button>
@@ -307,6 +346,7 @@ export function FileTools({
             <button
               className={btn}
               disabled={busy}
+              style={shared ? { display: "none" } : undefined}
               onClick={() => void save([e])}
             >
               Çıkar
@@ -328,7 +368,7 @@ export function FileTools({
               </select>
               <small>
                 Metin görünümü ·{" "}
-                {ext.startsWith("od")
+                {shared || ext.startsWith("od")
                   ? "Salt okunur"
                   : ext === "xlsx"
                     ? "Değişen hücreler metin olur. Formüller hesaplanmaz."
@@ -353,7 +393,9 @@ export function FileTools({
                       <small className="text-slate-500">{c.label}</small>
                       <span
                         className="min-h-6 break-words focus:bg-blue-50"
-                        contentEditable={c.update ? "plaintext-only" : false}
+                        contentEditable={
+                          !shared && c.update ? "plaintext-only" : false
+                        }
                         suppressContentEditableWarning
                         onInput={(e) => {
                           c.value = e.currentTarget.textContent || "";
@@ -371,6 +413,7 @@ export function FileTools({
         )}
         {url === "text" ? (
           <textarea
+            readOnly={!!shared}
             className="h-full w-full bg-white p-5 font-mono"
             defaultValue={text.current}
             onChange={(e) => (text.current = e.target.value)}

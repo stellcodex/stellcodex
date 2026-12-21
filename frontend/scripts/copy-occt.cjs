@@ -33,3 +33,12 @@ require("esbuild").buildSync({
   entryPoints:["scripts/archive.js"],bundle:true,platform:"browser",
   external:["fs","path","crypto","module","url"],outfile:"public/readers/archive.js"
 });
+require("esbuild").buildSync({
+ entryPoints:["scripts/convert-cad.js"],bundle:true,platform:"browser",
+ external:["/readers/*"],minify:true,outfile:"public/readers/convert-cad.js"
+});
+for(const file of ["@node-projects/acad-ts/LICENSE","gifenc/LICENSE.md","pdf-lib/LICENSE.md"]){
+ const dest=path.join("public/readers",file);
+ fs.mkdirSync(path.dirname(dest),{recursive:true});
+ fs.copyFileSync(path.join("node_modules",file),dest);
+}

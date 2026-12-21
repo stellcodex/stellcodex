@@ -20,5 +20,38 @@
   ],
   "theme_color": "#ffffff",
   "background_color": "#ffffff",
-  "display": "standalone"
+  "display": "standalone",
+  "start_url": "/projects",
+  "scope": "/",
+  "share_target": {
+    "action": "/receive-files",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "files": [
+        {
+          "name": "files",
+          "accept": [
+            "*/*",
+            "image/*",
+            "video/*",
+            "audio/*",
+            "application/pdf",
+            "application/zip",
+            "application/octet-stream",
+            ".zip",
+            ".rar",
+            ".7z",
+            ".dxf",
+            ".dwg",
+            ".step",
+            ".stp",
+            ".docx",
+            ".xlsx",
+            ".pptx"
+          ]
+        }
+      ]
+    }
+  }
 }
