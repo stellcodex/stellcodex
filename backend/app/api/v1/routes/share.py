@@ -281,6 +281,11 @@ def _resolve_active_share(
             _audit_share_event(db, "share.access_denied", share, token, request, extra={"reason": "file_not_ready"})
         raise HTTPException(status_code=409, detail="File not ready")
 
+    if f.bucket == "postgres-cad-v1":
+        from app.services.drive import hidden_folders
+        meta = f.meta or {}
+        if meta.get("drive_bin") or meta.get("project_id") in hidden_folders(db, str(f.owner_user_id)):
+            raise HTTPException(404, "File not found")
     _enforce_share_rate_limit(db, share, token, request)
     if audit_event and request is not None:
         _audit_share_event(db, audit_event, share, token, request)
@@ -335,7 +340,7 @@ def list_shares(
 
     rows = (
         db.query(Share)
-        .filter(Share.file_id == f.file_id)
+        .filter(Share.file_id == f.file_id, Share.revoked_at.is_(None))
         .order_by(Share.created_at.desc())
         .all()
     )
@@ -415,6 +420,18 @@ def resolve_share_short_alias(token: str, request: Request, db: Session = Depend
 def share_content(token: str, request: Request, db: Session = Depends(get_db)):
     _share, f = _resolve_active_share(db, token, request=request, audit_event="share.content_accessed")
 
+    if f.bucket == "postgres-cad-v1":
+        from urllib.parse import quote
+        from fastapi.responses import Response
+        from app.services import cad_objects, packed_step
+        if _share.permission != "download":
+            raise HTTPException(403, "Download not allowed")
+        headers = {"Content-Disposition": "attachment; filename*=UTF-8''" + quote(f.original_filename, safe=""),
+                   "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
+        raw = cad_objects.read(db, f.file_id, f.object_key)
+        if (f.meta or {}).get("step_gzip"):
+            return StreamingResponse(packed_step.unpack(raw), media_type="application/octet-stream", headers=headers)
+        return Response(raw, media_type="application/octet-stream", headers=headers)
     s3 = get_s3_client(settings)
     obj = s3.get_object(Bucket=f.bucket, Key=f.object_key)
     stream = obj["Body"].iter_chunks()
@@ -427,6 +444,11 @@ def share_gltf(token: str, request: Request, db: Session = Depends(get_db)):
     if not f.gltf_key:
         raise HTTPException(status_code=404, detail="GLTF not found")
 
+    if f.bucket == "postgres-cad-v1":
+        from fastapi.responses import Response
+        from app.services import cad_objects
+        return Response(cad_objects.read(db, f.file_id, f.gltf_key), media_type="model/gltf-binary",
+                        headers={"Cache-Control": "private, no-store"})
     s3 = get_s3_client(settings)
     obj = s3.get_object(Bucket=f.bucket, Key=f.gltf_key)
     stream = obj["Body"].iter_chunks()

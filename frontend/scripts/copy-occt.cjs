@@ -27,3 +27,9 @@ for (const name of ["pyodide.js","pyodide.asm.js","pyodide.asm.wasm","python_std
   fs.mkdirSync("public/readers/python",{recursive:true});
   fs.copyFileSync("node_modules/pyodide/"+name,"public/readers/python/"+name);
 }
+
+fs.copyFileSync("node_modules/libarchive-wasm/dist/libarchive.wasm","public/readers/libarchive.wasm");
+require("esbuild").buildSync({
+  entryPoints:["scripts/archive.js"],bundle:true,platform:"browser",
+  external:["fs","path","crypto","module","url"],outfile:"public/readers/archive.js"
+});

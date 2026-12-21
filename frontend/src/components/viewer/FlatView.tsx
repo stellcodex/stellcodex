@@ -1,5 +1,6 @@
 "use client";
 import * as React from "react";
+import { Paint } from "./Paint";
 import { format } from "./format";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 
@@ -139,6 +140,46 @@ export function FlatView({ id, name }: { id: string; name: string }) {
     };
   }, [pdf, page, zoom]);
   const pageCount = pdf?.numPages ?? sheets.length;
+  const [paint, edit] = React.useState(false);
+  const [measure, setMeasure] = React.useState(false);
+  const [marks, mark] = React.useState<number[][]>([]);
+  const [ratio, calibrate] = React.useState(0);
+  const [search, result] = React.useState("");
+  const layer = React.useRef<HTMLDivElement>(null);
+  const distance =
+    marks.length === 2
+      ? Math.hypot(marks[0][0] - marks[1][0], marks[0][1] - marks[1][1])
+      : 0;
+  React.useEffect(() => {
+    mark([]);
+    calibrate(0);
+  }, [page]);
+  async function findText() {
+    const q = prompt("PDF içinde ara")?.trim().toLocaleLowerCase("tr");
+    if (!q || !pdf) return;
+    try {
+      for (let i = 0; i < pdf.numPages; i++) {
+        const n = ((page + i) % pdf.numPages) + 1;
+        result(n + " / " + pdf.numPages);
+        const content = await (await pdf.getPage(n)).getTextContent();
+        if (
+          content.items
+            .map((x) => ("str" in x ? x.str : ""))
+            .join(" ")
+            .toLocaleLowerCase("tr")
+            .includes(q)
+        ) {
+          setPage(n);
+          reset();
+          result("Bulundu · " + n);
+          return;
+        }
+      }
+      result("Metin bulunamadı");
+    } catch {
+      result("Arama başarısız");
+    }
+  }
   const current = sheets[page - 1];
   const unavailable = error || kind === "native";
   return (
@@ -203,6 +244,53 @@ export function FlatView({ id, name }: { id: string; name: string }) {
             </button>
           </>
         )}
+        {pdf && (
+          <>
+            <button className={btn} onClick={findText}>
+              PDF içinde ara
+            </button>
+            {search}
+          </>
+        )}
+        {kind === "image" && url && (
+          <button className={btn} onClick={() => edit(true)}>
+            Çizim
+          </button>
+        )}
+        {paint && <Paint name={name} url={url} close={() => edit(false)} />}
+        {!unavailable && (
+          <button
+            className={btn}
+            aria-pressed={measure}
+            onClick={() => {
+              setMeasure(!measure);
+              mark([]);
+            }}
+          >
+            {measure ? "Ölçümü bitir" : "Ölç"}
+          </button>
+        )}
+        {measure && (
+          <span>
+            {distance
+              ? (distance * (ratio || 1)).toFixed(2) +
+                (ratio ? " mm" : " ekran px")
+              : "İki nokta seçin"}
+          </span>
+        )}
+        {measure && distance > 0 && (
+          <button
+            className={btn}
+            onClick={() => {
+              const d = Number(
+                prompt("Seçilen uzunluk kaç mm?")?.replace(",", "."),
+              );
+              if (d > 0 && Number.isFinite(d)) calibrate(d / distance);
+            }}
+          >
+            Ölçeği ayarla
+          </button>
+        )}
         <a className={btn} href={src} download={name}>
           İndir
         </a>
@@ -217,6 +305,15 @@ export function FlatView({ id, name }: { id: string; name: string }) {
               : "bg-slate-100")
         }
         onPointerDown={(e) => {
+          if (measure && layer.current) {
+            const b = layer.current.getBoundingClientRect();
+            const point = [
+              (e.clientX - b.left) / zoom,
+              (e.clientY - b.top) / zoom,
+            ];
+            mark((m) => (m.length === 1 ? [m[0], point] : [point]));
+            return;
+          }
           e.currentTarget.setPointerCapture(e.pointerId);
           drag.current = { x: e.clientX - pos.x, y: e.clientY - pos.y };
         }}
@@ -245,7 +342,8 @@ export function FlatView({ id, name }: { id: string; name: string }) {
           )
         ) : (
           <div
-            className="pointer-events-none flex h-[94%] w-[94%] items-center justify-center"
+            ref={layer}
+            className="pointer-events-none relative flex h-[94%] w-[94%] items-center justify-center"
             style={{
               transform:
                 "translate(" +
@@ -257,6 +355,23 @@ export function FlatView({ id, name }: { id: string; name: string }) {
                 ")",
             }}
           >
+            {measure && (
+              <svg className="absolute inset-0 z-10 h-full w-full overflow-visible">
+                {marks.length === 2 && (
+                  <line
+                    x1={marks[0][0]}
+                    y1={marks[0][1]}
+                    x2={marks[1][0]}
+                    y2={marks[1][1]}
+                    stroke="#ef4444"
+                    strokeWidth={2 / zoom}
+                  />
+                )}
+                {marks.map(([x, y], i) => (
+                  <circle key={i} cx={x} cy={y} r={4 / zoom} fill="#ef4444" />
+                ))}
+              </svg>
+            )}
             {pdf ? (
               <canvas
                 ref={canvas}

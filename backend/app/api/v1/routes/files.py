@@ -886,7 +886,7 @@ async def direct_upload(
         from starlette.concurrency import run_in_threadpool
         from app.models.core import Project
         from app.services.compact_stl import BUCKET, MAX_STEP, MAX_MESH, convert
-        from app.services.scan import scan_bytes
+        from app.services.scan import scan_bytes, safe_upload
 
         if principal.typ != "user" or not principal.user_id:
             raise HTTPException(401, "Sign in required")
@@ -906,7 +906,7 @@ async def direct_upload(
         if size_bytes > limit:
             raise HTTPException(413, "Dosya sınırı 20 MiB. Büyük STEP dosyalarını disk ekranından yükleyin.")
         data = packed if step_gzip else await upload.read(limit + 1)
-        if scan_bytes(data) != "clean":
+        if not await run_in_threadpool(safe_upload, upload.filename, data):
             raise HTTPException(422, "Dosya güvenlik kontrolünden geçemedi.")
         mesh = None
         if is_step or ext in {"igs","iges","brep","brp"}:

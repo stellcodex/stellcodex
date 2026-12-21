@@ -43,3 +43,19 @@ def test_purge_scope_and_snapshot():
     for ids, empty in [({"child"},False), ({"foreign"},False), (roots,True), (set(),True)]:
         with pytest.raises(HTTPException):
             purge(ids,empty)
+
+
+def test_safe_upload():
+    from app.services.scan import safe_upload, EICAR_SIGNATURE
+    import io
+    import zipfile
+    assert not safe_upload("a.exe", b"sample")
+    assert not safe_upload("a.jpg", b"MZsample")
+    assert not safe_upload("a.txt", EICAR_SIGNATURE)
+    for path, data, ok in [("a/b.txt", b"ok", True), ("../a", b"x", False),
+                           ("a.exe", b"x", False), ("a/b", EICAR_SIGNATURE, False),
+                           ("word/vbaProject.bin", b"x", False)]:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", compression=8) as archive:
+            archive.writestr(path, data)
+        assert safe_upload("test.zip", buf.getvalue()) == ok

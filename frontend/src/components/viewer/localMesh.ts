@@ -34,6 +34,34 @@ export async function parseMesh(data: ArrayBuffer, name: string) {
   });
   const scene = new Group();
   switch (name.split(".").pop()?.toLowerCase()) {
+    case "vtk": {
+      const { VTKLoader } =
+        await import("three/examples/jsm/loaders/VTKLoader.js");
+      scene.add(
+        new Mesh(
+          new VTKLoader(manager).parse(data, ""),
+          new MeshStandardMaterial({ side: DoubleSide }),
+        ),
+      );
+      break;
+    }
+    case "wrl": {
+      const { VRMLLoader } =
+        await import("three/examples/jsm/loaders/VRMLLoader.js");
+      scene.add(
+        new VRMLLoader(manager).parse(new TextDecoder().decode(data), ""),
+      );
+      break;
+    }
+    case "dae": {
+      const { ColladaLoader } =
+        await import("three/examples/jsm/loaders/ColladaLoader.js");
+      scene.add(
+        new ColladaLoader(manager).parse(new TextDecoder().decode(data), "")
+          .scene,
+      );
+      break;
+    }
     case "ply": {
       const { PLYLoader } =
         await import("three/examples/jsm/loaders/PLYLoader.js");
