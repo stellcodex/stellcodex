@@ -34,7 +34,7 @@ import type { DecisionRecord } from "../lib/contracts/ui";
 import { mapAdminAudit } from "../lib/mappers/adminMappers";
 import { mapSessionUser } from "../lib/mappers/authMappers";
 import { countOccurrenceNodes, mapFileRecord, mapFileVersionRecord, mapViewerModel } from "../lib/mappers/fileMappers";
-import { mapPublicShareRecord, mapPublicShareTerminalState } from "../lib/mappers/shareMappers";
+import { mapShareRecord, mapPublicShareRecord, mapPublicShareTerminalState } from "../lib/mappers/shareMappers";
 
 const frontendRoot = path.resolve(__dirname, "..");
 const appRoot = path.join(frontendRoot, "app");
@@ -209,6 +209,14 @@ const checks: Array<[string, () => void | Promise<void>]> = [
   });
 
   assert.equal(viewer.state, "metadata_missing");
+  }],
+
+  ["share UTC expiry with and without explicit offset", () => {
+    const input = { id: "a", token: "t", permission: "download", expires_at: "2099-01-01T08:30:00.123456" };
+    assert.equal(mapShareRecord(input, "").expiresAt, input.expires_at + "Z");
+    const offset = input.expires_at + "+03:00";
+    assert.equal(mapShareRecord({ ...input, expires_at: offset }, "").expiresAt, offset);
+    assert.equal(mapShareRecord({ ...input, expires_at: "invalid" }, "").status, "expired");
   }],
 
   ["share-expiry-410", () => {
