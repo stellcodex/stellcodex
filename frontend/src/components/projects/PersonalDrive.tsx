@@ -4,6 +4,7 @@ import { quickAccess } from "./quickAccess";
 import Link from "next/link";
 import { DriveShare } from "./DriveShare";
 import { format } from "../viewer/format";
+import { BatchShare } from "./BatchShare";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { apiJson } from "@/lib/api/fetch";
@@ -273,6 +274,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
     };
     worker.postMessage({ type: "drive-receive", key }, [channel.port2]);
   }, []);
+  const [batch, setBatch] = React.useState<Item[]>();
   const [sharing, share] = React.useState<Item>();
   const [bin, setBin] = React.useState(false);
   const [list, setList] = React.useState(false);
@@ -347,11 +349,19 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
         .map(extension),
     ),
   ).sort();
+  const counts = new Map<number, number>();
+  if (quick === "similar")
+    for (const f of items)
+      if (!f.trashed && f.kind === "file" && f.size)
+        counts.set(f.size, (counts.get(f.size) || 0) + 1);
   const visible = items
     .filter(
       (f) =>
         (bin ? f.trashed : !f.trashed && (across || f.parent === folder)) &&
-        (!quick || (quick === "fav" ? favorites : recent).includes(f.id)) &&
+        (!quick ||
+          (quick === "similar"
+            ? f.kind === "file" && (counts.get(f.size || 0) || 0) > 1
+            : (quick === "fav" ? favorites : recent).includes(f.id))) &&
         (!ext ||
           extension(f) === ext ||
           (ext === ":archives" &&
@@ -560,7 +570,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
           (e instanceof Error ? e.message : "İşlem durdu."),
       );
     } finally {
-      await refresh();
+      if (action !== "zip") await refresh();
       setBusy(false);
       lock.current = false;
     }
@@ -707,6 +717,19 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
     }
     void upload(Array.from(e.dataTransfer.files), target);
   }
+  const sharePicked = (
+    <button
+      className={btn}
+      disabled={busy || !picked.length || picked.some((f) => f.kind !== "file")}
+      onClick={() => {
+        setMenu(undefined);
+        if (picked.length === 1) share(picked[0]);
+        else setBatch(picked);
+      }}
+    >
+      Paylaş ({picked.length})
+    </button>
+  );
   function menuAt(e: React.MouseEvent, item?: Item) {
     e.preventDefault();
     e.stopPropagation();
@@ -793,6 +816,22 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
                   } as Record<string, string>
                 )[format(f.name) || ""] || "Aç"}
         </button>
+        {(f.kind === "folder" ||
+          format(f.name) ||
+          (f.model && f.status === "ready")) && (
+          <a
+            className={action}
+            target="_blank"
+            rel="noopener noreferrer"
+            href={
+              f.kind === "folder"
+                ? "/projects/" + encodeURIComponent(f.id)
+                : "/files/" + encodeURIComponent(f.id) + "/viewer"
+            }
+          >
+            Yeni sekmede aç
+          </a>
+        )}
         {f.kind === "file" && (
           <button className={action} onClick={() => download(f)}>
             İndir
@@ -902,6 +941,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
           (e.ctrlKey || e.metaKey) &&
           !form &&
           !sharing &&
+          !batch &&
           !window.getSelection()?.toString()
         ) {
           const key = e.key.toLowerCase(),
@@ -1037,6 +1077,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
           >
             <option value="">Hızlı erişim</option>
             <option value="fav">★ Favoriler</option>
+            <option value="similar">Aynı boyutlu dosyalar</option>
             <option value="recent">Son açılanlar</option>
           </select>
         )}
@@ -1137,6 +1178,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
                 >
                   Kopyala
                 </button>
+                {sharePicked}
                 <select
                   className={btn}
                   aria-label="ZIP sıkıştırma"
@@ -1372,8 +1414,8 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
                 }}
                 onDoubleClick={() => !multi && open(f)}
                 onContextMenu={(e) => {
-                  if (multi) e.preventDefault();
-                  else menuAt(e, f);
+                  if (multi && !checked.includes(f.id)) clear();
+                  menuAt(e, f);
                 }}
                 onKeyDown={(e) => {
                   if (multi) return;
@@ -1477,6 +1519,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
           </aside>
         )}
       </div>
+      {batch && <BatchShare files={batch} close={() => setBatch(undefined)} />}
       {sharing && (
         <DriveShare
           id={sharing.id}
@@ -1512,7 +1555,26 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
           className="fixed z-50 grid max-h-[90vh] w-56 gap-1 overflow-auto rounded-xl border bg-white p-2 shadow-xl"
         >
           {menu.item ? (
-            actions(menu.item)
+            multi &&
+            !bin &&
+            checked.includes(menu.item.id) &&
+            picked.length > 1 ? (
+              <>
+                {sharePicked}
+                <button
+                  className={btn}
+                  onClick={() => {
+                    clear();
+                    share(menu.item);
+                  }}
+                  disabled={menu.item.kind !== "file"}
+                >
+                  Yalnız bu dosyayı paylaş
+                </button>
+              </>
+            ) : (
+              actions(menu.item)
+            )
           ) : bin ? (
             <button className={btn} onClick={back}>
               Klasöre dön
