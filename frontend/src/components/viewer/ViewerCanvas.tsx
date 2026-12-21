@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import { Canvas, useLoader, useThree } from "@react-three/fiber";
-import { Html, OrbitControls } from "@react-three/drei";
+import { downloadCopy } from "./FileTools";
+import { Line, Html, OrbitControls } from "@react-three/drei";
 import {
   Box3,
   EdgesGeometry,
@@ -122,7 +123,14 @@ function fitCameraToObjects(
   controls?.update();
 }
 
+type Tools = {
+  measuring: boolean;
+  points: Vector3[];
+  pick: (p: Vector3) => void;
+  source: (object: Object3D | null) => void;
+};
 function ModelScene({
+  tools,
   onClear,
   onPopup,
   direction,
@@ -136,6 +144,7 @@ function ModelScene({
   fitSequence,
   fitMode,
 }: {
+  tools: Tools;
   nodes: ViewerNodeRecord[];
   onClear?: () => void;
   onPopup?: (popup: CadPopup) => void;
@@ -313,6 +322,10 @@ function ModelScene({
         if (o instanceof Mesh) targets.push(o);
       });
       const hit = ray.intersectObjects(targets, false)[0];
+      if (tools.measuring && first.button === 0) {
+        if (hit) tools.pick(hit.point.clone());
+        return;
+      }
       for (
         let obj: Object3D | null = hit?.object ?? null;
         obj;
@@ -357,6 +370,7 @@ function ModelScene({
     gl,
     scene,
     nodeNameToOccurrence,
+    tools,
     onClear,
     onSelectOccurrence,
     onPopup,
@@ -388,8 +402,30 @@ function ModelScene({
     );
   }, [camera, scene, size.width, size.height]);
 
+  React.useEffect(() => {
+    tools.source(scene);
+    return () => {
+      tools.source(null);
+    };
+  }, [scene, tools]);
   return (
     <>
+      {tools.points.length === 2 && (
+        <Line
+          points={tools.points}
+          color="#ef4444"
+          lineWidth={3}
+          depthTest={false}
+          renderOrder={100}
+        />
+      )}
+      {tools.points.map((p, i) => (
+        <Html key={i} position={p} center style={{ pointerEvents: "none" }}>
+          <span className="rounded-full bg-red-600 px-1 text-white">
+            {i + 1}
+          </span>
+        </Html>
+      ))}
       <hemisphereLight args={["#f4f8ff", "#bcc6d1", 1.55]} />
       <directionalLight intensity={2.1} position={[4, 9, 6]} />
       <directionalLight intensity={1.15} position={[-6, 2, -4]} />
@@ -430,6 +466,40 @@ export function ViewerCanvas({
   selectedOccurrenceIds,
   viewer,
 }: ViewerCanvasProps) {
+  const [measuring, toggle] = React.useState(false),
+    [points, set] = React.useState<Vector3[]>([]);
+  const source = React.useRef<Object3D | null>(null);
+  const bindScene = React.useCallback((o: Object3D | null) => {
+    source.current = o;
+  }, []);
+  async function save(ext: string) {
+    if (!source.current) return;
+    const group = new Object3D();
+    source.current.updateMatrixWorld(true);
+    source.current.traverseVisible((o) => {
+      if (o instanceof Mesh) {
+        const m = o.clone(false);
+        m.matrixAutoUpdate = false;
+        m.matrix.copy(o.matrixWorld);
+        group.add(m);
+      }
+    });
+    if (!group.children.length) return;
+    if (ext === "obj") {
+      const { OBJExporter } =
+        await import("three/examples/jsm/exporters/OBJExporter.js");
+      downloadCopy(new Blob([new OBJExporter().parse(group)]), "model.obj");
+    } else {
+      const { STLExporter } =
+        await import("three/examples/jsm/exporters/STLExporter.js");
+      const bytes = new STLExporter().parse(group, { binary: true });
+      downloadCopy(
+        new Blob([new Uint8Array(bytes.buffer).slice()]),
+        "model.stl",
+      );
+    }
+  }
+
   if (viewer.state === "failed") {
     return (
       <ErrorState description={viewer.stateMessage} title="Viewer failed" />
@@ -478,7 +548,29 @@ export function ViewerCanvas({
   }
 
   return (
-    <div className="h-full min-h-0 overflow-hidden rounded-[12px] border border-[#eeeeee] bg-gradient-to-b from-slate-100 to-slate-200">
+    <div className="relative h-full min-h-0 overflow-hidden rounded-[12px] border border-[#eeeeee] bg-gradient-to-b from-slate-100 to-slate-200">
+      <div className="absolute left-2 top-2 z-10 flex flex-wrap gap-3 rounded-lg border bg-white px-3 py-2 text-sm">
+        <button
+          onClick={() => {
+            toggle(!measuring);
+            set([]);
+          }}
+        >
+          {measuring ? "Ölçümü bitir" : "Ölç"}
+        </button>
+        {measuring ? (
+          <span>
+            {points.length === 2
+              ? points[0].distanceTo(points[1]).toFixed(3) + " model birimi"
+              : "Yüzeyde iki nokta seçin"}
+          </span>
+        ) : (
+          <>
+            <button onClick={() => save("stl")}>STL indir</button>
+            <button onClick={() => save("obj")}>OBJ indir</button>
+          </>
+        )}
+      </div>
       <Canvas
         frameloop="demand"
         dpr={[1, 2]}
@@ -487,6 +579,12 @@ export function ViewerCanvas({
       >
         <React.Suspense fallback={<Html center>Loading model...</Html>}>
           <ModelScene
+            tools={{
+              source: bindScene,
+              points,
+              measuring,
+              pick: (p) => set((old) => (old.length === 1 ? [old[0], p] : [p])),
+            }}
             onPopup={onPopup}
             direction={direction}
             onClear={onClear}

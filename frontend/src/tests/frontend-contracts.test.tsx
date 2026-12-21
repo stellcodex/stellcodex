@@ -354,11 +354,17 @@ const checks: Array<[string, () => void | Promise<void>]> = [
     assert.equal(format("x.SLDPRT"),"mesh");
     assert.equal(format("x.SLDDRW"),"drawing");
     assert.equal(format("x.step"),null);
+    for (const ext of ["rar","zip","7z","tar"]) assert.equal(format("x."+ext),"archive");
+    for (const ext of ["docx","pptx","xlsx"]) assert.equal(format("x."+ext),"office");
+    assert.equal(format("x.exe"),null);
   }],
   ["sidebar-required-sections", () => {
   const sidebarSource = fs.readFileSync(path.join(frontendRoot, "components", "shell", "AppSidebar.tsx"), "utf8");
   assert.equal(sidebarSource.includes('href: "/viewer"'), false);
-  for (const label of ["Diskim", "Shares", "Admin", "Settings"]) {
+  assert.equal(sidebarSource.includes('href: "/shares"'),false);
+  const drive = fs.readFileSync(path.join(frontendRoot,"components","projects","PersonalDrive.tsx"),"utf8");
+  assert.ok(drive.includes("<DriveShare"));
+  for (const label of ["Diskim", "Admin", "Settings"]) {
     assert.equal(sidebarSource.includes(label), true);
   }
   }],

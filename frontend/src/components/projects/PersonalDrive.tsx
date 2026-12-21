@@ -1,5 +1,6 @@
 "use client";
 
+import { DriveShare } from "./DriveShare";
 import { format } from "../viewer/format";
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -175,6 +176,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
   const [data, setData] = React.useState<Drive>();
   const [selected, setSelected] = React.useState("");
   const [query, setQuery] = React.useState("");
+  const [sharing, share] = React.useState<Item>();
   const [bin, setBin] = React.useState(false);
   const [list, setList] = React.useState(false);
   const [preview, setPreview] = React.useState(true);
@@ -450,6 +452,17 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
         {f.kind === "file" && (
           <button className={action} onClick={() => download(f)}>
             İndir
+          </button>
+        )}
+        {f.kind === "file" && (
+          <button
+            className={action}
+            onClick={() => {
+              setMenu(undefined);
+              share(f);
+            }}
+          >
+            Paylaş
           </button>
         )}
         <button className={action} onClick={() => edit("rename", f)}>
@@ -764,6 +777,13 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
           </aside>
         )}
       </div>
+      {sharing && (
+        <DriveShare
+          id={sharing.id}
+          name={sharing.name}
+          close={() => share(undefined)}
+        />
+      )}
       <footer className="flex flex-wrap items-center gap-3 border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
         <span>{visible.length} öğe</span>
         {active && <span>1 seçili</span>}

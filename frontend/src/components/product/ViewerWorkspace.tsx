@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { format } from "../viewer/format";
+import { FileTools } from "../viewer/FileTools";
 import { FlatView } from "../viewer/FlatView";
 import Link from "next/link";
 import { RouteErrorState } from "@/components/states/RouteErrorState";
@@ -39,6 +40,14 @@ function Workspace({ fileId }: { fileId: string }) {
       />
     );
   const mode = viewer && format(viewer.file.originalName);
+  if (
+    viewer &&
+    mode &&
+    ["archive", "office", "video", "audio", "text"].includes(mode)
+  )
+    return (
+      <FileTools id={fileId} name={viewer.file.originalName} mode={mode} />
+    );
   if (viewer && mode && mode !== "mesh")
     return <FlatView id={fileId} name={viewer.file.originalName} />;
   if (viewer && mode === "mesh")

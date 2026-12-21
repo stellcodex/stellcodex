@@ -4,7 +4,7 @@ from sqlalchemy import text
 
 QUOTA = 1_000_000_000
 MAX_FILE = 20 * 1024**2
-EXTRA = set("sldprt sldasm slddrw prt asm drw ipt iam idw catpart catproduct catdrawing par psm dft fcstd brep brp xmt_txt xmt_bin stpz 3dxml skp rvt rfa dgn eprt easm edrw cgr model cgr vda neu fbx blend 3ds stlbin pdf doc docx xls xlsx ppt pptx odt ods odp rtf txt log csv tsv md json xml yaml yml ini zip rar 7z tar gz bz2 xz webp heic avif ico psd ai eps nc cnc tap gcode ngc dwt dwf dwfx mp3 mp4 wav mov webm".split())
+EXTRA = set("sldprt sldasm slddrw prt asm drw ipt iam idw catpart catproduct catdrawing par psm dft fcstd brep brp xmt_txt xmt_bin stpz 3dxml skp rvt rfa dgn eprt easm edrw cgr model cgr vda neu fbx blend 3ds stlbin pdf doc docx xls xlsx ppt pptx odt ods odp rtf txt log csv tsv md json xml yaml yml ini zip rar 7z tar gz bz2 xz tgz tbz tbz2 txz ogv m4v m4a mkv avi mpg mpeg flac ogg opus aac vtk wrl dae off webp heic avif ico psd ai eps nc cnc tap gcode ngc dwt dwf dwfx mp3 mp4 wav mov webm".split())
 
 
 def check_name(value):
