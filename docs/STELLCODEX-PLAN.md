@@ -28,3 +28,5 @@ ZIP indirmesi disk içeriğini değiştirmediği için işlem sonunda liste yeni
 Hızlı erişimde aynı boyutlu dosyalar aday olarak listelenir. İçerik eşitliği varsayılmaz ve silme yapılmaz. Klasörler ve desteklenen görüntüleyiciler yeni sekmede açılabilir.
 
 Canlı kabul testi için iki arşivi seç, ZIP indir, seçim içinden paylaş, süre seç, iki bağlantının erişimini ve iptalini doğrula. Escape ile seçimden çıkıp tek dosya paylaşımını tekrar dene.
+
+Canlı test ek bulgusu — Saat dilimi belirtilmeden dönen UTC paylaşım süreleri İstanbul saatinde erken dolmuş görünüyordu. Tekli, toplu ve herkese açık bağlantılarda UTC normalizasyonu ve otomatik test eklendi.
