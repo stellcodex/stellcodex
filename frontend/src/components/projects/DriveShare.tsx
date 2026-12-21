@@ -1,3 +1,4 @@
+import { QRCodeCanvas } from "qrcode.react";
 import * as React from "react";
 import { useShares } from "@/lib/hooks/useShares";
 export function DriveShare({
@@ -68,6 +69,41 @@ export function DriveShare({
                 <span>
                   {new Date(s.expiresAt).toLocaleString("tr")} tarihine kadar
                 </span>
+                {s.permission === "download" && (
+                  <details className="rounded-lg border bg-slate-50 p-3">
+                    <summary className="cursor-pointer">
+                      QR kod ile paylaş
+                    </summary>
+                    <div className="mt-3 grid justify-items-center gap-2">
+                      <QRCodeCanvas
+                        value={s.publicUrl}
+                        size={220}
+                        level="M"
+                        marginSize={4}
+                        title="Süreli önizleme bağlantısı"
+                      />
+                      <span>
+                        QR kod aynı süre ve erişim izinlerini kullanır.
+                      </span>
+                      <button
+                        className="text-blue-700"
+                        onClick={(e) => {
+                          const canvas =
+                            e.currentTarget.parentElement?.querySelector(
+                              "canvas",
+                            );
+                          if (!canvas) return;
+                          const a = document.createElement("a");
+                          a.href = canvas.toDataURL();
+                          a.download = "StellCodex-QR.png";
+                          a.click();
+                        }}
+                      >
+                        QR kodu indir
+                      </button>
+                    </div>
+                  </details>
+                )}
                 {s.permission === "download" && (
                   <div className="flex flex-wrap justify-between gap-2 text-blue-700">
                     <a target="_blank" rel="noreferrer" href={s.publicUrl}>

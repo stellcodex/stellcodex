@@ -1,5 +1,7 @@
 "use client";
 
+import { quickAccess } from "./quickAccess";
+import Link from "next/link";
 import { DriveShare } from "./DriveShare";
 import { format } from "../viewer/format";
 import * as React from "react";
@@ -195,6 +197,42 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
   const [selected, setSelected] = React.useState("");
   const [ext, filter] = React.useState("");
   const [all, scope] = React.useState(false);
+  const [quick, view] = React.useState("");
+  const [favorites, star] = React.useState<string[]>([]);
+  const [recent, record] = React.useState<string[]>([]);
+  const [clip, hold] = React.useState<{ ids: string[]; cut: boolean }>();
+  const [undo, reverse] = React.useState<{ id: string; kind: string }>();
+  const [level, compress] = React.useState<0 | 6 | 9>(6);
+  const touch = React.useRef<number | undefined>(undefined);
+  const suppress = React.useRef(0);
+  React.useEffect(() => {
+    try {
+      void quickAccess("sc-favorites")
+        .then(star)
+        .catch(() => {});
+      void quickAccess("sc-recent")
+        .then(record)
+        .catch(() => {});
+      const saved = JSON.parse(sessionStorage.getItem("sc-clip") || "null");
+      if (Array.isArray(saved?.ids) && typeof saved.cut === "boolean")
+        hold(saved);
+    } catch {}
+    return () => window.clearTimeout(touch.current);
+  }, []);
+  function remember(f: Item, fav = false) {
+    const key = fav ? "sc-favorites" : "sc-recent";
+    const ids = fav ? favorites : recent;
+    const rest = ids.filter((x) => x !== f.id);
+    const next =
+      fav && ids.includes(f.id)
+        ? rest
+        : [f.id, ...rest].slice(0, fav ? 500 : 30);
+    if (fav) star(next);
+    else record(next);
+    void quickAccess(key, next).catch(() =>
+      setNotice("Bu tarayıcı hızlı erişimi saklayamadı."),
+    );
+  }
   const [sort, order] = React.useState("name");
   const [multi, selectMode] = React.useState(false);
   const [checked, check] = React.useState<string[]>([]);
@@ -300,7 +338,8 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
   };
   const trail = path(folder);
   const missing = !!data && folder !== root && !byId.has(folder);
-  const across = !bin && (all || (folder === root && !!(query.trim() || ext)));
+  const across =
+    !bin && (!!quick || all || (folder === root && !!(query.trim() || ext)));
   const extensions = Array.from(
     new Set(
       items
@@ -312,6 +351,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
     .filter(
       (f) =>
         (bin ? f.trashed : !f.trashed && (across || f.parent === folder)) &&
+        (!quick || (quick === "fav" ? favorites : recent).includes(f.id)) &&
         (!ext ||
           extension(f) === ext ||
           (ext === ":archives" &&
@@ -323,6 +363,9 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
     )
     .sort(
       (a, b) =>
+        (quick === "recent"
+          ? recent.indexOf(a.id) - recent.indexOf(b.id)
+          : 0) ||
         Number(a.kind === "file") - Number(b.kind === "file") ||
         (sort === "type"
           ? extension(a).localeCompare(extension(b))
@@ -357,6 +400,94 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
     setSelected("");
     setMenu(undefined);
   }
+  const clipboard = items.filter((f) => !f.trashed && clip?.ids.includes(f.id));
+  function copy(rows: Item[], cut: boolean) {
+    if (!rows.length || bin) return;
+    const next = { ids: rows.map((f) => f.id), cut };
+    hold(next);
+    setMenu(undefined);
+    try {
+      sessionStorage.setItem("sc-clip", JSON.stringify(next));
+    } catch {}
+    setNotice(rows.length + " öğe seçildi. Hedef klasörde Yapıştır’a basın.");
+  }
+  function forget() {
+    hold(undefined);
+    try {
+      sessionStorage.removeItem("sc-clip");
+    } catch {}
+  }
+  async function paste() {
+    if (lock.current || !clipboard.length || bin || missing) return;
+    setMenu(undefined);
+    if (path(folder).some((f) => clipboard.includes(f))) {
+      setNotice("Hedef kaynak klasörün içinde olamaz.");
+      return;
+    }
+    const subset = clipboard.filter(
+      (f) => !path(f.parent).some((p) => clipboard.includes(p)),
+    );
+    if (clip?.cut) {
+      if (subset.some((f) => f.parent === folder)) {
+        setNotice("Öğelerden biri zaten burada.");
+        return;
+      }
+      lock.current = true;
+      setBusy(true);
+      let n = 0;
+      try {
+        for (const f of subset) {
+          await apiJson("/drive", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ kind: f.kind, id: f.id, parent: folder }),
+          });
+          n++;
+        }
+        forget();
+        setNotice(n + " öğe taşındı.");
+        clear();
+      } catch {
+        setNotice(n + " öğe taşındı. İşlem durdu.");
+      } finally {
+        await refresh();
+        setBusy(false);
+        lock.current = false;
+      }
+      return;
+    }
+    if (
+      clipboard.some((f) => f.kind === "folder") ||
+      clipboard.reduce((n, f) => n + (f.size || 0), 0) > 50000000
+    ) {
+      setNotice("Kopyalama için en fazla 50 MB dosya seçin.");
+      return;
+    }
+    lock.current = true;
+    setBusy(true);
+    const files: File[] = [];
+    try {
+      const names = new Set(
+        items.filter((f) => f.parent === folder).map((f) => f.name),
+      );
+      for (const f of clipboard) {
+        let name = f.name;
+        for (let i = 1; names.has(name); i++)
+          name = "Kopya " + i + " - " + f.name;
+        names.add(name);
+        const r = await fetch(link(f) + "/content");
+        if (!r.ok) throw Error();
+        files.push(new File([await r.blob()], name));
+      }
+    } catch {
+      setNotice("Dosya okunamadı.");
+      return;
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+    await upload(files);
+  }
   async function bulk(action: string, target?: string) {
     if (!picked.length || lock.current) return;
     if (
@@ -376,7 +507,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
           picked.reduce((a, f) => a + (f.size || 0), 0) > 50000000
         )
           throw Error("ZIP için toplam 50 MB altında dosyalar seçin.");
-        const { zipSync } = await import("fflate");
+        const { zip } = await import("fflate");
         const files: Record<string, Uint8Array> = Object.create(null);
         for (const f of picked) {
           const r = await fetch(link(f) + "/content");
@@ -392,7 +523,13 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
         }
         const { downloadCopy } = await import("../viewer/FileTools");
         downloadCopy(
-          new Blob([zipSync(files, { level: 0 }).slice()]),
+          new Blob([
+            await new Promise<Uint8Array<ArrayBuffer>>((resolve, reject) =>
+              zip(files, { level }, (err, data) =>
+                err ? reject(err) : resolve(data.slice()),
+              ),
+            ),
+          ]),
           "Diskim.zip",
         );
         setNotice("ZIP hazır.");
@@ -433,6 +570,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
     if (busy) return;
     setSelected("");
     clear();
+    view("");
     scope(false);
     filter("");
     setQuery("");
@@ -445,6 +583,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
   }
   function open(f: Item) {
     if (bin) return;
+    remember(f);
     if (f.kind === "folder") go(f.id);
     else if (format(f.name) || (f.model && f.status === "ready"))
       router.push("/files/" + encodeURIComponent(f.id) + "/viewer");
@@ -483,11 +622,15 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
       );
       await refresh();
       setSelected(r.id);
+      if ("trashed" in payload && payload.trashed === true && "kind" in payload)
+        reverse({ id: r.id, kind: String(payload.kind) });
+      else reverse(undefined);
       if (r.freed !== undefined)
         setNotice("Kalıcı olarak silindi. " + size(r.freed) + " alan açıldı.");
       if ("trashed" in payload)
         setNotice(payload.trashed ? "Çöp kutusuna taşındı." : "Geri yüklendi.");
       clear();
+      view("");
       scope(false);
       filter("");
       setQuery("");
@@ -507,6 +650,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
     lock.current = true;
     setBusy(true);
     clear();
+    view("");
     scope(false);
     filter("");
     setQuery("");
@@ -570,7 +714,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
     setSelected(item?.id ?? "");
     setMenu({
       x: Math.max(4, Math.min(e.clientX, window.innerWidth - 234)),
-      y: Math.max(4, Math.min(e.clientY, window.innerHeight - 320)),
+      y: Math.max(4, Math.min(e.clientY, window.innerHeight - 480)),
       item,
     });
   }
@@ -631,7 +775,23 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
     return (
       <>
         <button className={action} onClick={() => open(f)}>
-          {f.model ? "3D aç" : "Aç"}
+          {f.kind === "folder"
+            ? "Aç"
+            : f.model
+              ? "3D aç"
+              : (
+                  {
+                    archive: "Arşivi aç ve çıkar",
+                    image: "Görseli aç ve düzenle",
+                    drawing: "Çizimi aç ve ölç",
+                    mesh: "3D aç",
+                    office: "Belgeyi aç · PDF oluştur",
+                    audio: "Oynat",
+                    video: "Oynat",
+                    pdf: "PDF aç ve ara",
+                    text: "Metni düzenle",
+                  } as Record<string, string>
+                )[format(f.name) || ""] || "Aç"}
         </button>
         {f.kind === "file" && (
           <button className={action} onClick={() => download(f)}>
@@ -649,6 +809,21 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
             Paylaş
           </button>
         )}
+        <button className={action} onClick={() => remember(f, true)}>
+          {favorites.includes(f.id)
+            ? "★ Favorilerden kaldır"
+            : "☆ Favorilere ekle"}
+        </button>
+        <div className="flex">
+          {f.kind === "file" && (
+            <button className={action} onClick={() => copy([f], false)}>
+              Kopyala
+            </button>
+          )}
+          <button className={action} onClick={() => copy([f], true)}>
+            Kes
+          </button>
+        </div>
         <button className={action} onClick={() => edit("rename", f)}>
           Yeniden adlandır
         </button>
@@ -673,6 +848,16 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
   }
   const tools = (
     <>
+      {!!clipboard.length && (
+        <>
+          <button className={btn} disabled={busy || missing} onClick={paste}>
+            Yapıştır ({clipboard.length})
+          </button>
+          <button aria-label="Panoyu temizle" className={btn} onClick={forget}>
+            ×
+          </button>
+        </>
+      )}
       <button
         className={btn}
         disabled={busy || missing || !data}
@@ -695,6 +880,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
       setBin(false);
       setSelected("");
       clear();
+      view("");
       scope(false);
       filter("");
       setQuery("");
@@ -710,6 +896,27 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
           e.target instanceof HTMLSelectElement
         )
           return;
+        if (
+          !bin &&
+          !busy &&
+          (e.ctrlKey || e.metaKey) &&
+          !form &&
+          !sharing &&
+          !window.getSelection()?.toString()
+        ) {
+          const key = e.key.toLowerCase(),
+            rows = multi ? picked : active ? [active] : [];
+          if ((key === "x" || key === "c") && rows.length) {
+            e.preventDefault();
+            copy(rows, key === "x");
+            return;
+          }
+          if (key === "v" && clipboard.length) {
+            e.preventDefault();
+            void paste();
+            return;
+          }
+        }
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
           e.preventDefault();
           selectMode(true);
@@ -803,6 +1010,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
           onClick={() => {
             setBin(!bin);
             clear();
+            view("");
             scope(false);
             filter("");
             setQuery("");
@@ -813,6 +1021,25 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
         </button>
       </div>
       <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2 text-sm">
+        {!bin && (
+          <select
+            className={btn + " max-w-40"}
+            aria-label="Hızlı erişim"
+            value={quick}
+            onChange={(e) => {
+              clear();
+              setSelected("");
+              filter("");
+              scope(false);
+              setQuery("");
+              view(e.target.value);
+            }}
+          >
+            <option value="">Hızlı erişim</option>
+            <option value="fav">★ Favoriler</option>
+            <option value="recent">Son açılanlar</option>
+          </select>
+        )}
         <select
           className={btn + " max-w-44"}
           aria-label="Uzantı"
@@ -848,6 +1075,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
             aria-pressed={across}
             onClick={() => {
               clear();
+              view("");
               scope(!across);
               if (across) {
                 filter("");
@@ -898,6 +1126,29 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
               </button>
             ) : (
               <>
+                <button
+                  className={btn}
+                  disabled={
+                    busy ||
+                    !picked.length ||
+                    picked.some((f) => f.kind === "folder")
+                  }
+                  onClick={() => copy(picked, false)}
+                >
+                  Kopyala
+                </button>
+                <select
+                  className={btn}
+                  aria-label="ZIP sıkıştırma"
+                  value={level}
+                  onChange={(e) =>
+                    compress(Number(e.target.value) as 0 | 6 | 9)
+                  }
+                >
+                  <option value={0}>Sıkıştırmasız</option>
+                  <option value={6}>Standart ZIP</option>
+                  <option value={9}>En küçük ZIP</option>
+                </select>
                 <button
                   className={btn}
                   disabled={
@@ -974,6 +1225,15 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
           </button>
         </div>
       )}
+      {undo && items.some((x) => x.id === undo.id && x.trashed) && (
+        <button
+          disabled={busy}
+          className={btn + " text-blue-700"}
+          onClick={() => change({ ...undo, trashed: false })}
+        >
+          Son silmeyi geri al
+        </button>
+      )}
       {notice && (
         <p
           role="status"
@@ -1047,7 +1307,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
             <p>Disk açılıyor…</p>
           ) : !visible.length ? (
             <p className="py-16 text-center text-sm text-slate-500">
-              {query || ext
+              {query || ext || quick
                 ? "Sonuç bulunamadı."
                 : bin
                   ? "Çöp kutusu boş."
@@ -1065,6 +1325,29 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
               <button
                 key={f.id}
                 title={f.name}
+                onPointerDown={(e) => {
+                  if (e.pointerType !== "touch" || busy || multi) return;
+                  const { clientX, clientY } = e;
+                  window.clearTimeout(touch.current);
+                  touch.current = window.setTimeout(() => {
+                    suppress.current = Date.now() + 700;
+                    setSelected(f.id);
+                    setMenu({
+                      item: f,
+                      x: Math.max(4, Math.min(clientX, innerWidth - 230)),
+                      y: Math.max(4, Math.min(clientY, innerHeight - 480)),
+                    });
+                  }, 550);
+                }}
+                onPointerMove={(e) => {
+                  if (
+                    e.pointerType === "touch" &&
+                    Math.abs(e.movementX) + Math.abs(e.movementY) > 5
+                  )
+                    window.clearTimeout(touch.current);
+                }}
+                onPointerUp={() => window.clearTimeout(touch.current)}
+                onPointerCancel={() => window.clearTimeout(touch.current)}
                 draggable={!busy && !bin && !multi}
                 onDragStart={(e) =>
                   e.dataTransfer.setData("application/x-stell-item", f.id)
@@ -1072,6 +1355,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
                 onDrop={(e) => drop(e, f.kind === "folder" ? f.id : folder)}
                 onClick={(e) => {
                   e.stopPropagation();
+                  if (Date.now() < suppress.current) return;
                   if (multi || e.ctrlKey || e.metaKey || e.shiftKey) {
                     choose(f, e);
                     return;
@@ -1202,6 +1486,9 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
       )}
       <footer className="flex flex-wrap items-center gap-3 border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
         <span>{visible.length} öğe</span>
+        <Link className="text-blue-700 underline" href="/araclar">
+          Yüklemeden aç
+        </Link>
         {active && <span>1 seçili</span>}
         <div className="flex-1" />
         {data && (

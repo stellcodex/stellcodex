@@ -7,9 +7,14 @@ import {
 } from "three";
 import type { ViewerNodeRecord } from "@/lib/contracts/ui";
 
-export async function localMesh(id: string, name: string, signal: AbortSignal) {
+export async function localMesh(
+  id: string,
+  name: string,
+  signal: AbortSignal,
+  localUrl?: string,
+) {
   const res = await fetch(
-    "/api/v1/files/" + encodeURIComponent(id) + "/content",
+    localUrl || "/api/v1/files/" + encodeURIComponent(id) + "/content",
     { signal },
   );
   if (!res.ok) throw Error();
@@ -34,9 +39,29 @@ export async function parseMesh(data: ArrayBuffer, name: string) {
   });
   const scene = new Group();
   switch (name.split(".").pop()?.toLowerCase()) {
+    case "stl": {
+      const { STLLoader } =
+        await import("three/examples/jsm/loaders/STLLoader.js");
+      scene.add(
+        new Mesh(
+          new STLLoader(manager).parse(data),
+          new MeshStandardMaterial({ side: DoubleSide }),
+        ),
+      );
+      break;
+    }
+    case "obj": {
+      const { OBJLoader } =
+        await import("three/examples/jsm/loaders/OBJLoader.js");
+      scene.add(new OBJLoader(manager).parse(new TextDecoder().decode(data)));
+      break;
+    }
     case "vtk": {
       // Three reads a fixed 250-byte header even for smaller ASCII POLYDATA files.
-      if (data.byteLength < 250 && new TextDecoder().decode(data).split("\n")[2]?.trim() === "ASCII") {
+      if (
+        data.byteLength < 250 &&
+        new TextDecoder().decode(data).split("\n")[2]?.trim() === "ASCII"
+      ) {
         const padded = new Uint8Array(250).fill(32);
         padded.set(new Uint8Array(data));
         data = padded.buffer;

@@ -1,5 +1,6 @@
 "use client";
 import * as React from "react";
+import { format } from "./format";
 import { apiJson } from "@/lib/api/fetch";
 import { uploadFile } from "@/lib/api/files";
 
@@ -134,6 +135,43 @@ function officeSheets(entries: Entry[]) {
       ),
   };
 }
+function ArchivePreview({ entry, close }: { entry: Entry; close: () => void }) {
+  const [url, setUrl] = React.useState("");
+  React.useEffect(() => {
+    const url = URL.createObjectURL(new Blob([entry.bytes]));
+    setUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [entry]);
+  return (
+    <div
+      role="dialog"
+      aria-label="Arşiv önizleme"
+      className="fixed inset-2 z-50 flex flex-col gap-3 rounded-xl border bg-white p-5 shadow-lg md:inset-12"
+    >
+      <div className="flex items-center justify-between gap-3">
+        <strong className="truncate">{entry.name}</strong>
+        <button className={btn} onClick={close}>
+          Kapat
+        </button>
+      </div>
+      {format(entry.name) === "text" ? (
+        <pre className="overflow-auto whitespace-pre-wrap break-all">
+          {new TextDecoder().decode(entry.bytes.subarray(0, 250000))}
+          {entry.bytes.length > 250000 ? "…" : ""}
+        </pre>
+      ) : (
+        url && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={url}
+            alt={entry.name}
+            className="min-h-0 flex-1 object-contain"
+          />
+        )
+      )}
+    </div>
+  );
+}
 export function FileTools({
   id,
   name,
@@ -145,6 +183,7 @@ export function FileTools({
   mode: string;
   shared?: string;
 }) {
+  const [preview, show] = React.useState<Entry>();
   const [entries, setEntries] = React.useState<Entry[]>([]),
     [message, msg] = React.useState("Hazırlanıyor…"),
     [page, setPage] = React.useState(0),
@@ -153,6 +192,7 @@ export function FileTools({
   const [book, setBook] = React.useState<ReturnType<typeof officeSheets>>();
   const source = React.useRef<ArrayBuffer>(new ArrayBuffer(0)),
     text = React.useRef("");
+  const local = shared?.startsWith("blob:");
   const ext = name.split(".").pop()!.toLowerCase();
   React.useEffect(() => {
     let active = true,
@@ -207,6 +247,18 @@ export function FileTools({
     msg("Kaydediliyor…");
     let saved = 0;
     try {
+      if (local) {
+        const bytes = book
+          ? await run<Uint8Array<ArrayBuffer>>(
+              source.current,
+              true,
+              book.serialize(),
+            )
+          : text.current;
+        downloadCopy(new Blob([bytes]), "Kopya - " + name);
+        msg("Kopya indirildi.");
+        return;
+      }
       const disk = await apiJson<{
         items: { id: string; parent: string; trashed: boolean }[];
       }>("/drive");
@@ -324,11 +376,12 @@ export function FileTools({
             Tümünü yeni klasöre çıkar
           </button>
         )}
-        {!shared && ((book && !ext.startsWith("od")) || url === "text") && (
-          <button disabled={busy} className={btn} onClick={() => void save()}>
-            Kopya kaydet
-          </button>
-        )}
+        {(!shared || local) &&
+          ((book && !ext.startsWith("od")) || url === "text") && (
+            <button disabled={busy} className={btn} onClick={() => void save()}>
+              {local ? "Kopyayı indir" : "Kopya kaydet"}
+            </button>
+          )}
       </header>
       {message && (
         <p role="status" className="p-3 text-sm">
@@ -336,6 +389,9 @@ export function FileTools({
         </p>
       )}
       <div className="min-h-0 flex-1 overflow-auto p-4">
+        {preview && (
+          <ArchivePreview entry={preview} close={() => show(undefined)} />
+        )}
         {entries.map((e) => (
           <div
             key={e.name}
@@ -343,11 +399,29 @@ export function FileTools({
           >
             <span className="flex-1 break-all">{e.name}</span>
             {e.bytes.length.toLocaleString("tr")} B
+            {["text", "image"].includes(format(e.name) || "") && (
+              <button className={btn} onClick={() => show(e)}>
+                Önizle
+              </button>
+            )}
             <button
               className={btn}
               disabled={busy}
-              style={shared ? { display: "none" } : undefined}
-              onClick={() => void save([e])}
+              style={
+                shared &&
+                (!local ||
+                  !(
+                    format(e.name) ||
+                    /\.(step|stp|stl|obj|igs|iges)$/i.test(e.name)
+                  ))
+                  ? { display: "none" }
+                  : undefined
+              }
+              onClick={() =>
+                local
+                  ? downloadCopy(new Blob([e.bytes]), e.name.split("/").pop()!)
+                  : void save([e])
+              }
             >
               Çıkar
             </button>
@@ -368,7 +442,7 @@ export function FileTools({
               </select>
               <small>
                 Metin görünümü ·{" "}
-                {shared || ext.startsWith("od")
+                {(shared && !local) || ext.startsWith("od")
                   ? "Salt okunur"
                   : ext === "xlsx"
                     ? "Değişen hücreler metin olur. Formüller hesaplanmaz."
@@ -394,7 +468,9 @@ export function FileTools({
                       <span
                         className="min-h-6 break-words focus:bg-blue-50"
                         contentEditable={
-                          !shared && c.update ? "plaintext-only" : false
+                          (!shared || local) && c.update
+                            ? "plaintext-only"
+                            : false
                         }
                         suppressContentEditableWarning
                         onInput={(e) => {
@@ -413,7 +489,7 @@ export function FileTools({
         )}
         {url === "text" ? (
           <textarea
-            readOnly={!!shared}
+            readOnly={!!shared && !local}
             className="h-full w-full bg-white p-5 font-mono"
             defaultValue={text.current}
             onChange={(e) => (text.current = e.target.value)}

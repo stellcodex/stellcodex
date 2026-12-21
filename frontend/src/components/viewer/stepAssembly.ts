@@ -61,6 +61,7 @@ export function loadAssembly(
   fileId: string,
   signal: AbortSignal,
   done: (parts: Part[] | null) => void,
+  localUrl?: string,
 ) {
   const worker = new Worker("/assembly-worker.js");
   const stop = () => {
@@ -75,10 +76,13 @@ export function loadAssembly(
   signal.addEventListener("abort", stop, { once: true });
   worker.onerror = () => finish(null);
   worker.onmessage = (event) => finish(event.data?.parts ?? null);
-  void fetch("/api/v1/files/" + encodeURIComponent(fileId) + "/content", {
-    signal,
-    cache: "no-store",
-  })
+  void fetch(
+    localUrl || "/api/v1/files/" + encodeURIComponent(fileId) + "/content",
+    {
+      signal,
+      cache: "no-store",
+    },
+  )
     .then((r) => {
       if (!r.ok) throw Error();
       return r.arrayBuffer();

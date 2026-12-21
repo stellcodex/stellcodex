@@ -1,0 +1,22 @@
+# StellCodex geliştirme planı
+
+Onay tarihi 21 Aralık 2026. Temel kullanım ücretsiz kalır. Ücretli servisler için önce aylık maliyet ve ayrıca onay gerekir. Öncelik sırası 1, 2, 9, 6, 11, 5, 4, 3, 7, 8, 10. Her yayında ayrı test verisiyle doğrulama yapılıp sonuç ve sınırlar kaydedilir.
+
+| Başlık | Kapsam |
+|---|---|
+| 1 Kişisel masaüstü | Diskim, sürükle bırak, kopyala, kes, yapıştır, geri al, sekme ve pencereler, son kullanılanlar, favoriler, tema, otomatik klasörleme, yinelenen dosyalar, etiket ve açıklama |
+| 2 Dosya merkezi | Cihazda açma, birlikte aç, biçim kütüphanesi, akıllı menüler, sıkıştırma, arşiv içi görüntüleme, toplu dönüştürme ve yeniden adlandırma, geçmiş ve karşılaştırma |
+| 3 Uygulamalar | Belge, tablo, sunum, PDF, çizim, fotoğraf, ses, video, not, merkezi dönüşüm, arşiv, tarayıcı, OCR, kod görüntüleme ve birim araçları |
+| 4 Mühendislik | Gelişmiş ölçümler, kütle, malzeme, kesit, patlatma, BOM, geometrik karşılaştırma, teknik görünüş, düzenleme, açıklama, görsel ve video, CAD aktarımı, sac ve maliyet hesabı, AR |
+| 5 Profil | Fotoğraf, kapak, kullanıcı adı, uzmanlık, firma, sosyal adresler, izinli portföy, 3D galeri, kartvizit, QR, istatistik ve doğrulama |
+| 6 Paylaşım | Sosyal ağlar, QR, süre ve indirme sınırı, şifre, ayrı izinler, tek kullanım, klasör, istatistik, yorum, gömme, diske kaydetme, dosya talebi, kart ve kısa adres |
+| 7 Ödüller | Stell Points, görevler, seviyeler, rozetler, temalar ve davet. Sahte işlem engeli ve maliyet hesabı öncesi depolama ödülü verilmez. |
+| 8 Mobil | Paylaşım hedefi, QR aktarımı, tarama, çevrimdışı araçlar, dokunma ve kalem, uzun basma, cihazlar arası devam |
+| 9 Güvenlik | Antivirüs, arşiv koruması, çift doğrulama, cihaz ve oturumlar, kasa, erişim geçmişi, uyarılar, toplu iptal, yerel işleme, temizlik ve veri hakları |
+| 10 Yapay zekâ | Önerilen ad ve etiket, özet, çeviri, OCR, arama, benzer görsel, CAD sınıflandırma ve teknik resim okuma. Lisans ve cihaz kaynakları kontrol edilir. |
+| 11 Büyüme | Üyeliksiz araçlar ve biçim sayfaları, akıllı sağ tık, dosya bırakma kutusu, geçici çalışma, izinli Keşfet, harici bulut bağlantıları |
+| 12 Yayın | Ziyaretçi, ücretsiz üye ve ileride değerlendirilecek profesyonel kullanım. Özel dosyalar kendiliğinden yayımlanmaz. |
+
+## İlk uygulama dilimi
+
+Yerel çalışma sayfası, Diskim hızlı erişim, dosya panosu, tek silme için geri alma, mobil uzun basma, türe göre açma ve ZIP sıkıştırma düzeyleri. Diğer başlıklar ayrı geliştirme ve kabul testleri gerektirir.
