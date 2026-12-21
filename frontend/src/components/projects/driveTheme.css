@@ -1,0 +1,30 @@
+.sc-night {
+  color-scheme: dark;
+  --color-white: #182436;
+  --color-slate-50: #101a29;
+  --color-slate-200: #415269;
+  --color-slate-500: #afc1d9;
+  --color-slate-600: #c5d5eb;
+  --color-slate-700: #dae5f4;
+  --color-slate-900: #edf4ff;
+  --color-blue-50: #203650;
+  --color-blue-100: #214571;
+  --color-blue-300: #70b3ff;
+  --color-blue-700: #93c5fd;
+  --color-blue-800: #b8d9ff;
+  --color-red-700: #ff928e;
+}
+.sc-night :is(dialog, select, input, textarea, option) {
+  background-color: #182436;
+  color: #edf4ff;
+}
+.sc-night :is(.bg-blue-700, .text-white) {
+  background-color: #175ccd;
+  color: white;
+}
+.sc-night .bg-red-50 {
+  background-color: #501e2c;
+}
+.sc-night :focus-visible {
+  outline-color: #7dd3fc;
+}

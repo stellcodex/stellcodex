@@ -1,3 +1,4 @@
+import { labels, matches, fingerprint } from "../components/projects/driveTools";
 import {format} from "../components/viewer/format";
 import { CadMenu } from "../components/viewer/CadMenu";
 import { buildAssembly } from "../components/viewer/stepAssembly";
@@ -219,6 +220,12 @@ const checks: Array<[string, () => void | Promise<void>]> = [
     assert.equal(mapShareRecord({ ...input, expires_at: "invalid" }, "").status, "expired");
   }],
 
+  ["drive label normalization", () => { assert.deepEqual(labels(" Kalıp , ,Kalıp, Mavi "), ["Kalıp", "Mavi"]); }],
+  ["drive fingerprints exclude read failures and distinguish equal lengths", async () => {
+    const a = await fingerprint(new Uint8Array([1,2]).buffer);
+    const b = await fingerprint(new Uint8Array([1,3]).buffer);
+    assert.deepEqual(matches([a,b,a,"",""]), [[0,2]]);
+  }],
   ["share-expiry-410", () => {
   assert.equal(mapPublicShareTerminalState(410), "expired");
   }],

@@ -1,4 +1,4 @@
-// Keep only opaque item IDs. The authenticated drive index determines visibility.
+// Browser preferences and labels keyed by opaque IDs. The drive index determines visibility.
 function database() {
   return new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open("stellcodex-quick-access", 1);

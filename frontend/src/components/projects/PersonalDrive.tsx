@@ -1,5 +1,7 @@
 "use client";
 
+import "./driveTheme.css";
+import { DriveDialog, type Tags } from "./DriveDialog";
 import { quickAccess } from "./quickAccess";
 import Link from "next/link";
 import { DriveShare } from "./DriveShare";
@@ -194,6 +196,61 @@ function Preview({ item }: { item: Item }) {
 }
 export function PersonalDrive({ folder = root }: { folder?: string }) {
   const router = useRouter();
+  const [theme, setTheme] = React.useState("light");
+  const [dark, night] = React.useState(false);
+  const [tags, setTags] = React.useState<Tags>({});
+  const [tool, setTool] = React.useState<{ rows: Item[]; compare: boolean }>();
+  React.useEffect(() => {
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const sync = () => night(media.matches);
+    sync();
+    media.addEventListener("change", sync);
+    void quickAccess("sc-drive-theme")
+      .then(([v]) => setTheme(v || "light"))
+      .catch(() => {});
+    void quickAccess("sc-drive-tags")
+      .then(([json]) => {
+        const saved = JSON.parse(json || "{}");
+        if (
+          saved &&
+          typeof saved === "object" &&
+          Object.values(saved).every(
+            (v) => Array.isArray(v) && v.every((t) => typeof t === "string"),
+          )
+        )
+          setTags(saved);
+      })
+      .catch(() => {});
+    return () => media.removeEventListener("change", sync);
+  }, []);
+  function toolsFor(rows: Item[]) {
+    return (
+      <>
+        <button
+          className={btn}
+          disabled={busy || !rows.length}
+          onClick={() => {
+            setMenu(undefined);
+            setTool({ rows, compare: false });
+          }}
+        >
+          Etiketler
+        </button>
+        {rows.length > 1 && rows.every((f) => f.kind === "file") && (
+          <button
+            disabled={busy}
+            className={btn}
+            onClick={() => {
+              setMenu(undefined);
+              setTool({ rows, compare: true });
+            }}
+          >
+            İçeriği karşılaştır
+          </button>
+        )}
+      </>
+    );
+  }
   const [data, setData] = React.useState<Drive>();
   const [selected, setSelected] = React.useState("");
   const [ext, filter] = React.useState("");
@@ -349,6 +406,9 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
         .map(extension),
     ),
   ).sort();
+  const availableTags = Array.from(
+    new Set(items.filter((f) => !f.trashed).flatMap((f) => tags[f.id] || [])),
+  ).sort((a, b) => a.localeCompare(b, "tr"));
   const counts = new Map<number, number>();
   if (quick === "similar")
     for (const f of items)
@@ -359,9 +419,11 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
       (f) =>
         (bin ? f.trashed : !f.trashed && (across || f.parent === folder)) &&
         (!quick ||
-          (quick === "similar"
-            ? f.kind === "file" && (counts.get(f.size || 0) || 0) > 1
-            : (quick === "fav" ? favorites : recent).includes(f.id))) &&
+          (quick.startsWith("tag:")
+            ? tags[f.id]?.includes(quick.slice(4))
+            : quick === "similar"
+              ? f.kind === "file" && (counts.get(f.size || 0) || 0) > 1
+              : (quick === "fav" ? favorites : recent).includes(f.id))) &&
         (!ext ||
           extension(f) === ext ||
           (ext === ":archives" &&
@@ -848,6 +910,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
             Paylaş
           </button>
         )}
+        {toolsFor([f])}
         <button className={action} onClick={() => remember(f, true)}>
           {favorites.includes(f.id)
             ? "★ Favorilerden kaldır"
@@ -927,7 +990,11 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
   };
   return (
     <div
-      className="flex w-full min-w-0 min-h-[530px] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 md:h-[calc(100dvh-128px)]"
+      data-theme={theme}
+      className={
+        (theme === "dark" || (theme === "auto" && dark) ? "sc-night " : "") +
+        "flex w-full min-w-0 min-h-[530px] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 md:h-[calc(100dvh-128px)]"
+      }
       onDragOver={(e) => e.preventDefault()}
       onKeyDown={(e) => {
         if (
@@ -1035,6 +1102,21 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
           Yenile
         </button>
         <div className="flex-1" />
+        <select
+          aria-label="Diskim teması"
+          className={btn}
+          value={theme}
+          onChange={(e) => {
+            setTheme(e.target.value);
+            void quickAccess("sc-drive-theme", [e.target.value]).catch(() =>
+              setNotice("Tema yalnızca bu sayfada geçerli."),
+            );
+          }}
+        >
+          <option value="light">Açık tema</option>
+          <option value="dark">Koyu tema</option>
+          <option value="auto">Sistem teması</option>
+        </select>
         <button className={btn} onClick={() => setList(!list)}>
           {list ? "Simgeler" : "Liste"}
         </button>
@@ -1076,6 +1158,15 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
             }}
           >
             <option value="">Hızlı erişim</option>
+            {availableTags.length > 0 && (
+              <optgroup label="Etiketler">
+                {availableTags.map((t) => (
+                  <option key={t} value={"tag:" + t}>
+                    #{t}
+                  </option>
+                ))}
+              </optgroup>
+            )}
             <option value="fav">★ Favoriler</option>
             <option value="similar">Aynı boyutlu dosyalar</option>
             <option value="recent">Son açılanlar</option>
@@ -1179,6 +1270,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
                   Kopyala
                 </button>
                 {sharePicked}
+                {toolsFor(picked)}
                 <select
                   className={btn}
                   aria-label="ZIP sıkıştırma"
@@ -1458,6 +1550,11 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
                   }
                 >
                   {f.name}
+                  {tags[f.id]?.length > 0 && (
+                    <small className="block truncate text-blue-700">
+                      #{tags[f.id].join(" #")}
+                    </small>
+                  )}
                   {across && (
                     <small className="block truncate text-slate-500">
                       C: /{" "}
@@ -1519,6 +1616,19 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
           </aside>
         )}
       </div>
+      {tool && (
+        <DriveDialog
+          {...tool}
+          tags={tags}
+          save={async (next) => {
+            await quickAccess("sc-drive-tags", [JSON.stringify(next)]);
+            setTags(next);
+            if (quick.startsWith("tag:")) view("");
+            clear();
+          }}
+          close={() => setTool(undefined)}
+        />
+      )}
       {batch && <BatchShare files={batch} close={() => setBatch(undefined)} />}
       {sharing && (
         <DriveShare
@@ -1561,6 +1671,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
             picked.length > 1 ? (
               <>
                 {sharePicked}
+                {toolsFor(picked)}
                 <button
                   className={btn}
                   onClick={() => {
