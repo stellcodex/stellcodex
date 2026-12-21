@@ -195,7 +195,9 @@ def _create_share_for_file(
     )
     db.commit()
     db.refresh(share)
-    sync_orchestrator_file(f.file_id)
+    # Compact files are served from this database without an orchestrator.
+    if f.bucket != "postgres-cad-v1":
+        sync_orchestrator_file(f.file_id)
     return ShareCreateOut(id=str(share.id), token=share.token, expires_at=share.expires_at, permission=share.permission)
 
 
@@ -362,7 +364,7 @@ def revoke_share(
         raise HTTPException(status_code=404, detail="Share not found")
 
     if principal.typ == "user":
-        if share.created_by_user_id and str(share.created_by_user_id) != principal.user_id:
+        if not share.created_by_user_id or str(share.created_by_user_id) != str(principal.user_id):
             raise HTTPException(status_code=403, detail="Forbidden")
     else:
         # guests can only revoke if they own the file
