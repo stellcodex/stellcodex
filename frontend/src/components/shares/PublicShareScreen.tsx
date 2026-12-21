@@ -1,14 +1,21 @@
 "use client";
+import Link from "next/link";
 
 import * as React from "react";
 import { Canvas, useLoader } from "@react-three/fiber";
-import { OrbitControls } from "@react-three/drei";
+import { FileTools } from "../viewer/FileTools";
+import { FlatView } from "../viewer/FlatView";
+import { format } from "../viewer/format";
+import { Bounds, OrbitControls } from "@react-three/drei";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
 import { RouteLoadingState } from "@/components/states/RouteLoadingState";
 import { resolvePublicShare } from "@/lib/api/shares";
 import { ApiError } from "@/lib/api/fetch";
-import { mapPublicShareRecord, mapPublicShareTerminalState } from "@/lib/mappers/shareMappers";
+import {
+  mapPublicShareRecord,
+  mapPublicShareTerminalState,
+} from "@/lib/mappers/shareMappers";
 
 import { PublicShareTerminalState } from "./PublicShareTerminalState";
 
@@ -25,8 +32,10 @@ function ModelPreview({ url }: { url: string }) {
       <>
         <ambientLight intensity={0.9} />
         <directionalLight intensity={1.1} position={[6, 8, 6]} />
-        <primitive object={scene} />
-        <OrbitControls />
+        <Bounds fit clip observe margin={1.25}>
+          <primitive object={scene} />
+        </Bounds>
+        <OrbitControls makeDefault />
       </>
     );
   }
@@ -43,14 +52,28 @@ function ModelPreview({ url }: { url: string }) {
 }
 
 export function PublicShareScreen({ token }: PublicShareScreenProps) {
-  const [share, setShare] = React.useState<ReturnType<typeof mapPublicShareRecord> | null>(null);
-  const [state, setState] = React.useState<"loading" | "valid" | "expired" | "revoked" | "invalid">("loading");
+  const [share, setShare] = React.useState<ReturnType<
+    typeof mapPublicShareRecord
+  > | null>(null);
+  const [state, setState] = React.useState<
+    "loading" | "valid" | "expired" | "revoked" | "invalid"
+  >("loading");
 
   React.useEffect(() => {
+    let active = true,
+      timer: ReturnType<typeof setTimeout>;
+    setState("loading");
     void resolvePublicShare(token)
       .then((response) => {
+        if (!active) return;
+        const expire = () => {
+          const left = Date.parse(response.expires_at) - Date.now();
+          if (left > 0) timer = setTimeout(expire, Math.min(left, 86400000));
+          else setState("expired");
+        };
         setShare(mapPublicShareRecord(response));
         setState("valid");
+        expire();
       })
       .catch((caughtError) => {
         if (caughtError instanceof ApiError) {
@@ -59,29 +82,91 @@ export function PublicShareScreen({ token }: PublicShareScreenProps) {
         }
         setState("invalid");
       });
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [token]);
 
-  if (state === "loading") return <RouteLoadingState title="Resolving public share" />;
-  if (state === "expired") return <PublicShareTerminalState description="This share token has expired and now returns a terminal state." title="Link expired" />;
-  if (state === "revoked") return <PublicShareTerminalState description="This share token has been revoked or access has been removed." title="Share revoked" />;
-  if (state === "invalid" || !share) return <PublicShareTerminalState description="The share link could not be found or is no longer valid." title="Share unavailable" />;
+  if (state === "loading")
+    return <RouteLoadingState title="Paylaşım açılıyor…" />;
+  if (state === "expired")
+    return (
+      <PublicShareTerminalState
+        description="Dosya sahibinden yeni bağlantı isteyin."
+        title="Bağlantının süresi doldu"
+      />
+    );
+  if (state === "revoked")
+    return (
+      <PublicShareTerminalState
+        description="Dosya sahibi erişimi kapattı."
+        title="Paylaşım kaldırıldı"
+      />
+    );
+  if (state === "invalid" || !share)
+    return (
+      <PublicShareTerminalState
+        description="Bu bağlantı artık geçerli değil."
+        title="Dosya bulunamadı"
+      />
+    );
   if (!share.canView) {
-    return <PublicShareTerminalState description="View access is not permitted for this share token." title="Access not permitted" />;
+    return (
+      <PublicShareTerminalState
+        description="View access is not permitted for this share token."
+        title="Access not permitted"
+      />
+    );
   }
-  if (!share.gltfUrl && !share.originalUrl) {
-    return <PublicShareTerminalState description="No public viewer content is available for this token." title="Preview unavailable" />;
-  }
-
+  const name = share.originalFilename;
+  const mode = format(name);
+  const url = "/api/v1/share/" + encodeURIComponent(token) + "/content";
   return (
-    <main className="min-h-screen bg-white px-4 py-8">
-      <div className="mx-auto max-w-[1200px] space-y-6">
-        <h1 className="text-[18px] font-semibold text-[var(--foreground-strong)]">{share.originalFilename}</h1>
-        {share.gltfUrl ? <ModelPreview url={share.gltfUrl} /> : null}
-        {!share.gltfUrl && share.originalUrl ? (
-          <div className="h-[72vh] overflow-hidden rounded-[12px] border border-[#eeeeee] bg-white">
-            <iframe className="h-full w-full border-0" src={share.originalUrl} title={share.originalFilename} />
+    <main className="min-h-screen bg-slate-100 p-3 text-slate-900 md:p-7">
+      <div className="mx-auto max-w-6xl overflow-hidden rounded-xl border bg-white shadow-sm">
+        <header className="flex flex-wrap items-center gap-4 p-4">
+          <Link href="/" className="font-bold text-blue-700">
+            StellCodex
+          </Link>
+          <div className="min-w-0 flex-1">
+            <h1 className="break-all font-semibold">{name}</h1>
+            <p className="text-xs text-slate-500">
+              {new Date(share.expiresAt).toLocaleString("tr")} tarihine kadar
+              geçerli
+            </p>
           </div>
-        ) : null}
+          {share.canDownload && (
+            <a
+              download={name}
+              href={url}
+              className="rounded-lg bg-blue-700 px-4 py-3 text-white"
+            >
+              Dosyayı indir
+            </a>
+          )}
+        </header>
+        <div className="h-[72dvh] min-h-96">
+          {share.gltfUrl ? (
+            <ModelPreview url={share.gltfUrl} />
+          ) : share.canDownload &&
+            mode &&
+            ["image", "pdf", "drawing"].includes(mode) ? (
+            <FlatView key={token} id={token} name={name} shared={url} />
+          ) : share.canDownload &&
+            mode &&
+            ["video", "audio", "archive", "office", "text"].includes(mode) ? (
+            <FileTools
+              key={token}
+              id={token}
+              name={name}
+              mode={mode}
+              shared={url}
+            />
+          ) : (
+            <p className="p-6">Bu biçim için web önizlemesi yok.</p>
+          )}
+        </div>
       </div>
     </main>
   );

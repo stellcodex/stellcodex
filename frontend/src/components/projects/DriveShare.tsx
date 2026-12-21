@@ -10,7 +10,7 @@ export function DriveShare({
   close: () => void;
 }) {
   const { shares, create, revoke, error, loading } = useShares(id);
-  const [days, choose] = React.useState(7),
+  const [hours, choose] = React.useState(24),
     [message, set] = React.useState(""),
     [busy, lock] = React.useState(false);
   async function action(fn: () => Promise<unknown>) {
@@ -36,24 +36,24 @@ export function DriveShare({
           <button onClick={close}>Kapat</button>
         </div>
         <p>Bağlantıya sahip herkes süre dolana kadar dosyayı indirebilir.</p>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3">
           <select
             aria-label="Geçerlilik"
-            value={days}
+            value={hours}
             onChange={(e) => choose(Number(e.target.value))}
           >
-            {[1, 7, 30].map((n) => (
+            {[1, 3, 5, 12, 24, 72, 168, 720].map((n) => (
               <option key={n} value={n}>
-                {n} gün
+                {n < 24 ? n + " saat" : n / 24 + " gün"}
               </option>
             ))}
           </select>
           <button
             className="rounded-lg bg-blue-700 p-3 text-white"
             disabled={loading || busy}
-            onClick={() => action(() => create(id, "download", days * 86400))}
+            onClick={() => action(() => create(id, "download", hours * 3600))}
           >
-            İndirme bağlantısı oluştur
+            Bağlantı oluştur
           </button>
         </div>
         {shares
@@ -64,15 +64,43 @@ export function DriveShare({
                 ? location.origin + "/api/v1/share/" + s.token + "/content"
                 : s.publicUrl;
             return (
-              <div key={s.shareId} className="grid gap-2 border-t pt-3">
+              <div key={s.shareId} className="grid min-w-0 gap-2 border-t pt-3">
                 <span>
                   {new Date(s.expiresAt).toLocaleString("tr")} tarihine kadar
                 </span>
+                {s.permission === "download" && (
+                  <div className="flex flex-wrap justify-between gap-2 text-blue-700">
+                    <a target="_blank" rel="noreferrer" href={s.publicUrl}>
+                      StellCodex’te önizle ↗
+                    </a>
+                    <button
+                      onClick={() =>
+                        action(async () => {
+                          await navigator.clipboard.writeText(s.publicUrl);
+                          set("Önizleme bağlantısı kopyalandı.");
+                        })
+                      }
+                    >
+                      Önizleme linkini kopyala
+                    </button>
+                    {typeof navigator !== "undefined" && !!navigator.share && (
+                      <button
+                        onClick={() =>
+                          action(() =>
+                            navigator.share({ title: name, url: s.publicUrl }),
+                          )
+                        }
+                      >
+                        Telefonda paylaş
+                      </button>
+                    )}
+                  </div>
+                )}
                 <input
                   readOnly
                   value={link}
                   onFocus={(e) => e.target.select()}
-                  className="rounded border p-2"
+                  className="min-w-0 rounded border p-2"
                 />
                 <div className="flex justify-between">
                   <button
@@ -83,7 +111,7 @@ export function DriveShare({
                       })
                     }
                   >
-                    Kopyala
+                    İndirme linkini kopyala
                   </button>
                   <button
                     disabled={busy}
