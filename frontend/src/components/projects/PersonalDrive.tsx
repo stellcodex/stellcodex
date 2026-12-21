@@ -293,13 +293,18 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
     setNotice("");
     setForm(undefined);
     try {
-      const r = await apiJson<{ id: string }>("/drive", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
+      const r = await apiJson<{ id: string; freed?: number }>(
+        "ids" in payload ? "/drive/purge" : "/drive",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        },
+      );
       await refresh();
       setSelected(r.id);
+      if (r.freed !== undefined)
+        setNotice("Kalıcı olarak silindi. " + size(r.freed) + " alan açıldı.");
       if ("trashed" in payload)
         setNotice(payload.trashed ? "Çöp kutusuna taşındı." : "Geri yüklendi.");
       setQuery("");
@@ -396,18 +401,46 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
       return;
     void change({ kind: f.kind, id: f.id, trashed: true });
   }
+  const binIds = items.filter((f) => f.trashed).map((f) => f.id);
+  function purge(f?: Item) {
+    setMenu(undefined);
+    if (!bin || busy || !binIds.length) return;
+    const target = f
+      ? "“" +
+        f.name +
+        "”" +
+        (f.kind === "folder" ? " klasörü tüm içeriğiyle" : "")
+      : "Çöp kutusundaki " +
+        binIds.length +
+        " öğenin tamamı (arama dışında kalanlar ve klasör içerikleri dahil)";
+    if (
+      window.confirm(
+        target + " kalıcı olarak silinsin mi? Bu işlem geri alınamaz.",
+      )
+    )
+      void change({ ids: f ? [f.id] : binIds, empty: !f });
+  }
   function actions(f: Item) {
     const action = "rounded-md px-3 py-2 text-left text-sm hover:bg-blue-50";
     if (bin)
       return (
-        <button
-          className={btn}
-          onClick={() =>
-            void change({ kind: f.kind, id: f.id, trashed: false })
-          }
-        >
-          Geri yükle
-        </button>
+        <>
+          <button
+            className={btn}
+            onClick={() =>
+              void change({ kind: f.kind, id: f.id, trashed: false })
+            }
+          >
+            Geri yükle
+          </button>
+          <button
+            className={action + " text-red-700"}
+            disabled={busy}
+            onClick={() => purge(f)}
+          >
+            Kalıcı sil
+          </button>
+        </>
       );
     return (
       <>
@@ -521,6 +554,15 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
       </div>
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 p-3">
         {!bin && tools}
+        {bin && (
+          <button
+            className={btn + " text-red-700 disabled:opacity-50"}
+            disabled={busy || !binIds.length}
+            onClick={() => purge()}
+          >
+            Çöp kutusunu boşalt
+          </button>
+        )}
         <button className={btn} onClick={() => void refresh()}>
           Yenile
         </button>
