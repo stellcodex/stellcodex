@@ -6,15 +6,18 @@ export function DriveDialog({
   rows,
   compare,
   tags,
+  note,
   save,
   close,
 }: {
   rows: Row[];
   compare: boolean;
   tags: Tags;
-  save: (next: Tags) => Promise<void>;
+  note: string;
+  save: (next: Tags, note: string) => Promise<void>;
   close: () => void;
 }) {
+  const [memo, write] = React.useState(note);
   const ref = React.useRef<HTMLDialogElement>(null);
   const stop = React.useRef(new AbortController());
   const [text, edit] = React.useState(
@@ -83,7 +86,7 @@ export function DriveDialog({
       else delete next[row.id];
     }
     try {
-      await save(next);
+      await save(next, memo.trim());
       close();
     } catch {
       show("Tarayıcı etiketleri kaydedemedi.");
@@ -147,6 +150,18 @@ export function DriveDialog({
               placeholder="Kalıp, Teklif"
               onChange={(e) => edit(e.target.value)}
             />
+            {rows.length === 1 && (
+              <label>
+                Açıklama · bu tarayıcıda
+                <textarea
+                  className="block w-full rounded border p-2"
+                  maxLength={1000}
+                  rows={3}
+                  value={memo}
+                  onChange={(e) => write(e.target.value)}
+                />
+              </label>
+            )}
             <div className="flex gap-2">
               <button
                 className={button + " bg-blue-700 text-white"}
