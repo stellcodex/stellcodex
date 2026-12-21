@@ -30,3 +30,11 @@ Hızlı erişimde aynı boyutlu dosyalar aday olarak listelenir. İçerik eşitl
 Canlı kabul testi için iki arşivi seç, ZIP indir, seçim içinden paylaş, süre seç, iki bağlantının erişimini ve iptalini doğrula. Escape ile seçimden çıkıp tek dosya paylaşımını tekrar dene.
 
 Canlı test ek bulgusu — Saat dilimi belirtilmeden dönen UTC paylaşım süreleri İstanbul saatinde erken dolmuş görünüyordu. Tekli, toplu ve herkese açık bağlantılarda UTC normalizasyonu ve otomatik test eklendi.
+
+## Üçüncü uygulama dilimi
+
+Diskim için açık, koyu ve sistem teması. Dosya ve klasörlere tekli veya toplu etiket ekleme, kaldırma ve Hızlı erişimden filtreleme. Tercihler ve etiketler tarayıcıdaki IndexedDB'de tutulur. Ortak bilgisayarda gizli bilgiler etiketlere yazılmamalıdır. Cihazlar arası eşitleme yoktur.
+
+İki veya daha fazla dosya seçip İçeriği karşılaştır komutunu kullanın. Özdeşlik için tarayıcı özgün içerikleri sırayla alıp SHA-256 hesaplar. Dosya başına 128 MiB sınırı vardır. Bu işlem indirme trafiği kullanır. Hatalı okumalar gruplandırılmaz. Dosyalar otomatik silinmez. Aynı boyut yalnızca ön filtredir.
+
+Kabul senaryosu tema ve etiketin yenilemede korunması, etiket filtresi ve aynı boyutta üç örnekten yalnızca iki eş dosyanın gruplandırılmasıdır.
