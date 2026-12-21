@@ -21,6 +21,7 @@ export default function Home() {
               Örnek modeli tarayıcınızda döndürün, kesit alın ve görünümü
               kaydedin. Ücretsiz denemek için hesap gerekmez.
             </p>
+            <Link className="action mr-3" href="/araclar">Dosyanı yüklemeden aç</Link>
             <Link className="action" href="/ornek-cad">
               Ücretsiz keşfet →
             </Link>

@@ -444,7 +444,10 @@ export interface ViewerCanvasProps {
   onClear?: () => void;
   onPopup?: (popup: CadPopup) => void;
   direction?: Direction;
-  viewer: ViewerModel;
+  viewer: Pick<
+    ViewerModel,
+    "state" | "stateMessage" | "modelUrl" | "contentUrl" | "nodes"
+  > & { file: Pick<ViewerModel["file"], "kind" | "originalName"> };
   selectedOccurrenceIds: string[];
   hiddenOccurrenceIds: string[];
   isolatedOccurrenceId: string | null;
