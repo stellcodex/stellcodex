@@ -20,3 +20,11 @@ Onay tarihi 21 Aralık 2026. Temel kullanım ücretsiz kalır. Ücretli servisle
 ## İlk uygulama dilimi
 
 Yerel çalışma sayfası, Diskim hızlı erişim, dosya panosu, tek silme için geri alma, mobil uzun basma, türe göre açma ve ZIP sıkıştırma düzeyleri. Diğer başlıklar ayrı geliştirme ve kabul testleri gerektirir.
+
+## İkinci uygulama dilimi
+
+ZIP indirmesi disk içeriğini değiştirmediği için işlem sonunda liste yenileme beklenmez. Seçili dosyalarda sağ tık ve araç çubuğu üzerinden süreli bağlantılar oluşturulur. Her dosya için ayrı bağlantı üretilir. Kısmi başarısızlıkta yalnız eksik bağlantılar tekrar denenir. Toplu iptal yalnız bu pencerede oluşturulan bağlantılara uygulanır. Klasör paylaşımı kapsam dışıdır.
+
+Hızlı erişimde aynı boyutlu dosyalar aday olarak listelenir. İçerik eşitliği varsayılmaz ve silme yapılmaz. Klasörler ve desteklenen görüntüleyiciler yeni sekmede açılabilir.
+
+Canlı kabul testi için iki arşivi seç, ZIP indir, seçim içinden paylaş, süre seç, iki bağlantının erişimini ve iptalini doğrula. Escape ile seçimden çıkıp tek dosya paylaşımını tekrar dene.
