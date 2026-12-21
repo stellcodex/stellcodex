@@ -29,3 +29,17 @@ def test_folder_bin_keeps_nested_and_independent_deletions():
     assert descendants(links, {"sub"}) == {"sub", "nested"}
     assert descendants(links, set()) == set()
     assert descendants({"a":"b","b":"a"}, {"a"}) == {"a","b"}
+
+
+def test_purge_scope_and_snapshot():
+    from app.services.drive import purge_targets
+    links = {"child":"parent", "other":"child", "nested":"other"}
+    roots = {"parent", "other"}
+    def purge(ids, empty=False):
+        return purge_targets(links, roots, {"file"}, ids, empty)
+    assert purge({"parent"}) == ({"parent","child"}, set())
+    assert purge({"file"}) == (set(), {"file"})
+    assert purge(roots | {"file"}, True) == (roots | {"child","nested"}, {"file"})
+    for ids, empty in [({"child"},False), ({"foreign"},False), (roots,True), (set(),True)]:
+        with pytest.raises(HTTPException):
+            purge(ids,empty)

@@ -462,3 +462,63 @@ def drive_change(data: DriveChange, db: Session = Depends(get_db), principal: Pr
         row.folder_key = _derive_folder_key(row.original_filename, meta)
     db.commit()
     return {"id":key}
+
+
+class DrivePurge(BaseModel):
+    ids: list[str] = Field(min_length=1)
+    empty: bool = False
+
+
+@router.post("/drive/purge")
+def drive_purge(data: DrivePurge, db: Session = Depends(get_db), principal: Principal = Depends(get_current_principal)):
+    from sqlalchemy import text
+    from app.models.file_version import FileVersion
+    from app.models.share import Share
+    from app.services import drive
+    from app.services.compact_stl import BUCKET
+    from app.api.v1.routes.files import _derive_folder_key
+
+    if principal.typ != "user" or not principal.user_id:
+        raise HTTPException(401, "Sign in required")
+    if not data.empty and len(data.ids) != 1:
+        raise HTTPException(422, "Tek öğe seçin.")
+    owner = _owner_key(principal)
+    db.execute(text("SELECT pg_advisory_xact_lock(73194282)"))
+    projects = _project_rows_for_owner(db, principal)
+    links = drive.parents(db, owner)
+    roots = drive.bin_roots(db, owner) & projects.keys()
+    files = {_serialize_project_file(f).file_id: f for f in _scoped_uploads(db, principal)}
+    binned = {key for key, f in files.items() if (f.meta or {}).get("drive_bin")}
+    folders, selected = drive.purge_targets(links, roots, binned, set(data.ids), data.empty)
+    folders &= projects.keys()
+    for key, f in files.items():
+        if _project_id_from_meta(f) in folders:
+            if key in binned and key not in selected:
+                f.meta = {**f.meta, "project_id": "default"}
+                f.folder_key = _derive_folder_key(f.original_filename, f.meta)
+            else:
+                selected.add(key)
+    if any(files[k].bucket != BUCKET for k in selected):
+        raise HTTPException(409, "Harici depolamadaki dosya silinemedi.")
+    if selected:
+        ids = [files[k].file_id for k in selected]
+        db.query(Share).filter(Share.file_id.in_(ids)).delete(synchronize_session=False)
+        db.query(FileVersion).filter(FileVersion.file_id.in_(ids)).delete(synchronize_session=False)
+        # compact_cad_objects cascades from uploaded_files, including previews.
+        db.query(UploadFileModel).filter(
+            UploadFileModel.owner_user_id == principal.user_id, UploadFileModel.file_id.in_(ids)
+        ).delete(synchronize_session=False)
+    if folders:
+        for key in roots - folders:
+            if links.get(key) in folders:
+                drive.set_parent(db, owner, key, "default")
+        for key in roots & folders:
+            drive.set_bin(db, owner, key, False)
+        if folders & links.keys():
+            db.execute(text("DELETE FROM drive_folders WHERE owner_id=:owner AND folder=ANY(:ids)"),
+                       {"owner": owner, "ids": list(folders)})
+        db.query(Project).filter(Project.owner_id == owner, Project.id.in_(
+            [projects[k].id for k in folders])).delete(synchronize_session=False)
+    freed = sum(files[k].size_bytes for k in selected)
+    db.commit()
+    return {"id": "", "freed": freed}

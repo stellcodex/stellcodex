@@ -978,6 +978,12 @@ async def direct_upload(
         updated_at=_now(),
     )
     if compact:
+        if effective_project_id != "default":
+            from sqlalchemy import text as sql_text
+            db.execute(sql_text("SELECT pg_advisory_xact_lock(73194282)"))
+            if (not db.query(Project).filter_by(id=project_uuid, owner_id=str(principal.user_id)).first()
+                    or effective_project_id in drive.hidden_folders(db, str(principal.user_id))):
+                raise HTTPException(409, "Hedef klasör artık kullanılabilir değil.")
         if not stored_only:
             f.gltf_key = prefix + "model.glb"
             f.thumbnail_key = prefix + "0.png"

@@ -71,3 +71,13 @@ def descendants(links, roots):
 def hidden_folders(db, owner):
     roots = bin_roots(db, owner)
     return descendants(parents(db, owner), roots) if roots else set()
+
+
+def purge_targets(links, roots, binned_files, requested, empty):
+    # Separate bin entries survive when only their former parent is purged.
+    available = roots | binned_files
+    if not requested or not requested <= available or (empty and requested != available):
+        raise HTTPException(409, "Çöp kutusu değişti. Yenileyip tekrar deneyin.")
+    selected = roots & requested
+    links = {child: parent for child, parent in links.items() if child not in roots}
+    return descendants(links, selected), binned_files & requested
