@@ -207,7 +207,8 @@ def list_projects(
     for row in rows:
         buckets.setdefault(_project_id_from_meta(row), []).append(row)
 
-    project_ids = set(buckets.keys()) | set(project_rows.keys()) | {"default"}
+    from app.services import drive
+    project_ids = (set(buckets) | set(project_rows) | {"default"}) - drive.hidden_folders(db, _owner_key(principal))
     items: list[ProjectOut] = []
     for project_id in sorted(project_ids):
         files = buckets.get(project_id, [])
@@ -248,6 +249,9 @@ def get_project(
     rows = _scoped_uploads(db, principal)
     files = [row for row in rows if _project_id_from_meta(row) == project_id]
     project_rows = _project_rows_for_owner(db, principal)
+    from app.services import drive
+    if project_id in drive.hidden_folders(db, _owner_key(principal)):
+        raise HTTPException(404, "Klasör çöp kutusunda.")
     project_row = project_rows.get(project_id)
     if project_id != "default" and project_row is None and not files:
         raise HTTPException(status_code=404, detail="Project not found")
@@ -352,18 +356,24 @@ def drive_index(db: Session = Depends(get_db), principal: Principal = Depends(ge
     owner = _owner_key(principal)
     projects = _project_rows_for_owner(db, principal)
     parents = drive.parents(db, owner)
+    roots = drive.bin_roots(db, owner)
+    hidden = drive.descendants(parents, roots)
     files = _scoped_uploads(db, principal)
     items = []
     for row in files:
         file = _serialize_project_file(row)
         parent = _project_id_from_meta(row)
+        if parent in hidden and not (row.meta or {}).get("drive_bin"):
+            continue
         items.append(dict(id=file.file_id, name=row.original_filename, kind="file",
                           parent=parent if parent in projects else "default", size=row.size_bytes,
                           date=row.created_at, status=row.status, model=bool(row.gltf_key),
                           thumbnail=bool(row.thumbnail_key), trashed=bool((row.meta or {}).get("drive_bin"))))
     for key, row in projects.items():
+        if key in hidden and key not in roots:
+            continue
         parent = parents.get(key)
-        items.append(dict(id=key, name=row.name, kind="folder", date=row.created_at,
+        items.append(dict(id=key, trashed=key in roots, name=row.name, kind="folder", date=row.created_at,
                           parent=parent if parent in projects else "default"))
     return {"items": items, "used":sum(row.size_bytes for row in files), "quota":drive.QUOTA}
 
@@ -381,9 +391,15 @@ def drive_change(data: DriveChange, db: Session = Depends(get_db), principal: Pr
     projects = _project_rows_for_owner(db, principal)
     if data.parent is not None and data.parent != "default" and data.parent not in projects:
         raise HTTPException(404, "Hedef klasör bulunamadı.")
+    parents = drive.parents(db, owner)
+    roots = drive.bin_roots(db, owner)
+    hidden = drive.descendants(parents, roots)
+    if data.parent in hidden:
+        raise HTTPException(409, "Hedef klasör çöp kutusunda.")
     name = drive.check_name(data.name) if data.name is not None else None
     if data.kind == "folder":
-        parents = drive.parents(db, owner)
+        if data.trashed is not None and (not data.id or data.parent is not None or name):
+            raise HTTPException(422, "Geçersiz klasör işlemi.")
         if data.id is None:
             if not name:
                 raise HTTPException(422, "Klasör adı gerekli.")
@@ -396,8 +412,26 @@ def drive_change(data: DriveChange, db: Session = Depends(get_db), principal: Pr
                 raise HTTPException(404, "Klasör bulunamadı.")
         key = str(row.id)
         target = data.parent if data.parent is not None else parents.get(key, "default")
+        if key in hidden and not (key in roots and data.trashed is False):
+            raise HTTPException(409, "Önce klasörü geri yükleyin.")
+        if data.trashed is True:
+            drive.set_bin(db, owner, key, True)
+            db.commit()
+            return {"id":key}
+        if data.trashed is False:
+            if key not in roots:
+                raise HTTPException(409, "Klasör çöp kutusunda değil.")
+            if target in hidden:
+                target = "default"
+                drive.set_parent(db, owner, key, target)
+            drive.set_bin(db, owner, key, False)
+            used = {p.name.casefold() for k,p in projects.items() if k not in hidden and parents.get(k,"default")==target}
+            n = 1
+            while (name or row.name).casefold() in used:
+                name = row.name[:220] + f" (geri yüklendi {n})"
+                n += 1
         drive.check_parent(parents, key, target)
-        if any(k != key and p.name.casefold() == (name or row.name).casefold() and
+        if any(k != key and k not in hidden and p.name.casefold() == (name or row.name).casefold() and
                parents.get(k,"default") == target for k,p in projects.items()):
             raise HTTPException(409, "Bu adda bir klasör zaten var.")
         if name:
@@ -416,6 +450,10 @@ def drive_change(data: DriveChange, db: Session = Depends(get_db), principal: Pr
                 raise HTTPException(422, "Dosya uzantısını koruyun.")
             row.original_filename = name
         meta = dict(row.meta or {})
+        if _project_id_from_meta(row) in hidden:
+            if data.trashed is not False or not meta.get("drive_bin"):
+                raise HTTPException(409, "Önce klasörü geri yükleyin.")
+            meta["project_id"] = "default"
         if data.parent is not None:
             meta["project_id"] = data.parent
         if data.trashed is not None:
