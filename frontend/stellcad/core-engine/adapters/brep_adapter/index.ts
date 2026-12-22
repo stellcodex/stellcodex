@@ -40,6 +40,15 @@ export class OCCT implements Adapter<ShapeHandle> {
     return matches[0].shape;
   }
   triangles(b: ShapeHandle) {
+    const solids = this.api.getSubShapes(b, "solid");
+    const owner = (kind: "face" | "edge" | "vertex") => {
+      const { offsets, values } = this.api.ancestorsIndexed(b, kind, "solid");
+      return (i: number) =>
+        offsets[i + 1] - offsets[i] === 1 ? values[offsets[i]] : undefined;
+    };
+    const faceOwner = owner("face"),
+      edgeOwner = owner("edge"),
+      vertexOwner = owner("vertex");
     const faces = this.targets(b, "face");
     const edges = this.targets(b, "edge");
     const mesh = this.api.meshShape(b);
@@ -52,6 +61,7 @@ export class OCCT implements Adapter<ShapeHandle> {
       start: groups[3 * i],
       count: groups[3 * i + 1],
       key: faces[index].key,
+      solid: faceOwner(index),
     }));
     const wire = this.api.wireframe(b);
     if (wire.points.byteLength > 8 * 1024 * 1024) throw Error("Kenar sınırı");
@@ -59,15 +69,23 @@ export class OCCT implements Adapter<ShapeHandle> {
       start: wire.edgeGroups[3 * i],
       count: wire.edgeGroups[3 * i + 1],
       key: edges[index].key,
+      solid: edgeOwner(index),
     }));
     const vertices = this.api.getSubShapes(b, "vertex");
     if (vertices.length > 20000) throw Error("Köşe sınırı");
-    const corners = vertices.map((v) => this.api.vertexPosition(v));
+    const corners = vertices.map((v, i) => ({
+      ...this.api.vertexPosition(v),
+      solid: vertexOwner(i),
+    }));
     return {
       positions,
       indices,
       topology: {
-        solidCount: this.api.subShapeCount(b, "solid"),
+        solidCount: solids.length,
+        solids: solids.map((s) => [
+          this.api.getVolume(s),
+          ...Object.values(this.api.getBoundingBox(s)),
+        ]),
         surfaces,
         curves,
         corners,
@@ -111,6 +129,31 @@ export class OCCT implements Adapter<ShapeHandle> {
     const b = this.source,
       k = this.api;
     if (b === undefined) throw Error("STEP bekleniyor");
+    const index = c.params.solid;
+    if (index === undefined) return this.apply(b, c);
+    const parts = k.getSubShapes(b, "solid");
+    if (
+      typeof index !== "number" ||
+      !Number.isInteger(index) ||
+      index < 0 ||
+      index >= parts.length ||
+      parts.length < 2
+    )
+      throw Error("Gövde bulunamadı");
+    const changed = this.apply(parts[index], c);
+    const check = this.inspect(changed);
+    if (
+      !check.validSolid ||
+      !check.watertight ||
+      !check.manifold ||
+      k.subShapeCount(changed, "solid") !== 1
+    )
+      throw Error("Tek kapalı katı gerekli");
+    parts[index] = changed;
+    return k.makeCompound(parts);
+  }
+  private apply(b: ShapeHandle, c: Command) {
+    const k = this.api;
     if (c.operation === "Shell") {
       return k.shell(
         b,

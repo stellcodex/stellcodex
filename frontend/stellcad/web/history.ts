@@ -14,6 +14,7 @@ export type Action =
   | "union"
   | "intersection";
 export type Feature = {
+  solid?: number | null;
   profile?: string | null;
   target?: string | null;
   x?: number | null;
@@ -87,10 +88,17 @@ export async function rebuild(
   run = calculate,
   target?: string,
   center?: { x: number; y: number },
+  solid?: number,
 ) {
   if (!Number.isFinite(size) || size <= 0 || size > 1e9)
     throw Error("Geçersiz ölçü");
   const append = edit === undefined;
+  if (
+    append &&
+    (body.result.topology?.solidCount ?? 0) > 1 &&
+    solid === undefined
+  )
+    throw Error("Gövde seçin");
   const { features, source } = body;
   let last = 0;
   for (const f of features) {
@@ -135,7 +143,7 @@ export async function rebuild(
   if (!append && !features.some((f) => f.index === edit))
     throw Error("İşlem bulunamadı");
   const pending = append
-    ? [{ action, size, target, ...center, profile: undefined }]
+    ? [{ action, size, target, solid, ...center, profile: undefined }]
     : features.map((f) => (f.index === edit ? { ...f, size } : f));
   let bytes = append ? body.result.bytes : source;
   let result = body.result;
@@ -170,6 +178,7 @@ export async function rebuild(
       id: crypto.randomUUID(),
       params: {
         ...(f.x != null && f.y != null ? { x: f.x, y: f.y } : {}),
+        ...(f.solid != null ? { solid: f.solid } : {}),
         ...(f.profile ? { profile: f.profile } : {}),
         ...(f.target ? { target: f.target } : {}),
         diameter: f.size,
@@ -190,7 +199,8 @@ export async function rebuild(
     }
     applied.push({ ...f, index: history.length });
     history.push(
-      (f.profile ? JSON.parse(f.profile).method : f.action) +
+      (f.solid != null ? "Gövde " + (f.solid + 1) + " · " : "") +
+        (f.profile ? JSON.parse(f.profile).method : f.action) +
         " · " +
         f.size +
         " mm" +

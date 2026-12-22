@@ -10,9 +10,9 @@ import {
   Path,
   Shape,
   ExtrudeGeometry,
-  type BufferGeometry,
+  BufferGeometry,
 } from "three";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 export type Model = {
   action?: PlateAction | null;
   size?: number | null;
@@ -55,6 +55,8 @@ export default function Viewport3D({
   selected,
   distance,
   move,
+  active,
+  hidden,
   topology,
   target,
   onTarget,
@@ -65,20 +67,47 @@ export default function Viewport3D({
   selected: boolean;
   distance?: number;
   move: (mm: number) => void;
+  active?: number;
+  hidden?: number[];
   topology?: Topology;
   target?: Group;
   onTarget: (group?: Group) => void;
 }) {
   const part = useMemo(() => geometry ?? plate(model), [geometry, model]);
+  const multi = (topology?.solidCount ?? 0) > 1;
+  // Preserve faceIndex offsets while excluding hidden groups from rendering and raycasting.
+  const visible = useMemo(() => {
+    if (!multi || !topology) return part;
+    const g = new BufferGeometry().setIndex(part.index);
+    g.setAttribute("position", part.getAttribute("position"));
+    g.setAttribute("normal", part.getAttribute("normal"));
+    g.clearGroups();
+    for (const face of topology.surfaces) {
+      if (face.solid != null && hidden?.includes(face.solid)) continue;
+      g.addGroup(
+        face.start,
+        face.count,
+        active != null && face.solid === active ? 1 : 0,
+      );
+    }
+    return g;
+  }, [part, topology, multi, active, hidden]);
+  useEffect(
+    () => () => {
+      if (visible !== part) visible.dispose();
+    },
+    [visible, part],
+  );
   const wire = useMemo(() => {
     if (!topology) return;
     const indices: number[] = [];
-    for (const { start, count } of topology.curves) {
+    for (const { start, count, solid } of topology.curves) {
+      if (solid != null && hidden?.includes(solid)) continue;
       for (let i = start; i + 3 < start + count; i += 3)
         indices.push(i / 3, i / 3 + 1);
     }
     return new Uint32Array(indices);
-  }, [topology]);
+  }, [topology, hidden]);
   const edges = useMemo(() => meshEdges(part), [part]);
   return (
     <>
@@ -91,7 +120,8 @@ export default function Viewport3D({
         <OrbitControls makeDefault />
         <Bounds key={geometry?.uuid ?? "plate"} fit clip observe margin={1.45}>
           <mesh
-            geometry={part}
+            key={multi ? "assembly" : "part"}
+            geometry={visible}
             onClick={(e) => {
               e.stopPropagation();
               if (!topology || e.faceIndex == null) return select(true);
@@ -100,6 +130,7 @@ export default function Viewport3D({
               let hit = topology.surfaces.find(
                 (g) => offset >= g.start && offset < g.start + g.count,
               );
+              const owner = hit?.solid;
               const segment = new Line3(),
                 closest = new Vector3();
               // Six screen pixels in model units at the hit depth.
@@ -111,9 +142,11 @@ export default function Viewport3D({
                   : 0;
               let vertex: Group | undefined;
               for (const point of topology.corners) {
+                if (point.solid !== owner) continue;
                 const d = e.point.distanceTo(closest.copy(point));
                 if (d < distance) {
                   vertex = {
+                    solid: owner,
                     key: "vertex/" + [point.x, point.y, point.z].join("/"),
                     start: 0,
                     count: 0,
@@ -124,6 +157,7 @@ export default function Viewport3D({
               }
               if (vertex) return onTarget(vertex);
               for (const curve of topology.curves) {
+                if (curve.solid !== owner) continue;
                 const { start, count } = curve;
                 for (let i = start; i + 3 < start + count; i += 3) {
                   segment.start.fromArray(topology.points, i);
@@ -148,10 +182,25 @@ export default function Viewport3D({
               );
             }}
           >
-            <meshStandardMaterial
-              color={selected ? "#87bafb" : "#bdcfe0"}
-              roughness={0.48}
-            />
+            {multi ? (
+              <>
+                <meshStandardMaterial
+                  attach="material-0"
+                  color="#bdcfe0"
+                  roughness={0.48}
+                />
+                <meshStandardMaterial
+                  attach="material-1"
+                  color="#77b5ff"
+                  roughness={0.48}
+                />
+              </>
+            ) : (
+              <meshStandardMaterial
+                color={selected ? "#87bafb" : "#bdcfe0"}
+                roughness={0.48}
+              />
+            )}
             {!geometry && <Edges color={selected ? "#1653ae" : "#49637b"} />}
           </mesh>
           {topology && wire && (

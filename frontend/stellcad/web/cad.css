@@ -159,3 +159,16 @@
 .stellcad .scene nav {
   z-index: 4;
 }
+.stellcad .solid-row {
+  display: flex;
+  gap: 4px;
+  margin: 5px 0;
+}
+.stellcad .solid-row button:first-child {
+  flex: 1;
+}
+.stellcad .solid-row button[aria-pressed="true"] {
+  background: #dbeafe;
+  border-color: #2563eb;
+  color: #164d98;
+}

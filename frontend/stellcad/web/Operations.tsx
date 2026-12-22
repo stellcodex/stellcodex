@@ -7,6 +7,7 @@ export default function Operations({
   size,
   set,
   target,
+  solid,
   body,
   apply,
   candidate,
@@ -20,6 +21,7 @@ export default function Operations({
   size: number;
   set: (v: number) => void;
   target?: string;
+  solid?: number;
   body: DocumentBody;
   apply: (v: DocumentBody) => void;
   candidate?: DocumentBody;
@@ -55,6 +57,7 @@ export default function Operations({
           undefined,
           stretch || (edge && round) ? target : undefined,
           positioned ? { x: Number(x), y: Number(y) } : undefined,
+          solid,
         ),
       );
     } catch (e) {
@@ -65,10 +68,19 @@ export default function Operations({
   }
   const changed =
     candidate?.history.findIndex((label, i) => label !== body.history[i]) ?? -1;
+  const needSolid =
+    (body.result.topology?.solidCount ?? 0) > 1 && solid == null;
   const Container = target ? "nav" : "section";
   return (
     <Container>
-      <strong>{step ? "OCCT" : "Manifold"}</strong>
+      <strong>
+        {step ? "OCCT" : "Manifold"}
+        {solid != null
+          ? " · Gövde " + (solid + 1)
+          : needSolid
+            ? " · Gövde seçin"
+            : ""}
+      </strong>
       {candidate ? (
         <>
           <span>
@@ -146,7 +158,7 @@ export default function Operations({
             value={size || ""}
             onChange={(e) => set(Number(e.target.value))}
           />
-          <button disabled={busy || size <= 0} onClick={execute}>
+          <button disabled={busy || needSolid || size <= 0} onClick={execute}>
             Önizle
           </button>
           <button disabled={busy} onClick={() => save(body)}>

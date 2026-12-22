@@ -8,6 +8,7 @@ import { BufferGeometry, BufferAttribute, Mesh } from "three";
 
 type Point = { x: number; y: number; z: number };
 export type Group = {
+  solid?: number;
   anchor?: Point;
   normal?: Point;
   point?: { x: number; y: number; z: number };
@@ -17,7 +18,8 @@ export type Group = {
 };
 export type Topology = {
   solidCount?: number;
-  corners: { x: number; y: number; z: number }[];
+  solids?: number[][];
+  corners: { solid?: number; x: number; y: number; z: number }[];
   surfaces: Group[];
   curves: Group[];
   points: Float32Array;

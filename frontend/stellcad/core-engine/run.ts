@@ -172,6 +172,22 @@ async function execute({ format, bytes, command, convert }: Input) {
           Math.max(1e-5, result.after * 1e-6)
       )
         throw Error("STEP yeniden açma doğrulaması başarısız");
+      if (command.params.solid !== undefined) {
+        const expected = result.topology?.solids,
+          actual = reopened.topology?.solids;
+        if (
+          !expected ||
+          !actual ||
+          expected.length !== actual.length ||
+          expected.some((row, i) =>
+            row.some(
+              (x, j) =>
+                Math.abs(x - actual[i][j]) > Math.max(1e-5, Math.abs(x) * 1e-6),
+            ),
+          )
+        )
+          throw Error("STEP gövde sırası veya geometri değişti");
+      }
       return { ...reopened, before: result.before, reports: result.reports };
     } finally {
       kernel[Symbol.dispose]();

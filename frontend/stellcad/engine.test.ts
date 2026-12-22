@@ -296,6 +296,24 @@ test("STEP compound", async () => {
       ),
     });
     assert.equal(r.topology?.solidCount, 2);
+    writeFileSync(join(folder, "pair.step"), r.bytes);
+    for (const solid of [0, 1]) {
+      const drilled = await run({
+        format: "step",
+        bytes: r.bytes,
+        command: { ...command, params: { diameter: 4, solid } },
+      });
+      const rows = drilled.topology!.solids!;
+      assert.ok(Math.abs(rows[solid][0] - 3200 + 40 * Math.PI) < 0.001);
+      assert.ok(Math.abs(rows[1 - solid][0] - 3200) < 0.001);
+    }
+    await assert.rejects(
+      run({
+        format: "step",
+        bytes: r.bytes,
+        command: { ...command, params: { solid: 2, diameter: 4 } },
+      }),
+    );
     assert.ok(Math.abs(r.after - 6400) < 0.001);
   } finally {
     k[Symbol.dispose]();
@@ -321,4 +339,25 @@ test("explicit mesh repair", async () => {
   assert.equal((await run(input)).editable, false);
   const r = await run({ ...input, convert: "repair" });
   assert.ok(r.editable && r.reports.length);
+});
+test("STEP compound selects local faces and edges and rejects foreign targets", async () => {
+  const bytes = new Uint8Array(readFileSync(join(folder, "pair.step")));
+  const t = (await run({ format: "step", bytes })).topology!;
+  for (const [operation, groups] of [
+    ["Pull", t.surfaces],
+    ["Fillet", t.curves],
+  ] as const) {
+    const target = groups.find((g) => g.solid === 1)!.key;
+    const apply = (solid: number) =>
+      run({
+        format: "step",
+        bytes,
+        command: { ...command, operation, params: { target, solid, size: 1 } },
+      });
+    await assert.rejects(apply(0));
+    const result = await apply(1);
+    const rows = result.topology!.solids!;
+    assert.ok(Math.abs(rows[0][0] - 3200) < 0.001);
+    assert.ok(operation === "Pull" ? rows[1][0] > 3200 : rows[1][0] < 3200);
+  }
 });

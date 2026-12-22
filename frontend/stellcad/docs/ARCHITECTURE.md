@@ -31,3 +31,9 @@ OCCT meshShape ve wireframe grupları, üçgen indislerini ve çizgi örneklerin
 Komutun target alanı şekil türünü, eğri veya yüzey türünü, sınır kutusunu ve uzunluk veya alanı saklar. Tek bir tam eşleşme bulunamazsa işlem durur. Bu yöntem genel bir kalıcı topoloji kimliği sağlamaz. Önceki bir ölçüyü değiştirmek bağımlı yüzü veya kenarı değiştirebilir. Delik konumu isteğe bağlı x ve y alanlarında saklanır. Konumsuz eski delikler merkezde, seçimsiz eski Fillet ve Chamfer komutları tüm kenarlarda çalışır.
 
 İş başına bir worker kullanılır. STEP seçim verisi en fazla 10.000 yüz, 10.000 kenar, 20.000 köşe ve 8 MiB çizgi örneği içerir. Bu sınırlar çekirdeğin geçici tahsislerini kapsamaz.
+
+### Çok gövdeli STEP
+
+OCCT yüz, kenar ve köşe sahiplerini ancestorsIndexed ile belirler. Görünür yüz grupları özgün üçgen ofsetlerini korur. Gizlenen gövdenin grupları çizimden ve ışınla seçimden çıkarılır. Görünüm durumu belge kaynağıyla sınırlıdır. Kayıt, indirme ve hacim toplam belge üzerinden hesaplanır.
+
+Yeni çok katılı işlemler sıfır tabanlı solid alanını geçmişe kaydeder. Eski komutlar alan yoksa özgün belge kapsamıyla tekrarlanır. Çekirdek önce yalnız seçilen katıda yerel hedefi çözer. Tek geçerli kapalı katı üretmeyen işlemler reddedilir. OCCT diğer katıları değiştirmeden aynı sırayla bir bileşik oluşturur. STEP yeniden açılır ve her katının hacmi ve sınır kutusu sırasıyla kontrol edilir. Bu kontrol farklı dosyalar arasında kalıcı kimlik sağlamaz. Montaj hiyerarşisi ve ürün üst verileri korunmaz.

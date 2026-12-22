@@ -1,5 +1,9 @@
 import { useState } from "react";
 export default function FeatureSidebar({
+  solids,
+  active: selectedSolid,
+  hidden,
+  changeSolid,
   badge = "M",
   name,
   history,
@@ -8,6 +12,10 @@ export default function FeatureSidebar({
   disabled,
   edit,
 }: {
+  solids?: number[][];
+  active?: number;
+  hidden?: number[];
+  changeSolid: (index: number, toggle?: boolean) => void;
   badge?: string;
   name: string;
   history: string[];
@@ -22,9 +30,39 @@ export default function FeatureSidebar({
     <aside>
       <details open>
         <summary>Gövdeler</summary>
-        <button onClick={select}>
-          [{badge}] {name}
-        </button>
+        {solids ? (
+          <>
+            <strong>{name}</strong>
+            {solids.map(([volume], i) => {
+              const off = hidden?.includes(i);
+              return (
+                <div key={i} className="solid-row">
+                  <button
+                    disabled={disabled || off}
+                    aria-pressed={selectedSolid === i}
+                    title={volume.toFixed(3) + " mm³"}
+                    onClick={() => changeSolid(i)}
+                  >
+                    [S] Gövde {i + 1}
+                  </button>
+                  <button
+                    disabled={disabled}
+                    aria-label={
+                      "Gövde " + (i + 1) + (off ? " göster" : " gizle")
+                    }
+                    onClick={() => changeSolid(i, true)}
+                  >
+                    {off ? "Göster" : "Gizle"}
+                  </button>
+                </div>
+              );
+            })}
+          </>
+        ) : (
+          <button onClick={select}>
+            [{badge}] {name}
+          </button>
+        )}
       </details>
       <details open>
         <summary>İşlem Geçmişi</summary>

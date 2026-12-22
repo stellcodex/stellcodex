@@ -322,6 +322,57 @@ async function run() {
     const sk2 = await autoApply(sk.id);
     assert.ok(Math.abs(sk2.volume - 3840) < 0.001);
     console.log("PASS Sketch replay", sk2.volume);
+    await input.setInputFiles(join(STELLCAD_TEST_DIR, "pair.step"));
+    const partButton = (i) =>
+      page.getByRole("button", { name: "[S] Gövde " + i, exact: true });
+    await partButton(2).waitFor();
+    assert.equal(await output.textContent(), "6400.000 mm³");
+    assert.ok(
+      await page
+        .getByRole("button", { name: "Önizle", exact: true })
+        .isDisabled(),
+    );
+    await click("Gövde 1 gizle");
+    assert.ok(await partButton(1).isDisabled());
+    await page.waitForTimeout(700);
+    const frame = await canvas.boundingBox();
+    let point;
+    for (const dx of [0.18, 0.24, 0.12, 0.3, 0.06]) {
+      for (const dy of [0.1, 0.04, 0.16, 0, -0.08]) {
+        const pos = {
+          x: frame.width * (0.5 + dx),
+          y: frame.height * (0.5 + dy),
+        };
+        await canvas.click({ position: pos });
+        if ((await partButton(2).getAttribute("aria-pressed")) === "true") {
+          point = pos;
+          break;
+        }
+      }
+      if (point) break;
+    }
+    assert.ok(point, "visible STEP solid must be pickable");
+    await click("Gövde 2 gizle");
+    await canvas.click({ position: point });
+    assert.equal(await partButton(2).getAttribute("aria-pressed"), "false");
+    await click("Gövde 2 göster");
+    await click("[S] Gövde 2");
+    await page.getByLabel("İşlem ölçüsü (mm)").fill("4");
+    await click("Önizle");
+    await click("Uygula");
+    assert.ok(await partButton(1).isDisabled());
+    assert.equal(await partButton(1).getAttribute("title"), "3200.000 mm³");
+    assert.equal(await partButton(2).getAttribute("title"), "3074.336 mm³");
+    const pair = await persist("İki katı " + Date.now());
+    assert.equal(pair.features[0].solid, 1);
+    await page.reload();
+    await reopen(pair.id);
+    await edit(6);
+    const pairEdit = await autoApply(pair.id);
+    assert.ok(Math.abs(pairEdit.volume - (6400 - 90 * Math.PI)) < 0.001);
+    assert.equal(await partButton(1).getAttribute("title"), "3200.000 mm³");
+    assert.equal(await partButton(2).getAttribute("title"), "2917.257 mm³");
+    console.log("PASS multi-solid STEP pick, hide, isolate, save and replay");
     assert.ok((await context.request.post("/api/v1/auth/logout")).ok());
     await requireLogin();
     assert.deepEqual(errors, []);

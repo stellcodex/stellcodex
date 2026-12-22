@@ -53,6 +53,32 @@ export default function StellCadApp() {
   const [action, choose] = useState<Action>("Hole");
   const [size, setSize] = useState(4);
   const activeSteps = steps.slice(0, i + 1);
+  const [view, setView] = useState<{
+    source: Uint8Array;
+    active?: number;
+    hidden: number[];
+  }>();
+  const solids =
+    file?.result.editable && (file.result.topology?.solidCount ?? 0) > 1
+      ? file.result.topology?.solids
+      : undefined;
+  const currentView =
+    solids && view?.source === file?.source ? view : undefined;
+  const active = currentView?.active,
+    hidden = currentView?.hidden;
+  function changeSolid(index: number, toggle = false) {
+    if (!file || busy || pending) return;
+    pick(false);
+    const invisible = hidden ?? [];
+    const hiding = toggle && !invisible.includes(index);
+    setView({
+      source: file.source,
+      active: hiding ? (active === index ? undefined : active) : index,
+      hidden: hiding
+        ? [...invisible, index]
+        : invisible.filter((n) => n !== index),
+    });
+  }
   const dirty = changed(current, file, activeSteps, material);
   const [sketch, draw] = useState<"solid" | "surface">();
   const [newBody, stage] = useState<DocumentBody>();
@@ -90,7 +116,18 @@ export default function StellCadApp() {
     try {
       if (file) {
         const f = file.features.find((f) => f.index === index);
-        if (f) preview(await rebuild(file, f.action, value, index));
+        if (f) {
+          const rebuilt = await rebuild(file, f.action, value, index);
+          if (solids) {
+            pick(false);
+            setView({
+              source: file.source,
+              active: f.solid ?? undefined,
+              hidden: [],
+            });
+          }
+          preview(rebuilt);
+        }
       } else {
         showPlate(replayPlate(steps.slice(0, i + 1), index, value));
         pick(false);
@@ -114,7 +151,8 @@ export default function StellCadApp() {
   }
   const operations = !newBody && !sketch && file?.result.editable && (
     <Operations
-      key={file.geometry.uuid + (target?.key ?? "")}
+      solid={active}
+      key={file.geometry.uuid + active + (target?.key ?? "")}
       action={
         target || !["Shell", "Pull", "Push", "Extrude"].includes(action)
           ? action
@@ -248,6 +286,10 @@ export default function StellCadApp() {
             edit={edit}
             badge={file?.result.badge}
             name={file?.name ?? "Plaka"}
+            solids={solids}
+            active={active}
+            hidden={hidden}
+            changeSolid={changeSolid}
             select={() => pick(true)}
             history={
               file ? file.history : steps.slice(0, i + 1).map((s) => s.label)
@@ -306,10 +348,20 @@ export default function StellCadApp() {
               choose(mm < 0 ? "Push" : "Pull");
               setSize(Math.abs(mm));
             }}
-            topology={newBody || candidate ? undefined : file?.result.topology}
+            active={newBody ? undefined : active}
+            hidden={newBody ? undefined : hidden}
+            topology={
+              newBody ? undefined : (candidate ?? file)?.result.topology
+            }
             target={newBody || candidate ? undefined : target}
             onTarget={(group) => {
               if (!file || busy || pending) return;
+              if (solids && group?.solid != null)
+                setView({
+                  source: file.source,
+                  active: group.solid,
+                  hidden: hidden ?? [],
+                });
               select(false);
               choose(
                 group?.anchor
