@@ -2,7 +2,7 @@
 
 Web katmanı dosya seçimi, Three.js sahnesi ve geçici önizleme geçmişini yönetir. Her dosya işlemi ayrı bir ES modülü Web Worker içinde çalışır. Worker tamamlandığında sonlandırılır. Kaynak veya son onaylı dosya yeniden okunur. İşlem yalnız onaydan sonra etkin belgeyi değiştirir. STEP için occt-wasm, STL ve 3MF için manifold-3d kullanılır. Görüntüleme ağı üzerindeki kenar sayacı yalnız görsel tanıdır. B-Rep doğrulaması OCCT geçerliliğine, katı kapsamına, kenarların yüz komşuluklarına ve hacme dayanır. Periyodik yüzlerin dikiş kenarı tek bir yüzle ilişkili olabilir. Ağlarda aynı koordinatlar tek köşede birleştirilir ve Manifold durumu ile pozitif hacim denetlenir.
 
-Üretim sözleşmesinde STELL.AI malzeme ve düzeltme önerileri verir. ORCHESTRA komut kimliği, gövde sürümü, yürütme ve kalıcı geçmişten sorumludur. Command Bus preview işlevi komutu adaptöre iletir ve Solid Gate sonucunu döndürür. Adaptörler girdiyi değiştirmeden yeni aday döndürmelidir. Rapor onaylanmadan kalıcı sürüm yazılmamalıdır.
+STELL.AI üretim yöntemi ve güven düzeyi önerir. ORCHESTRA iş akışı durumunu yönetir. STELLCODEX özel proje ve kayıtları saklar. Command Bus preview işlevi komutu adaptöre iletir ve Solid Gate sonucunu döndürür. Adaptörler girdiyi değiştirmeden yeni aday döndürmelidir. Rapor onaylanmadan kalıcı sürüm yazılmamalıdır.
 
 - OCCT, STEP üzerinde silindirle Boolean işlemleri, delik, Fillet ve Chamfer gerçekleştirir. Komut katmanında Extrude seçilen yüzü +Z yönünde ayrı bir gövdeye uzatır.
 - Manifold, STL ve 3MF üzerinde silindirle Boolean işlemleri ve delik açma sağlar.
@@ -10,4 +10,16 @@ Web katmanı dosya seçimi, Three.js sahnesi ve geçici önizleme geçmişini y�
 
 Solid Gate açık B-Rep kenarlarında 0.001, 0.005, 0.01, 0.025 ve 0.05 mm dikiş adaylarını denetler. Daha az açık kenarlı manifold aday ilerler. Yalnız geçerli, su geçirmez, manifold ve sıfır açık kenarlı katı [S] alır. Diğer B-Rep sonuçları [SF], ağlar [M] kalır.
 
-STELL.AI ve ORCHESTRA bağlantıları bu sürümde sözleşme düzeyindedir. Örnek plaka yerel üçgenleme kullanır.
+Örnek plaka yerel üçgenleme kullanır.
+
+## Kalıcı kayıt ve çalışma zamanı
+
+- GET ve POST `/api/v1/stellcad/saves` oturum sahibinin kayıtlarını listeler veya yeni kayıt oluşturur. İlk kayıtta özel Project, her sürümde ayrı UploadedFile ve dosya sürümü oluşturulur. Mevcut PostgreSQL cad_objects deposu, kota, MIME denetimi ve güvenlik taraması kullanılır. Dosya ve geçmiş tek işlemde yazılır. 10 MiB dosya ve 500 geçmiş satırı üst sınırı uygulanır.
+- GET `/api/v1/stellcad/saves/{file_id}` kayıt ayrıntılarını, `/content` eki dosya baytlarını döndürür. Başka bir sahibin, gizli veya çöpteki kayıtlara erişim engellenir. Parent denetimi proje yazma kilidi altında yapılır. Eski sürümden ikinci dal açma isteği 409 döndürür.
+- Commit sonrasında ORCHESTRA `/files/sync` üzerinden dosya bağlamını yükleyip STELL.AI `/decide` çağrısını yapar. Ölçüler sınırlayıcı kutu ve hacimden gelir. Tarayıcı geometrisi doğrulanmadığı için unknown_critical_geometry işareti ile S4 ve NEEDS_INPUT beklenir. Karar ve durum orchestrator_sessions içinde saklanır. Bu sonuç üretim onayı vermez. Otomatik geri deneme yoktur. POST `/api/v1/stellcad/saves/{file_id}/sync` aynı kayıt için tekrar dener.
+
+### Yerel bağlantılar
+
+Backend için ORCHESTRA_BASE_URL=http://127.0.0.1:7010 ve STELL_AI_BASE_URL=http://127.0.0.1:7020 kullanın. Servislerin her birini kendi deposundan runtime_app.main:app ile başlatın. ORCHESTRA için aynı STELL_AI_BASE_URL gerekir. İki serviste BACKEND_INTERNAL_BASE_URL=http://127.0.0.1:8000/api/v1/internal/runtime ve INTERNAL_SERVICE_TOKEN ayarlanır. Bu gizli değer backend BOOTSTRAP_ADMIN_TOKEN ile eşleşmelidir. Tarayıcıya aktarılmaz.
+
+STELL.AI ve backend aynı PostgreSQL veritabanını kullanır. Etkin global hybrid_v1 kuralı ve sürümü gereklidir. Boş test veritabanında backend'in hybrid_v1_config_dict() varsayılanlarıyla RuleConfig oluşturularak denendi. Uygulama mevcut kuralları değiştirmez. Yerel doğrulama stell-ai 4744774 ve orchestra 5c2cdcf sürümleriyle yapıldı.

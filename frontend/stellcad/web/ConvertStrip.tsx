@@ -7,9 +7,11 @@ export default function ConvertStrip({
   file,
   material,
   change,
+  busy,
 }: {
   file: Preview;
   material: Material;
+  busy: boolean;
   change: (v: Material) => void;
 }) {
   return (
@@ -19,6 +21,7 @@ export default function ConvertStrip({
         {file.count} üçgen · Kaynak tahmini {file.origin}
       </span>
       <select
+        disabled={busy}
         aria-label="Malzeme"
         value={material}
         onChange={(e) => change(e.target.value as Material)}

@@ -4,6 +4,7 @@ import Viewport3D, { type Model } from "./Viewport3D";
 import FeatureSidebar from "./FeatureSidebar";
 import ConvertStrip from "./ConvertStrip";
 import { openBody, type DocumentBody } from "./engine";
+import ProjectBar, { type Saved } from "./ProjectBar";
 import Operations from "./Operations";
 import {
   profiles,
@@ -11,6 +12,7 @@ import {
 } from "../core-engine/validators/tolerance_engine";
 import "./cad.css";
 export default function StellCadApp() {
+  const [current, update] = useState<Saved>();
   const [steps, setSteps] = useState<Model[]>([
     {
       height: 24.5,
@@ -55,6 +57,7 @@ export default function StellCadApp() {
             disabled={busy}
             onClick={() => {
               load(undefined);
+              update(undefined);
               preview(undefined);
               warn("");
               pick(false);
@@ -78,6 +81,7 @@ export default function StellCadApp() {
               warn("");
               try {
                 load(await openBody(f));
+                update(undefined);
                 preview(undefined);
                 pick(false);
               } catch (e) {
@@ -89,8 +93,35 @@ export default function StellCadApp() {
           />
         </label>
       </header>
+      <ProjectBar
+        current={current}
+        update={update}
+        body={file}
+        steps={steps.slice(0, i + 1)}
+        material={material}
+        blocked={busy || !!candidate || height !== null}
+        wait={wait}
+        warn={warn}
+        restore={(s, doc) => {
+          load(doc);
+          update(s);
+          pick(false);
+          change(s.material);
+          if (s.steps) {
+            setSteps(s.steps);
+            go(s.steps.length - 1);
+          }
+        }}
+      />
       {error && <section role="alert">{error}</section>}
-      {file && <ConvertStrip file={file} material={material} change={change} />}
+      {file && (
+        <ConvertStrip
+          busy={busy}
+          file={file}
+          material={material}
+          change={change}
+        />
+      )}
       {file?.result.editable && (
         <Operations
           key={file.result.format}
@@ -121,7 +152,7 @@ export default function StellCadApp() {
             geometry={(candidate ?? file)?.geometry}
             select={pick}
           />
-          {selected && !file && (
+          {selected && !file && !busy && (
             <nav>
               {height === null ? (
                 <>
@@ -225,7 +256,7 @@ export default function StellCadApp() {
           Tolerans ±{min.toFixed(2)} – {max.toFixed(2)} mm
         </b>
         <button
-          disabled={!!file || !i}
+          disabled={busy || !!file || !i}
           onClick={() => {
             set(null);
             go(i - 1);
@@ -234,7 +265,7 @@ export default function StellCadApp() {
           ↶ Undo
         </button>
         <button
-          disabled={!!file || i === steps.length - 1}
+          disabled={busy || !!file || i === steps.length - 1}
           onClick={() => {
             set(null);
             go(i + 1);

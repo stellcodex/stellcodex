@@ -1,10 +1,20 @@
-# STELLCAD · 0.1.0-preview.2
+# STELLCAD · 0.1.0-preview.3
 
 Next.js uygulamasında oturum gerektiren `/stellcad` rotası. Mevcut V10 menülerine dokunmaz. Modül frontend Docker derleme bağlamında tutulur.
 
 `frontend` dizininde Node 22 ile `npm ci`, `sh stellcad/test.sh` ve `npm run dev` çalıştırın. Uygulamada oturum açıp /stellcad adresine gidin. Dev ve prebuild adımları worker paketini, WASM dosyalarını ve lisansları public/stellcad-engine altına yazar. Worker değişince dev sunucusunu yeniden başlatın.
 
-Örnek plakayı seçin. İt/Çek okunu sürükleyin veya 1–80 mm arasında değer girip uygulayın. Fillet yaklaşık köşe eğrisi, Chamfer 5 mm pah, Delik Ø14 mm merkez deliği, Kes 2 mm yükseklik azaltması uygular. Undo ve Redo bellekteki örnek geçmişini yönetir. Sayfa yenilendiğinde değişiklikler kaybolur.
+Örnek plakayı seçin. İt/Çek okunu sürükleyin veya 1–80 mm arasında değer girip uygulayın. Fillet yaklaşık köşe eğrisi, Chamfer 5 mm pah, Delik Ø14 mm merkez deliği, Kes 2 mm yükseklik azaltması uygular. Undo ve Redo bellekteki örnek geçmişini yönetir. Yalnız kaydedilen değişiklikler oturumlar arasında korunur.
+
+## Proje kaydı
+
+1. Örnek plakayı düzenleyin veya dosya açın. Önizlemeyi uygulayın, proje adı girin ve **Projeyi kaydet** düğmesine basın.
+2. Sonraki değişiklikler için **Sürümü kaydet** kullanın. Her kayıt özel projede ayrı dosya olarak yer tutar. Otomatik kayıt yoktur.
+3. **Kayıtlı projeler** listesinden sürümü seçip **Kaydı aç** düğmesine basın. Daha yeni sürüm varsa eski sürümden devam etmek için **Kopya oluştur** seçip yeni projeyi kaydedin.
+
+Örnek plakanın parametreleri ve etkin Undo geçmişi geri yüklenir. İçe aktarılan dosyalarda son onaylı geometri, malzeme ve düz işlem listesi saklanır. Tek tek dosya işlemlerini geriye doğru yürütmek yerine kaydedilmiş sürümleri açabilirsiniz. Kaydetmeden önceki değişiklikler sayfayı yenileyince veya belgeyi değiştirince kaybolur.
+
+STELL.AI önerisi ve ORCHESTRA durumu gösterilen sürüme aittir. Ölçüler kullanıcı cihazından geldiği için doğrulama gerekir. Eşitleme bekliyorsa kayıt korunur. Servisler geri geldiğinde **Eşitlemeyi yeniden dene** düğmesini kullanın.
 
 ## Dosya üzerinde işlem
 
@@ -26,6 +36,8 @@ StellWorks için notifications/stellworks_sync.json önerilen olay gövdesidir. 
 
 Yalnız yerel test veritabanı ve geçici üye hesabı kullanın. Backend'i 127.0.0.1:8000 üzerinde çalıştırın. Hesabı backend'in AUTH_SEED_MEMBER_EMAIL ve AUTH_SEED_MEMBER_PASSWORD ayarlarıyla oluşturabilirsiniz. Test giriş formunu ve gerçek oturum çerezini kullanır. Çıkışı aynı tarayıcı bağlamından API ile yapar.
 
+Entegrasyon testi için STELL.AI ve ORCHESTRA servislerini çalıştırın. [Bağlantı ayarlarını](docs/ARCHITECTURE.md) kontrol edin. Test gerçek özel projeler oluşturur. Geçici bir veritabanı kullanın.
+
 Node 22 ve Chromium kurulu ortamda `frontend` dizininden çalıştırın. STELLCAD_EMAIL ve STELLCAD_PASSWORD değerlerini test üyesi için ortamdan sağlayın. Parolayı depoya yazmayın.
 
 ```sh
@@ -46,3 +58,5 @@ NODE_PATH="$STELLCAD_TEST_DIR/node_modules" node stellcad/e2e.cjs
 ```
 
 Test /stellcad giriş yönlendirmesini, oturumun yenileme sonrası devamını, STEP, STL ve 3MF üzerinde delik önizlemesini, iptali, onayı, indirilen dosyanın tekrar açıldığındaki hacmini ve çıkış sonrası erişim kontrolünü denetler.
+
+Test ayrıca STELL.AI kararını, ORCHESTRA doğrulama durumunu, ikinci STEP sürümünü ve yeniden giriş sonrası kayıtların açılmasını sınar.

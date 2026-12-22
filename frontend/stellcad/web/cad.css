@@ -101,3 +101,10 @@
   color: #425d78;
   pointer-events: none;
 }
+.stellcad .projects :is(input, select) {
+  max-width: 215px;
+  border: 1px solid #dce4ef;
+}
+.stellcad .projects [role="status"] {
+  color: #145c98;
+}
