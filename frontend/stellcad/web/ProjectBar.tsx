@@ -132,6 +132,7 @@ export default function ProjectBar({
   warn: (s: string) => void;
 }) {
   const [name, rename] = useState("");
+  const [unavailable, setUnavailable] = useState(false);
   const [items, list] = useState<Summary[]>([]);
   const [auto, enable] = useState(true);
   const [failed, fail] = useState("");
@@ -139,8 +140,15 @@ export default function ProjectBar({
   const [target, select] = useState("");
   useEffect(() => {
     let active = true;
-    request()
-      .then((r) => r.json())
+    fetch(root, { cache: "no-store" })
+      .then(async (r) => {
+        if (r.status === 404) {
+          if (active) setUnavailable(true);
+          return [];
+        }
+        if (!r.ok) throw Error("Proje listesi alınamadı (" + r.status + ")");
+        return r.json();
+      })
       .then((rows) => {
         if (active)
           list((old) => [
@@ -268,6 +276,13 @@ export default function ProjectBar({
     window.addEventListener("beforeunload", guard);
     return () => window.removeEventListener("beforeunload", guard);
   }, [dirty, saving]);
+  if (unavailable) {
+    return (
+      <section className="projects" role="status">
+        Sunucuya kayıt kapalı. Sayfadan ayrılmadan önce modelinizi indirin.
+      </section>
+    );
+  }
   const w = current?.workflow;
   return (
     <section className="projects">
