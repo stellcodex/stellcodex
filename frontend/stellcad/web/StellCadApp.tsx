@@ -21,8 +21,9 @@ import {
   type Material,
 } from "../core-engine/validators/tolerance_engine";
 import { Icon, views, type ViewRequest } from "./Tools";
+import { readDriveFile } from "../drive";
 import "./cad.css";
-export default function StellCadApp() {
+export default function StellCadApp({ driveId = "" }: { driveId?: string }) {
   useEffect(() => {
     if (window.matchMedia("(max-width:760px)").matches) toggle(false);
   }, []);
@@ -44,7 +45,7 @@ export default function StellCadApp() {
     drag = useRef(0);
   const [candidate, preview] = useState<DocumentBody>(),
     [file, load] = useState<DocumentBody>(),
-    [busy, wait] = useState(false),
+    [busy, wait] = useState(Boolean(driveId)),
     [error, warn] = useState("");
   const [material, change] = useState<Material>("Rijit");
   const model = steps[i],
@@ -97,6 +98,30 @@ export default function StellCadApp() {
   const [newBody, stage] = useState<DocumentBody>();
   const pending =
     !!sketch || !!newBody || !!candidate || !!platePreview || height !== null;
+  useEffect(() => {
+    if (!driveId) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function openFromDrive() {
+      try {
+        const source = await readDriveFile(driveId, signal);
+        if (signal.aborted) return;
+        const surface = /\.ige?s$/i.test(source.name);
+        const doc = await (surface ? iges(source) : openBody(source));
+        if (!signal.aborted) {
+          if (surface) stage(doc);
+          else load(doc);
+        }
+      } catch (e) {
+        if (!signal.aborted)
+          warn(e instanceof Error ? e.message : "Dosya açılamadı");
+      } finally {
+        if (!signal.aborted) wait(false);
+      }
+    }
+    void openFromDrive();
+    return () => controller.abort();
+  }, [driveId]);
   async function convert() {
     if (!file || pending || busy) return;
     wait(true);
@@ -197,6 +222,9 @@ export default function StellCadApp() {
         >
           <Icon name="tree" />
         </button>
+        <a href="/projects" title="Diskim’e dön" aria-label="Diskim’e dön">
+          ← Diskim
+        </a>
         <strong>
           STELL<span>CAD</span>
         </strong>
@@ -304,6 +332,7 @@ export default function StellCadApp() {
           </button>
         )}
         <label
+          title="Bilgisayarımdan dosya aç"
           className="cad-open"
           tabIndex={0}
           onKeyDown={(e) => {

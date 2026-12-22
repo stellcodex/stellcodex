@@ -83,3 +83,44 @@ test("CAD pilot requires an active Google session and an explicit matching addre
     else process.env.STELLCAD_OWNER_EMAIL = before;
   }
 });
+
+import { cadFile, readDriveFile } from "./drive";
+
+test("Diskim only offers supported CAD files outside the trash", () => {
+  const item = { kind: "file", id: "scx_001", name: "part.STEP" };
+  for (const ext of ["STEP", "stp", "stl", "3MF", "glb", "igs", "iges"])
+    assert.ok(cadFile({ ...item, name: "part." + ext }));
+  assert.ok(!cadFile({ ...item, trashed: true }));
+  assert.ok(!cadFile({ ...item, kind: "folder" }));
+  assert.ok(!cadFile({ ...item, name: "part.step.exe" }));
+});
+
+test("Diskim rejects unlisted files, paths and oversized entries before reading content", async () => {
+  const signal = new AbortController().signal;
+  const original = globalThis.fetch;
+  const items = [
+    { kind: "file", id: "huge", name: "part.step", size: 10485761 },
+    { kind: "file", id: "../other", name: "part.step" },
+    { kind: "file", id: "scx_1", name: "part.stl" },
+  ];
+  let reads = 0;
+  try {
+    globalThis.fetch = async (url, options) => {
+      assert.equal(options?.credentials, "same-origin");
+      assert.equal(options?.cache, "no-store");
+      if (url === "/api/v1/drive") return Response.json({ items });
+      reads++;
+      assert.equal(url, "/api/v1/files/scx_1/content");
+      return new Response("STL");
+    };
+    for (const id of ["missing", "huge", "../other"])
+      await assert.rejects(readDriveFile(id, signal));
+    assert.equal(reads, 0);
+    const file = await readDriveFile("scx_1", signal);
+    assert.equal(file.name, "part.stl");
+    assert.equal(await file.text(), "STL");
+    assert.equal(reads, 1);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
