@@ -44,3 +44,9 @@ Kabul senaryosu tema ve etiketin yenilemede korunması, etiket filtresi ve aynı
 Diskim içinde dosya ve klasör açıklamaları bu tarayıcıda saklanır ve arama alanından bulunur. Çoklu seçimde Toplu düzenle ile sıra numarası ve ön ek kullanarak yeniden adlandırma veya dosyaları bulundukları konumda uzantı klasörlerine taşıma yapılır. Uzantılar korunur. Önizleme bilinen ad çakışmalarını engeller. Değişiklikler sırayla uygulanır. Bağlantı kesilirse tamamlanan işlemler kalır. Uzantısız ve standart dışı uzantılı dosyalar Diğer klasörüne gider.
 
 Canlı kabul kapsamı açıklama araması, çakışma denetimi, numaralı yeniden adlandırma ve klasör içeriğini yenileme sonrası doğrulamadır.
+
+## Beşinci uygulama dilimi
+
+Dosya merkezinde /araclar üzerinden üyeliksiz toplu dönüşüm ve Diskim seçiminden dönüşüm. Görsel kaynaklar PNG, JPEG, WebP, GIF ve PDF çıktısı alabilir. Office ve UTF-8 metinlerden TXT veya metin tabanlı PDF üretilir. Office yerleşimi korunmaz ve hareketli görseller tek kare olur. Çıktılar benzersiz numaralarla ZIP içine yazılır.
+
+Her grupta en çok 30 dosya, toplam giriş ve toplam çıktı için ayrı ayrı 50 MB sınırı vardır. Görsel dönüşümü 16 milyon piksel ile sınırlıdır. İzin verilen uzantılar, biçim başlıkları, ZIP adları ve okuma sınırları denetlenir. Bunlar antivirüs taramasının yerini tutmaz. Kaynak dosyalar değiştirilmez.
