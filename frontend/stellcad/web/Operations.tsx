@@ -2,6 +2,11 @@ import { useState } from "react";
 import { save, type DocumentBody } from "./engine";
 import { rebuild, type Action } from "./history";
 export default function Operations({
+  action,
+  choose,
+  size,
+  set,
+  target,
   body,
   apply,
   candidate,
@@ -10,6 +15,11 @@ export default function Operations({
   wait,
   warn,
 }: {
+  action: Action;
+  choose: (v: Action) => void;
+  size: number;
+  set: (v: number) => void;
+  target?: string;
   body: DocumentBody;
   apply: (v: DocumentBody) => void;
   candidate?: DocumentBody;
@@ -18,14 +28,32 @@ export default function Operations({
   wait: (v: boolean) => void;
   warn: (s: string) => void;
 }) {
-  const [size, set] = useState(4);
-  const [action, choose] = useState<Action>("Hole");
+  const [x, setX] = useState(""),
+    [y, setY] = useState("");
+  const plane = target?.startsWith("face/plane/");
+  const edge = target?.startsWith("edge/");
+
+  const stretch =
+    action === "Pull" || action === "Push" || action === "Extrude";
+  const round = action === "Fillet" || action === "Chamfer";
   const step = body.result.format === "step";
   async function execute() {
     wait(true);
     warn("");
     try {
-      preview(await rebuild(body, action, size));
+      const positioned = action === "Hole" && (x !== "" || y !== "");
+      if (positioned && (!x || !y)) throw Error("X ve Y birlikte girilmeli");
+      preview(
+        await rebuild(
+          body,
+          action,
+          size,
+          undefined,
+          undefined,
+          stretch || (edge && round) ? target : undefined,
+          positioned ? { x: Number(x), y: Number(y) } : undefined,
+        ),
+      );
     } catch (e) {
       warn(e instanceof Error ? e.message : "İşlem başarısız");
     } finally {
@@ -34,8 +62,9 @@ export default function Operations({
   }
   const changed =
     candidate?.history.findIndex((label, i) => label !== body.history[i]) ?? -1;
+  const Container = target ? "nav" : "section";
   return (
-    <section>
+    <Container>
       <strong>{step ? "OCCT" : "Manifold"}</strong>
       {candidate ? (
         <>
@@ -64,21 +93,49 @@ export default function Operations({
             value={action}
             onChange={(e) => choose(e.target.value as Action)}
           >
-            <option value="Hole">Merkez delik · Z</option>
+            <option value="Hole">Delik · Z</option>
             <option value="union">Silindirle birleştir</option>
             <option value="intersection">Silindirle kesişim</option>
             {step && (
               <>
+                {plane && (
+                  <>
+                    <option value="Pull">Çek</option>
+                    <option value="Push">İt</option>
+                    <option>Extrude</option>
+                  </>
+                )}
                 <option>Fillet</option>
                 <option>Chamfer</option>
               </>
             )}
           </select>
-          {action === "Fillet" || action === "Chamfer"
-            ? "Tüm kenarlar · mm"
-            : "Merkez Ø mm"}
+          {stretch
+            ? "Seçili yüz · mm"
+            : round
+              ? edge
+                ? "Seçili kenar · mm"
+                : "Tüm kenarlar · mm"
+              : "Ø mm"}
+          {action === "Hole" && (
+            <>
+              {(["X", "Y"] as const).map((axis) => (
+                <input
+                  key={axis}
+                  type="number"
+                  step="any"
+                  disabled={busy}
+                  aria-label={"Delik " + axis + " (mm)"}
+                  placeholder={axis + " merkez"}
+                  value={axis === "X" ? x : y}
+                  onChange={(e) => (axis === "X" ? setX : setY)(e.target.value)}
+                />
+              ))}
+            </>
+          )}
           <input
             type="number"
+            aria-label="İşlem ölçüsü (mm)"
             min="0.01"
             step=".01"
             disabled={busy}
@@ -93,6 +150,6 @@ export default function Operations({
           </button>
         </>
       )}
-    </section>
+    </Container>
   );
 }

@@ -77,7 +77,7 @@ export function changed(
       JSON.stringify(plateKey(current.steps ?? []))
     );
   const key = (features: Feature[]) =>
-    features.map((f) => [f.index, f.action, f.size]);
+    features.map((f) => [f.index, f.action, f.size, f.target, f.x, f.y]);
   return (
     JSON.stringify([body.history, key(body.features)]) !==
     JSON.stringify([current.history, key(current.features ?? [])])

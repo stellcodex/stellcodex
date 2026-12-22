@@ -23,3 +23,11 @@ Solid Gate açık B-Rep kenarlarında 0.001, 0.005, 0.01, 0.025 ve 0.05 mm diki�
 Backend için ORCHESTRA_BASE_URL=http://127.0.0.1:7010 ve STELL_AI_BASE_URL=http://127.0.0.1:7020 kullanın. Servislerin her birini kendi deposundan runtime_app.main:app ile başlatın. ORCHESTRA için aynı STELL_AI_BASE_URL gerekir. İki serviste BACKEND_INTERNAL_BASE_URL=http://127.0.0.1:8000/api/v1/internal/runtime ve INTERNAL_SERVICE_TOKEN ayarlanır. Bu gizli değer backend BOOTSTRAP_ADMIN_TOKEN ile eşleşmelidir. Tarayıcıya aktarılmaz.
 
 STELL.AI ve backend aynı PostgreSQL veritabanını kullanır. Etkin global hybrid_v1 kuralı ve sürümü gereklidir. Boş test veritabanında backend'in hybrid_v1_config_dict() varsayılanlarıyla RuleConfig oluşturularak denendi. Uygulama mevcut kuralları değiştirmez. Yerel doğrulama stell-ai 4744774 ve orchestra 5c2cdcf sürümleriyle yapıldı.
+
+### STEP seçimi ve yeniden hesaplama
+
+OCCT meshShape ve wireframe grupları, üçgen indislerini ve çizgi örneklerini aynı STEP belgesinin alt şekillerine bağlar. Her STEP işleminden sonra dışa aktarılan baytlar yeniden açılır. Kapalılık ve hacim denetlenir. Sonraki seçim bu yeniden açılan gövdeden gelir.
+
+Komutun target alanı şekil türünü, eğri veya yüzey türünü, sınır kutusunu ve uzunluk veya alanı saklar. Tek bir tam eşleşme bulunamazsa işlem durur. Bu yöntem genel bir kalıcı topoloji kimliği sağlamaz. Önceki bir ölçüyü değiştirmek bağımlı yüzü veya kenarı değiştirebilir. Delik konumu isteğe bağlı x ve y alanlarında saklanır. Konumsuz eski delikler merkezde, seçimsiz eski Fillet ve Chamfer komutları tüm kenarlarda çalışır.
+
+İş başına bir worker kullanılır. STEP seçim verisi en fazla 10.000 yüz, 10.000 kenar, 20.000 köşe ve 8 MiB çizgi örneği içerir. Bu sınırlar çekirdeğin geçici tahsislerini kapsamaz.

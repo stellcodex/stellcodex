@@ -66,7 +66,11 @@ async function processBody<T, F extends Input["format"]>(
   if (
     !Number.isFinite(before + after) ||
     after <= 0 ||
-    (c?.operation === "Hole" && after >= before - 1e-8)
+    ((c?.operation === "Pull" ||
+      (c?.operation === "Extrude" && c.params.target)) &&
+      after <= before + 1e-8) ||
+    ((c?.operation === "Hole" || c?.operation === "Push") &&
+      after >= before - 1e-8)
   )
     throw Error("Geçerli kesişim yok");
   return {
@@ -95,7 +99,19 @@ async function execute({ format, bytes, command }: Input) {
   if (format === "step") {
     const kernel = await OcctKernel.init();
     try {
-      return await processBody(new OCCT(kernel), format, bytes, command);
+      const adapter = new OCCT(kernel);
+      const result = await processBody(adapter, format, bytes, command);
+      if (!command) return result;
+      // Picking and replay must reference the serialized shape used by the next job.
+      if (result.bytes.length > 10 * 1024 * 1024) throw Error("STEP sınırı");
+      const reopened = await processBody(adapter, format, result.bytes);
+      if (
+        !reopened.editable ||
+        Math.abs(reopened.after - result.after) >
+          Math.max(1e-5, result.after * 1e-6)
+      )
+        throw Error("STEP yeniden açma doğrulaması başarısız");
+      return { ...reopened, before: result.before, reports: result.reports };
     } finally {
       kernel[Symbol.dispose]();
     }

@@ -20,7 +20,11 @@ STELL.AI önerisi ve ORCHESTRA durumu gösterilen sürüme aittir. Ölçüler ku
 
 ## Dosya üzerinde işlem
 
-Dosya aç ile bir STEP, STL veya 3MF seçin. Z boyunca delme, silindirle birleşim ve kesişim için çap girin. Silindirin ekseni sınır kutusunun XY merkezindedir ve her iki uçtan 1 mm taşar. STEP için Fillet ve Chamfer tüm kenarlara uygulanır. Önizle ile hacim değişimini inceleyin. Uygula veya İptal ile karar verin. İndir, son onaylı gövdeyi giriş biçiminde kaydeder. Örnek plakanın Undo/Redo geçmişi dosya işlemlerini kapsamaz.
+Dosya aç ile bir STEP, STL veya 3MF seçin. Z boyunca delme, silindirle birleşim ve kesişim için çap girin. Delik için X ve Y alanlarını boş bırakırsanız silindir sınır kutusunun XY merkezine yerleşir. Konum vermek için iki koordinatı da modelin mm biriminde girin. Silindir Z yönünde her iki uçtan 1 mm taşar.
+
+STEP modelinde bir düz yüze tıklayın. Yüzen menüde İt veya Çek seçip ölçüyü girin ya da turuncu oku sürükleyin. Ok ölçüyü değiştirir. Gerçek hesap için Önizle'ye basın. İt/Çek yüzün arkasında prizmatik bir bölüm gerektirir. Extrude seçimi yüzü dış normal boyunca uzatıp gövdeye ekler. Bir kenara tıklayınca Fillet ve Chamfer yalnız o kenara uygulanır. Kenar seçili değilse bu iki işlem tüm kenarlara uygulanır. Köşe seçimi yalnız vurgulama içindir.
+
+Önizle ile hacim değişimini inceleyin. Uygula veya İptal ile karar verin. İndir, son onaylı gövdeyi giriş biçiminde kaydeder. Örnek plakanın Undo/Redo geçmişi dosya işlemlerini kapsamaz.
 
 STEP geometrisi OCCT ile B-Rep olarak işlenir. STL değerleri mm kabul edilir. 3MF için tek nesne, tek dönüşümsüz build öğesi ve üçgen ağ gerekir. Birimler mm’ye çevrilir. Renk, malzeme, montaj ilişkileri ve diğer üst veriler korunmaz. Dosya sınırı 10 MB, 3MF model XML sınırı 16 MB ve işlem süresi 60 saniyedir. Yalnız güvenilir küçük dosyalar kullanın. Çıktı dosyası 10 MiB, görüntü ağı 24 MiB ile sınırlıdır. WASM için toplam bellek kotası yoktur. Açık ağlar salt okunur kalır. IGES ve GLB henüz bağlı değildir.
 

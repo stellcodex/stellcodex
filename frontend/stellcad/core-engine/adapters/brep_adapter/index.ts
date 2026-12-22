@@ -21,9 +21,53 @@ export class OCCT implements Adapter<ShapeHandle> {
     if (format !== "step") throw Error("STEP bekleniyor");
     return new TextEncoder().encode(this.api.exportStep(body));
   }
+  private targets(b: ShapeHandle, kind: "face" | "edge") {
+    const k = this.api;
+    const shapes = k.getSubShapes(b, kind);
+    if (shapes.length > 10000) throw Error("Topoloji sınırı");
+    return shapes.map((shape) => {
+      const box = k.getBoundingBox(shape);
+      const type = kind === "face" ? k.surfaceType(shape) : k.curveType(shape);
+      const measure =
+        kind === "face" ? k.getSurfaceArea(shape) : k.getLength(shape);
+      const key = [kind, type, ...Object.values(box), measure].join("/");
+      return { shape, key };
+    });
+  }
+  private resolve(b: ShapeHandle, kind: "face" | "edge", key: unknown) {
+    const matches = this.targets(b, kind).filter((x) => x.key === key);
+    if (matches.length !== 1) throw Error("Seçim değişmiş veya belirsiz");
+    return matches[0].shape;
+  }
   triangles(b: ShapeHandle) {
-    const { positions, indices } = this.api.tessellate(b);
-    return { positions: positions.slice(), indices: indices.slice() };
+    const faces = this.targets(b, "face");
+    const edges = this.targets(b, "edge");
+    const mesh = this.api.meshShape(b);
+    if (mesh.positions.byteLength + mesh.indices.byteLength > 24 * 1024 * 1024)
+      throw Error("Görüntü ağı sınırı");
+    const positions = mesh.positions.slice(),
+      indices = mesh.indices.slice();
+    const groups = mesh.faceGroups!;
+    const surfaces = Array.from(mesh.faceGroupsIndexed!, (index, i) => ({
+      start: groups[3 * i],
+      count: groups[3 * i + 1],
+      key: faces[index].key,
+    }));
+    const wire = this.api.wireframe(b);
+    if (wire.points.byteLength > 8 * 1024 * 1024) throw Error("Kenar sınırı");
+    const curves = Array.from(wire.edgeGroupsIndexed, (index, i) => ({
+      start: wire.edgeGroups[3 * i],
+      count: wire.edgeGroups[3 * i + 1],
+      key: edges[index].key,
+    }));
+    const vertices = this.api.getSubShapes(b, "vertex");
+    if (vertices.length > 20000) throw Error("Köşe sınırı");
+    const corners = vertices.map((v) => this.api.vertexPosition(v));
+    return {
+      positions,
+      indices,
+      topology: { surfaces, curves, corners, points: wire.points.slice() },
+    };
   }
   inspect(b: ShapeHandle) {
     const k = this.api;
@@ -63,10 +107,28 @@ export class OCCT implements Adapter<ShapeHandle> {
     if (b === undefined) throw Error("STEP bekleniyor");
     if (c.operation === "Fillet" || c.operation === "Chamfer") {
       const d = positive(c.params.size);
-      const edges = k.getSubShapes(b, "edge");
+      const edges = c.params.target
+        ? [this.resolve(b, "edge", c.params.target)]
+        : k.getSubShapes(b, "edge");
       return c.operation === "Fillet"
         ? k.fillet(b, edges, d)
         : k.chamfer(b, edges, d);
+    }
+    if (c.operation === "Push" || c.operation === "Pull") {
+      const face = this.resolve(b, "face", c.params.target);
+      if (k.surfaceType(face) !== "plane") throw Error("Düz yüz gerekli");
+      return k.stretchFace(
+        b,
+        face,
+        positive(c.params.size) * (c.operation === "Push" ? -1 : 1),
+      );
+    }
+    if (c.operation === "Extrude" && c.params.target) {
+      const face = this.resolve(b, "face", c.params.target);
+      if (k.surfaceType(face) !== "plane") throw Error("Düz yüz gerekli");
+      const n = k.surfaceNormal(face, 0, 0),
+        d = positive(c.params.size);
+      return k.fuse(b, k.extrude(face, n.x * d, n.y * d, n.z * d));
     }
     if (c.operation === "Extrude") {
       const face = k.getSubShapes(b, "face")[Number(c.params.face)];

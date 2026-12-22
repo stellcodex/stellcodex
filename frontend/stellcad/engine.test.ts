@@ -157,3 +157,36 @@ test("reject oversized worker input and inconsistent binary STL", async () => {
   bytes.fill(255, 80);
   await assert.rejects(run({ format: "stl", bytes }), /STL boyutu/);
 });
+
+test("STEP planar push/pull and selected edge survive serialization", async () => {
+  const bytes = new Uint8Array(readFileSync(join(folder, "plate.step")));
+  const source = display("plate.step", await run({ format: "step", bytes }), [
+    "import",
+  ]);
+  const topology = source.result.topology!;
+  assert.equal(topology.surfaces.length, 6);
+  assert.equal(topology.curves.length, 12);
+  const face = topology.surfaces[0].key;
+  const pull = await rebuild(source, "Pull", 2, undefined, run, face);
+  assert.ok(Math.abs(pull.result.after - 3520) < 0.001);
+  const prism = await rebuild(source, "Extrude", 2, undefined, run, face);
+  assert.ok(Math.abs(prism.result.after - 3520) < 0.001);
+  const offset = await rebuild(source, "Hole", 4, undefined, run, undefined, {
+    x: 5,
+    y: 5,
+  });
+  assert.ok(Math.abs(offset.result.after - (3200 - 40 * Math.PI)) < 0.001);
+  assert.equal(offset.features[0].x, 5);
+  const push = await rebuild(source, "Push", 2, undefined, run, face);
+  assert.ok(Math.abs(push.result.after - 2880) < 0.001);
+  const edited = await rebuild(pull, "Pull", 3, 1, run);
+  assert.ok(Math.abs(edited.result.after - 3680) < 0.001);
+  for (const action of ["Fillet", "Chamfer"] as const) {
+    const edge = topology.curves[0].key;
+    const rounded = await rebuild(source, action, 1, undefined, run, edge);
+    assert.ok(rounded.result.after > 3189 && rounded.result.after < 3200);
+  }
+  await assert.rejects(
+    rebuild(source, "Pull", 2, undefined, run, face + "invalid"),
+  );
+});

@@ -1,8 +1,17 @@
 import type { PlateAction } from "./history";
 import { meshEdges } from "../core-engine/validators/solid_gate";
 import { Canvas } from "@react-three/fiber";
-import { Bounds, OrbitControls, Edges } from "@react-three/drei";
-import { Path, Shape, ExtrudeGeometry, type BufferGeometry } from "three";
+import { Line, Bounds, OrbitControls, Edges } from "@react-three/drei";
+import FaceArrow from "./FaceArrow";
+import type { Topology, Group } from "../core-engine/io/triangles";
+import {
+  Line3,
+  Vector3,
+  Path,
+  Shape,
+  ExtrudeGeometry,
+  type BufferGeometry,
+} from "three";
 import { useMemo } from "react";
 export type Model = {
   action?: PlateAction | null;
@@ -44,13 +53,32 @@ export default function Viewport3D({
   geometry,
   select,
   selected,
+  distance,
+  move,
+  topology,
+  target,
+  onTarget,
 }: {
   model: Model;
   geometry?: BufferGeometry;
   select: (v: boolean) => void;
   selected: boolean;
+  distance?: number;
+  move: (mm: number) => void;
+  topology?: Topology;
+  target?: Group;
+  onTarget: (group?: Group) => void;
 }) {
   const part = useMemo(() => geometry ?? plate(model), [geometry, model]);
+  const wire = useMemo(() => {
+    if (!topology) return;
+    const indices: number[] = [];
+    for (const { start, count } of topology.curves) {
+      for (let i = start; i + 3 < start + count; i += 3)
+        indices.push(i / 3, i / 3 + 1);
+    }
+    return new Uint32Array(indices);
+  }, [topology]);
   const edges = useMemo(() => meshEdges(part), [part]);
   return (
     <>
@@ -66,7 +94,58 @@ export default function Viewport3D({
             geometry={part}
             onClick={(e) => {
               e.stopPropagation();
-              select(true);
+              if (!topology || e.faceIndex == null) return select(true);
+              if (e.delta > 4) return;
+              const offset = 3 * e.faceIndex;
+              let hit = topology.surfaces.find(
+                (g) => offset >= g.start && offset < g.start + g.count,
+              );
+              const segment = new Line3(),
+                closest = new Vector3();
+              // Six screen pixels in model units at the hit depth.
+              let distance =
+                e.camera.type === "PerspectiveCamera"
+                  ? (12 * e.distance) /
+                    (e.camera.projectionMatrix.elements[5] *
+                      (e.nativeEvent.target as HTMLCanvasElement).clientHeight)
+                  : 0;
+              let vertex: Group | undefined;
+              for (const point of topology.corners) {
+                const d = e.point.distanceTo(closest.copy(point));
+                if (d < distance) {
+                  vertex = {
+                    key: "vertex/" + [point.x, point.y, point.z].join("/"),
+                    start: 0,
+                    count: 0,
+                    point,
+                  };
+                  distance = d;
+                }
+              }
+              if (vertex) return onTarget(vertex);
+              for (const curve of topology.curves) {
+                const { start, count } = curve;
+                for (let i = start; i + 3 < start + count; i += 3) {
+                  segment.start.fromArray(topology.points, i);
+                  segment.end.fromArray(topology.points, i + 3);
+                  const d = segment
+                    .closestPointToPoint(e.point, true, closest)
+                    .distanceTo(e.point);
+                  if (d < distance) {
+                    hit = curve;
+                    distance = d;
+                  }
+                }
+              }
+              onTarget(
+                hit?.key.startsWith("face/plane/") && e.face
+                  ? {
+                      ...hit,
+                      anchor: e.point.clone(),
+                      normal: e.face.normal.clone(),
+                    }
+                  : hit,
+              );
             }}
           >
             <meshStandardMaterial
@@ -75,7 +154,83 @@ export default function Viewport3D({
             />
             {!geometry && <Edges color={selected ? "#1653ae" : "#49637b"} />}
           </mesh>
+          {topology && wire && (
+            <lineSegments>
+              <bufferGeometry>
+                <bufferAttribute
+                  attach="attributes-position"
+                  args={[topology.points, 3]}
+                />
+                <bufferAttribute attach="index" args={[wire, 1]} />
+              </bufferGeometry>
+              <lineBasicMaterial color="#49637b" />
+            </lineSegments>
+          )}
+          {topology &&
+            target &&
+            (target.point ? (
+              <points>
+                <bufferGeometry>
+                  <bufferAttribute
+                    attach="attributes-position"
+                    args={[
+                      new Float32Array([
+                        target.point.x,
+                        target.point.y,
+                        target.point.z,
+                      ]),
+                      3,
+                    ]}
+                  />
+                </bufferGeometry>
+                <pointsMaterial
+                  size={10}
+                  sizeAttenuation={false}
+                  color="#ff6900"
+                  depthTest={false}
+                />
+              </points>
+            ) : target.key.startsWith("edge/") ? (
+              <Line
+                points={Array.from({ length: target.count / 3 }, (_, i) =>
+                  new Vector3().fromArray(
+                    topology.points,
+                    target.start + 3 * i,
+                  ),
+                )}
+                lineWidth={3}
+                color="#ff6900"
+                depthTest={false}
+              />
+            ) : (
+              <mesh>
+                <bufferGeometry>
+                  <bufferAttribute
+                    attach="attributes-position"
+                    args={[part.getAttribute("position").array, 3]}
+                  />
+                  <bufferAttribute
+                    attach="index"
+                    args={[
+                      part.index!.array.subarray(
+                        target.start,
+                        target.start + target.count,
+                      ),
+                      1,
+                    ]}
+                  />
+                </bufferGeometry>
+                <meshBasicMaterial
+                  color="#4292ef"
+                  polygonOffset
+                  polygonOffsetFactor={-2}
+                />
+              </mesh>
+            ))}
         </Bounds>
+        {target?.anchor && distance !== undefined && (
+          <FaceArrow target={target} distance={distance} move={move} />
+        )}
       </Canvas>
       <small className="check">
         Görüntü ağı · Açık kenar {edges.free} · İkiden fazla yüzlü kenar{" "}

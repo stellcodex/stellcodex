@@ -9,6 +9,7 @@ self.onmessage = async ({ data }: { data: Input }) => {
           result.positions.buffer,
           result.indices.buffer,
           result.bytes.buffer,
+          ...(result.topology ? [result.topology.points.buffer] : []),
         ],
       },
     );

@@ -30,7 +30,10 @@ LIMIT = 10 * 1024 * 1024
 
 
 class Feature(BaseModel):
-    action: Literal["Hole", "union", "intersection", "Fillet", "Chamfer"]
+    x: float | None = Field(default=None, ge=-1e9, le=1e9)
+    y: float | None = Field(default=None, ge=-1e9, le=1e9)
+    target: str | None = Field(default=None, min_length=1, max_length=256)
+    action: Literal["Push", "Pull", "Extrude", "Hole", "union", "intersection", "Fillet", "Chamfer"]
     size: float = Field(gt=0, le=1e9)
     index: int = Field(ge=1, lt=500)
 
@@ -204,9 +207,14 @@ def save(
         last = 0
         for feature in state.features:
             if (
-                feature.index <= last
+                (feature.x is None) != (feature.y is None)
+                or (feature.x is not None and feature.action != "Hole")
+                or feature.index <= last
                 or feature.index >= len(state.history)
-                or (ext in ("stl", "3mf") and feature.action in ("Fillet", "Chamfer"))
+                or (ext not in ("step", "stp") and feature.action in ("Push", "Pull", "Extrude", "Fillet", "Chamfer"))
+                or (feature.action in ("Push", "Pull", "Extrude") and not (feature.target or "").startswith("face/plane/"))
+                or (feature.target is not None and feature.action not in ("Push", "Pull", "Extrude")
+                    and (feature.action not in ("Fillet", "Chamfer") or not feature.target.startswith("edge/")))
             ):
                 raise HTTPException(422, "Geçersiz komut dizisi")
             last = feature.index

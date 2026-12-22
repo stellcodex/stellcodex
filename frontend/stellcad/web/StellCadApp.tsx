@@ -1,11 +1,18 @@
 "use client";
 import { useRef, useState } from "react";
+import type { Group } from "../core-engine/io/triangles";
 import Viewport3D, { type Model } from "./Viewport3D";
 import FeatureSidebar from "./FeatureSidebar";
 import ConvertStrip from "./ConvertStrip";
 import { openBody, type DocumentBody } from "./engine";
 import ProjectBar, { canReplace, changed, type Saved } from "./ProjectBar";
-import { plateStep, rebuild, replayPlate, type PlateAction } from "./history";
+import {
+  plateStep,
+  rebuild,
+  replayPlate,
+  type Action,
+  type PlateAction,
+} from "./history";
 import Operations from "./Operations";
 import {
   profiles,
@@ -36,6 +43,13 @@ export default function StellCadApp() {
   const model = steps[i],
     [min, max] = profiles[material];
   const [platePreview, showPlate] = useState<Model[]>();
+  const [selection, highlight] = useState<{ id: string; group: Group }>();
+  const target =
+    selection && selection.id === file?.geometry.uuid
+      ? selection.group
+      : undefined;
+  const [action, choose] = useState<Action>("Hole");
+  const [size, setSize] = useState(4);
   const activeSteps = steps.slice(0, i + 1);
   const dirty = changed(current, file, activeSteps, material);
   const pending = !!candidate || !!platePreview || height !== null;
@@ -62,9 +76,35 @@ export default function StellCadApp() {
     set(null);
   }
   function pick(v: boolean) {
+    highlight(undefined);
+    choose("Hole");
     select(v);
     set(null);
   }
+  const operations = file?.result.editable && (
+    <Operations
+      key={file.geometry.uuid + (target?.key ?? "")}
+      action={
+        target || !["Pull", "Push", "Extrude"].includes(action)
+          ? action
+          : "Hole"
+      }
+      choose={choose}
+      size={size}
+      set={setSize}
+      target={target?.key}
+      body={file}
+      apply={(doc) => {
+        load(doc);
+        pick(false);
+      }}
+      candidate={candidate}
+      preview={preview}
+      busy={busy}
+      wait={wait}
+      warn={warn}
+    />
+  );
   return (
     <main className="stellcad">
       <header>
@@ -150,18 +190,7 @@ export default function StellCadApp() {
           change={change}
         />
       )}
-      {file?.result.editable && (
-        <Operations
-          key={file.result.format}
-          body={file}
-          apply={load}
-          candidate={candidate}
-          preview={preview}
-          busy={busy}
-          wait={wait}
-          warn={warn}
-        />
-      )}
+      {!target && operations}
       <article>
         {open && (
           <FeatureSidebar
@@ -196,8 +225,34 @@ export default function StellCadApp() {
             }
             selected={selected}
             geometry={(candidate ?? file)?.geometry}
+            distance={
+              !busy && !pending && (action === "Pull" || action === "Push")
+                ? action === "Push"
+                  ? -size
+                  : size
+                : undefined
+            }
+            move={(mm) => {
+              choose(mm < 0 ? "Push" : "Pull");
+              setSize(Math.abs(mm));
+            }}
+            topology={candidate ? undefined : file?.result.topology}
+            target={candidate ? undefined : target}
+            onTarget={(group) => {
+              if (!file || busy || pending) return;
+              select(false);
+              choose(
+                group?.anchor
+                  ? "Pull"
+                  : group?.key.startsWith("edge/")
+                    ? "Fillet"
+                    : "Hole",
+              );
+              highlight(group ? { id: file.geometry.uuid, group } : undefined);
+            }}
             select={pick}
           />
+          {target && operations}
           {platePreview && (
             <nav>
               <span>Önizleme · Yükseklik {platePreview[i].height} mm</span>

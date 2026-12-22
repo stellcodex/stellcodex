@@ -268,6 +268,37 @@ async function run() {
     console.log(
       "PASS autosave, reload, parametric replay, errors, cancel and revision isolation",
     );
+    await input.setInputFiles(join(STELLCAD_TEST_DIR, "plate.step"));
+    await page.locator("aside").getByText("plate.step").waitFor();
+    const canvas = page.locator(".stellcad canvas");
+    const box = await canvas.boundingBox();
+    const operation = page.getByLabel("İşlem", { exact: true });
+    await page.waitForTimeout(800);
+    for (const dx of [0, 0.04, -0.04, 0.08]) {
+      await canvas.click({
+        position: { x: box.width * (0.5 + dx), y: box.height * 0.5 },
+      });
+      if ((await operation.inputValue()) === "Pull") break;
+    }
+    assert.equal(await operation.inputValue(), "Pull");
+    await page.getByLabel("İşlem ölçüsü (mm)").fill("2");
+    await click("Önizle");
+    await click("Uygula");
+    const pulled = await persist("Yüz " + Date.now());
+    assert.match(pulled.features[0].target, /^face\/plane\//);
+    assert.ok(pulled.volume > 3200);
+    await page.reload();
+    await reopen(pulled.id);
+    await edit(3);
+    const revised = await autoApply(pulled.id);
+    assert.ok(
+      Math.abs(revised.volume - 3200 - 1.5 * (pulled.volume - 3200)) < 0.001,
+    );
+    console.log(
+      "PASS STEP face pick, pull, restore, replay",
+      pulled.volume,
+      revised.volume,
+    );
     assert.ok((await context.request.post("/api/v1/auth/logout")).ok());
     await requireLogin();
     assert.deepEqual(errors, []);

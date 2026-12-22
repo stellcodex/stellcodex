@@ -2,8 +2,23 @@ import type { Model } from "./Viewport3D";
 import type { Command } from "../core-engine/commands";
 import { calculate, display, type DocumentBody } from "./engine";
 
-export type Action = "Hole" | "Fillet" | "Chamfer" | "union" | "intersection";
-export type Feature = { action: Action; size: number; index: number };
+export type Action =
+  | "Push"
+  | "Pull"
+  | "Extrude"
+  | "Hole"
+  | "Fillet"
+  | "Chamfer"
+  | "union"
+  | "intersection";
+export type Feature = {
+  target?: string | null;
+  x?: number | null;
+  y?: number | null;
+  action: Action;
+  size: number;
+  index: number;
+};
 export type PlateAction = "Height" | "Cut" | "Hole" | "Fillet" | "Chamfer";
 
 export function plateStep(
@@ -67,6 +82,8 @@ export async function rebuild(
   size: number,
   edit?: number,
   run = calculate,
+  target?: string,
+  center?: { x: number; y: number },
 ) {
   if (!Number.isFinite(size) || size <= 0 || size > 1e9)
     throw Error("Geçersiz ölçü");
@@ -81,11 +98,18 @@ export async function rebuild(
       !Number.isFinite(f.size) ||
       f.size <= 0 ||
       f.size > 1e9 ||
-      !["Hole", "union", "intersection", "Fillet", "Chamfer"].includes(
-        f.action,
-      ) ||
+      ![
+        "Push",
+        "Pull",
+        "Extrude",
+        "Hole",
+        "union",
+        "intersection",
+        "Fillet",
+        "Chamfer",
+      ].includes(f.action) ||
       (body.result.format !== "step" &&
-        ["Fillet", "Chamfer"].includes(f.action)) ||
+        ["Push", "Pull", "Extrude", "Fillet", "Chamfer"].includes(f.action)) ||
       (edit === f.index && f.action !== action)
     )
       throw Error("Geçersiz işlem geçmişi");
@@ -98,11 +122,18 @@ export async function rebuild(
   if (!append && !features.some((f) => f.index === edit))
     throw Error("İşlem bulunamadı");
   const pending = append
-    ? [{ action, size }]
+    ? [{ action, size, target, ...center }]
     : features.map((f) => (f.index === edit ? { ...f, size } : f));
   let bytes = append ? body.result.bytes : source;
   let result = body.result;
   for (const f of pending) {
+    if (
+      (f.x != null || f.y != null) &&
+      (f.action !== "Hole" || !Number.isFinite(f.x) || !Number.isFinite(f.y))
+    )
+      throw Error("Delik konumu geçersiz");
+    if (["Push", "Pull", "Extrude"].includes(f.action) && !f.target?.startsWith("face/plane/"))
+      throw Error("Düz yüz seçimi gerekli");
     const operation: Command["operation"] =
       f.action === "union" || f.action === "intersection"
         ? "Boolean"
@@ -111,7 +142,13 @@ export async function rebuild(
       operation,
       bodyId: body.name,
       id: crypto.randomUUID(),
-      params: { diameter: f.size, size: f.size, mode: f.action },
+      params: {
+        ...(f.x != null && f.y != null ? { x: f.x, y: f.y } : {}),
+        ...(f.target ? { target: f.target } : {}),
+        diameter: f.size,
+        size: f.size,
+        mode: f.action,
+      },
     };
     try {
       result = await run({ bytes, format: body.result.format, command });
@@ -124,8 +161,15 @@ export async function rebuild(
           ") çalışmadı. Ölçüyü kontrol edin.",
       );
     }
-    applied.push({ action: f.action, size: f.size, index: history.length });
-    history.push(f.action + " · " + f.size + " mm", ...result.reports);
+    applied.push({ ...f, index: history.length });
+    history.push(
+      f.action +
+        " · " +
+        f.size +
+        " mm" +
+        (f.x != null ? " · X " + f.x + " Y " + f.y : ""),
+      ...result.reports,
+    );
     if (history.length > 500) throw Error("500 geçmiş satırı sınırı");
     bytes = result.bytes;
   }

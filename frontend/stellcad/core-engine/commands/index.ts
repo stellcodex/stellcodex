@@ -1,5 +1,7 @@
 import { solidGate, type Check } from "../validators/solid_gate";
 export type Operation =
+  | "Push"
+  | "Pull"
   | "Extrude"
   | "Revolve"
   | "Fillet"

@@ -4,7 +4,26 @@ import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { STLExporter } from "three/examples/jsm/exporters/STLExporter.js";
 import { BufferGeometry, BufferAttribute, Mesh } from "three";
 
-export type Triangles = { positions: Float32Array; indices: Uint32Array };
+type Point = { x: number; y: number; z: number };
+export type Group = {
+  anchor?: Point;
+  normal?: Point;
+  point?: { x: number; y: number; z: number };
+  start: number;
+  count: number;
+  key: string;
+};
+export type Topology = {
+  corners: { x: number; y: number; z: number }[];
+  surfaces: Group[];
+  curves: Group[];
+  points: Float32Array;
+};
+export type Triangles = {
+  topology?: Topology;
+  positions: Float32Array;
+  indices: Uint32Array;
+};
 export function geometryOf(t: Triangles) {
   return new BufferGeometry()
     .setAttribute("position", new BufferAttribute(t.positions, 3))
