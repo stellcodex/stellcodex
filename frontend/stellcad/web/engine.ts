@@ -1,3 +1,4 @@
+import type { Feature } from "./history";
 import type { Input, Result } from "../core-engine/run";
 import { geometryOf } from "../core-engine/io/triangles";
 import { classify } from "../core-engine/validators/origin_classifier";
@@ -27,7 +28,15 @@ export function calculate(input: Input) {
 export function display(name: string, result: Result, history: string[]) {
   const geometry = geometryOf(result);
   geometry.computeVertexNormals();
-  return { name, geometry, ...classify(geometry), result, history };
+  return {
+    source: result.bytes,
+    features: [] as Feature[],
+    name,
+    geometry,
+    ...classify(geometry),
+    result,
+    history,
+  };
 }
 export type DocumentBody = ReturnType<typeof display>;
 export async function openBody(file: File) {

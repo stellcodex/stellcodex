@@ -108,3 +108,12 @@
 .stellcad .projects [role="status"] {
   color: #145c98;
 }
+.stellcad .cad-edit {
+  display: block;
+  background: #f8fafc;
+  padding: 6px;
+}
+.stellcad .cad-edit input {
+  width: 75%;
+  border: 1px solid #3672c2;
+}

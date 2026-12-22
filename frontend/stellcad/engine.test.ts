@@ -99,3 +99,41 @@ test("open STL stays read only", async () => {
   assert.equal((await run({ bytes, format: "stl" })).editable, false);
   await assert.rejects(run({ bytes, format: "stl", command }));
 });
+
+import { display } from "./web/engine";
+import { rebuild, plateStep, replayPlate } from "./web/history";
+test("plate replay propagates dimensions and rejects invalid cuts", () => {
+  const initial = { height: 24.5, corner: "", hole: false, label: "Plaka" };
+  const h = plateStep(initial, "Height", 20);
+  const cut = plateStep(h, "Cut", 4);
+  const steps = [initial, h, cut, plateStep(cut, "Hole", 10)];
+  const edited = replayPlate(steps, 1, 16);
+  assert.equal(edited[3].height, 12);
+  assert.equal(edited[3].diameter, 10);
+  assert.throws(() => replayPlate(steps, 1, 3), /3. işlem/);
+  assert.equal(steps[3].height, 16);
+});
+for (const format of ["step", "stl", "3mf"] as const)
+  test(
+    format + " replay uses original bytes and preserves previous version",
+    async () => {
+      const bytes = new Uint8Array(
+        readFileSync(join(folder, "plate." + format)),
+      );
+      const source = display("plate." + format, await run({ format, bytes }), [
+        "import",
+      ]);
+      const drilled = await rebuild(source, "Hole", 4, undefined, run);
+      const ring = await rebuild(drilled, "intersection", 12, undefined, run);
+      const changed = await rebuild(ring, "Hole", 6, 1, run);
+      assert.deepEqual(
+        changed.features.map((f) => f.size),
+        [6, 12],
+      );
+      assert.ok(Math.abs(changed.result.after - Math.PI * 270) < 0.4);
+      assert.deepEqual(changed.source, bytes);
+      assert.ok(Math.abs(ring.result.after - Math.PI * 320) < 0.45);
+      await assert.rejects(rebuild(ring, "Hole", 14, 1, run), /2. komut/);
+      assert.equal(ring.features[0].size, 4);
+    },
+  );

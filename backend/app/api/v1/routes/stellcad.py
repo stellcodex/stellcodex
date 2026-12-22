@@ -29,7 +29,17 @@ log = logging.getLogger(__name__)
 LIMIT = 10 * 1024 * 1024
 
 
+class Feature(BaseModel):
+    action: Literal["Hole", "union", "intersection", "Fillet", "Chamfer"]
+    size: float = Field(gt=0, le=1e9)
+    index: int = Field(ge=1, lt=500)
+
+
 class Plate(BaseModel):
+    action: Literal["Height", "Cut", "Hole", "Fillet", "Chamfer"] | None = None
+    size: float | None = Field(default=None, gt=0, le=80)
+    radius: float = Field(default=5, gt=0, lt=22)
+    diameter: float = Field(default=14, gt=0, lt=44)
     height: float = Field(ge=1, le=80)
     corner: Literal["", "Fillet", "Chamfer"]
     hole: bool
@@ -42,6 +52,7 @@ class Snapshot(BaseModel):
     material: Literal["Rijit", "Sert", "Esnek"]
     history: list[str] = Field(min_length=1, max_length=500)
     steps: list[Plate] | None = Field(default=None, min_length=1, max_length=500)
+    features: list[Feature] = Field(default_factory=list, max_length=499)
     dimensions: tuple[float, float, float]
     volume: float
 
@@ -124,6 +135,18 @@ def content(file_id: str, owner=Depends(member), db: Session = Depends(get_db)):
     )
 
 
+@router.get("/saves/{file_id}/source")
+def source(file_id: str, owner=Depends(member), db: Session = Depends(get_db)):
+    row = lookup(db, owner, file_id)
+    if not row.meta["stellcad"].get("features"):
+        raise HTTPException(404, "Kaynak yok")
+    return Response(
+        cad_objects.read(db, file_id, row.object_key + ".source"),
+        media_type="application/octet-stream",
+        headers={"Cache-Control": "private, no-store"},
+    )
+
+
 @router.post("/saves/{file_id}/sync")
 def sync(file_id: str, owner=Depends(member), db: Session = Depends(get_db)):
     lookup(db, owner, file_id)
@@ -140,6 +163,7 @@ def sync(file_id: str, owner=Depends(member), db: Session = Depends(get_db)):
 def save(
     snapshot: str = Form(..., max_length=100000),
     upload: UploadFile = File(...),
+    source_file: UploadFile | None = File(None),
     owner=Depends(member),
     db: Session = Depends(get_db),
 ):
@@ -173,6 +197,30 @@ def save(
         raise HTTPException(422, "Plaka geçmişi tutarsız")
     if not safe_upload(filename, data):
         raise HTTPException(422, "Dosya güvenlik kontrolünden geçemedi")
+    original = b""
+    if bool(state.features) != bool(source_file) or (state.features and state.steps):
+        raise HTTPException(422, "Parametrik kaynak tutarsız")
+    if source_file:
+        last = 0
+        for feature in state.features:
+            if (
+                feature.index <= last
+                or feature.index >= len(state.history)
+                or (ext in ("stl", "3mf") and feature.action in ("Fillet", "Chamfer"))
+            ):
+                raise HTTPException(422, "Geçersiz komut dizisi")
+            last = feature.index
+        original = source_file.file.read(LIMIT + 1)
+        if not original or len(original) > LIMIT:
+            raise HTTPException(413, "Kaynak boyutu geçersiz")
+        _validate_upload(
+            "application/octet-stream",
+            len(original),
+            filename,
+            infer_mime_from_bytes(original[:8192], filename),
+        )
+        if not safe_upload(filename, original):
+            raise HTTPException(422, "Kaynak güvenlik kontrolünden geçemedi")
     db.execute(text("SELECT pg_advisory_xact_lock(73194282)"))
     revision = 1
     if state.parent:
@@ -227,7 +275,7 @@ def save(
         object_key=key,
         original_filename=filename,
         content_type="application/octet-stream",
-        size_bytes=len(data),
+        size_bytes=len(data) + len(original),
         status="ready",
         visibility="private",
         privacy="private",
@@ -237,7 +285,10 @@ def save(
     )
     db.add(row)
     db.flush()
-    cad_objects.save(db, row.file_id, {key: data})
+    objects = {key: data}
+    if original:
+        objects[key + ".source"] = original
+    cad_objects.save(db, row.file_id, objects)
     sync_current_file_version(db, row, created_by_user_id=UUID(owner))
     file_id = row.file_id
     db.commit()

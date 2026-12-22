@@ -1,9 +1,14 @@
+import type { PlateAction } from "./history";
 import { meshEdges } from "../core-engine/validators/solid_gate";
 import { Canvas } from "@react-three/fiber";
 import { Bounds, OrbitControls, Edges } from "@react-three/drei";
 import { Path, Shape, ExtrudeGeometry, type BufferGeometry } from "three";
 import { useMemo } from "react";
 export type Model = {
+  action?: PlateAction | null;
+  size?: number | null;
+  radius?: number;
+  diameter?: number;
   height: number;
   corner: string;
   hole: boolean;
@@ -11,7 +16,7 @@ export type Model = {
 };
 export function plate(m: Model) {
   const shape = new Shape();
-  const r = m.corner ? 5 : 0;
+  const r = m.corner ? (m.radius ?? 5) : 0;
   shape.moveTo(-32 + r, -22);
   for (const [x, y, u, v] of [
     [32, -22, 0, 1],
@@ -27,7 +32,7 @@ export function plate(m: Model) {
   shape.closePath();
   if (m.hole) {
     const hole = new Path();
-    hole.absarc(0, 0, 7, 0, Math.PI * 2, true);
+    hole.absarc(0, 0, (m.diameter ?? 14) / 2, 0, Math.PI * 2, true);
     shape.holes.push(hole);
   }
   return new ExtrudeGeometry(shape, { depth: m.height, bevelEnabled: false })

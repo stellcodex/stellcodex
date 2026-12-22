@@ -1,4 +1,4 @@
-# STELLCAD · 0.1.0-preview.3
+# STELLCAD · 0.1.0-preview.4
 
 Next.js uygulamasında oturum gerektiren `/stellcad` rotası. Mevcut V10 menülerine dokunmaz. Modül frontend Docker derleme bağlamında tutulur.
 
@@ -9,10 +9,12 @@ Next.js uygulamasında oturum gerektiren `/stellcad` rotası. Mevcut V10 menüle
 ## Proje kaydı
 
 1. Örnek plakayı düzenleyin veya dosya açın. Önizlemeyi uygulayın, proje adı girin ve **Projeyi kaydet** düğmesine basın.
-2. Sonraki değişiklikler için **Sürümü kaydet** kullanın. Her kayıt özel projede ayrı dosya olarak yer tutar. Otomatik kayıt yoktur.
+2. İlk kayıttan sonra onaylanan değişiklikler iki saniye sonra otomatik kaydedilir. Otomatik kaydı kapatabilir veya **Sürümü kaydet** ile hemen kaydedebilirsiniz. Belge değiştirmeden önce **Kaydedildi** durumunu bekleyin. Hata durumunda aynı değişiklik için elle yeniden deneyin.
 3. **Kayıtlı projeler** listesinden sürümü seçip **Kaydı aç** düğmesine basın. Daha yeni sürüm varsa eski sürümden devam etmek için **Kopya oluştur** seçip yeni projeyi kaydedin.
 
-Örnek plakanın parametreleri ve etkin Undo geçmişi geri yüklenir. İçe aktarılan dosyalarda son onaylı geometri, malzeme ve düz işlem listesi saklanır. Tek tek dosya işlemlerini geriye doğru yürütmek yerine kaydedilmiş sürümleri açabilirsiniz. Kaydetmeden önceki değişiklikler sayfayı yenileyince veya belgeyi değiştirince kaybolur.
+Örnek plakanın parametreleri ve etkin Undo geçmişi geri yüklenir. **İşlem Geçmişi** altında **Düzenle** ile bir ölçüyü değiştirin. **Yeniden çalıştır** sonraki işlemleri de hesaplar. Sonucu inceleyip **Uygula** veya **İptal** seçin. Başarısız hesaplama etkin modeli değiştirmez. Önizlemeler kaydedilmez.
+
+Yeni dosya işlemlerinde ilk geometri ve komutlar saklanır. Eski sürümlerin yalnız metin olarak saklanan adımları salt okunurdur. Bu sürümlere eklenen yeni işlemler düzenlenebilir. Parametrik dosya kayıtlarında kaynak ve sonuç ayrı ayrı 10 MiB sınırına tabidir ve her ikisi kotaya sayılır. Kaydetmeden önceki değişiklikler sayfayı yenileyince veya belgeyi değiştirince kaybolur.
 
 STELL.AI önerisi ve ORCHESTRA durumu gösterilen sürüme aittir. Ölçüler kullanıcı cihazından geldiği için doğrulama gerekir. Eşitleme bekliyorsa kayıt korunur. Servisler geri geldiğinde **Eşitlemeyi yeniden dene** düğmesini kullanın.
 

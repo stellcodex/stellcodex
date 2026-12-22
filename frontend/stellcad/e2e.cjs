@@ -160,6 +160,70 @@ async function run() {
     console.log(
       "PASS STELL.AI, ORCHESTRA, saved sample, revisions and restored history after new login",
     );
+    async function autoApply(parent) {
+      const response = page.waitForResponse(
+        (r) => r.url() === saves && r.request().method() === "POST",
+      );
+      await click("Uygula");
+      const r = await response;
+      assert.equal(r.status(), 201);
+      const saved = await r.json();
+      assert.equal(saved.parent, parent);
+      await page
+        .locator(".projects strong")
+        .filter({ hasText: "Kaydedildi" })
+        .waitFor();
+      return saved;
+    }
+    async function edit(size) {
+      await click("2. işlemi düzenle");
+      await page.getByLabel("Yeni ölçü (mm)").fill(String(size));
+      await click("Yeniden çalıştır");
+    }
+    await page
+      .getByLabel("İşlem", { exact: true })
+      .selectOption("intersection");
+    await page.locator(".stellcad section input[type=number]").fill("12");
+    await click("Önizle");
+    const ring = await autoApply(records.at(-1).id);
+    assert.equal(ring.revision, 2);
+    assert.deepEqual(
+      ring.features.map((f) => f.size),
+      [4, 12],
+    );
+    await page.reload();
+    await reopen(ring.id);
+    const previous = await output.textContent();
+    await edit(14);
+    await page.getByRole("alert").filter({ hasText: "2. komut" }).waitFor();
+    assert.equal(await output.textContent(), previous);
+    await edit(6);
+    await click("İptal");
+    assert.equal(await output.textContent(), previous);
+    await edit(6);
+    const edited = await autoApply(ring.id);
+    assert.equal(edited.revision, 3);
+    assert.deepEqual(
+      edited.features.map((f) => f.size),
+      [6, 12],
+    );
+    assert.ok(Math.abs(edited.volume - 270 * Math.PI) < 0.4);
+    await page.reload();
+    await reopen(edited.id);
+    assert.equal(await output.textContent(), edited.volume.toFixed(3) + " mm³");
+    assert.match(await page.locator("aside").innerText(), /Hole · 6 mm/);
+    await reopen(ring.id);
+    assert.equal(await output.textContent(), previous);
+    await reopen(sample.id);
+    await edit(10);
+    const newSample = await autoApply(sample.id);
+    assert.equal(newSample.steps.at(-1).diameter, 10);
+    await page.waitForTimeout(2400);
+    const latest = await (await context.request.get(saves)).json();
+    assert.equal(latest[0].id, newSample.id);
+    console.log(
+      "PASS autosave, reload, parametric replay, errors, cancel and revision isolation",
+    );
     assert.ok((await context.request.post("/api/v1/auth/logout")).ok());
     await requireLogin();
     assert.deepEqual(errors, []);

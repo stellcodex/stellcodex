@@ -5,6 +5,7 @@ import FeatureSidebar from "./FeatureSidebar";
 import ConvertStrip from "./ConvertStrip";
 import { openBody, type DocumentBody } from "./engine";
 import ProjectBar, { type Saved } from "./ProjectBar";
+import { plateStep, rebuild, replayPlate, type PlateAction } from "./history";
 import Operations from "./Operations";
 import {
   profiles,
@@ -33,8 +34,27 @@ export default function StellCadApp() {
   const [material, change] = useState<Material>("Rijit");
   const model = steps[i],
     [min, max] = profiles[material];
-  function commit(patch: Partial<Model>, label: string) {
-    setSteps([...steps.slice(0, i + 1), { ...model, ...patch, label }]);
+  const [platePreview, showPlate] = useState<Model[]>();
+  const pending = !!candidate || !!platePreview || height !== null;
+  async function edit(index: number, value: number) {
+    warn("");
+    wait(true);
+    try {
+      if (file) {
+        const f = file.features.find((f) => f.index === index);
+        if (f) preview(await rebuild(file, f.action, value, index));
+      } else {
+        showPlate(replayPlate(steps.slice(0, i + 1), index, value));
+        pick(false);
+      }
+    } catch (e) {
+      warn(e instanceof Error ? e.message : "İşlem başarısız");
+    } finally {
+      wait(false);
+    }
+  }
+  function commit(action: PlateAction, size: number) {
+    setSteps([...steps.slice(0, i + 1), plateStep(model, action, size)]);
     go(i + 1);
     set(null);
   }
@@ -54,7 +74,7 @@ export default function StellCadApp() {
         <small>Teknik önizleme</small>
         {file && (
           <button
-            disabled={busy}
+            disabled={busy || pending}
             onClick={() => {
               load(undefined);
               update(undefined);
@@ -70,7 +90,7 @@ export default function StellCadApp() {
           {busy ? "Okunuyor…" : "Dosya aç ↗"}
           <input
             hidden
-            disabled={busy || !!candidate}
+            disabled={busy || pending}
             type="file"
             accept=".stl,.3mf,.step,.stp"
             onChange={async (e) => {
@@ -99,7 +119,7 @@ export default function StellCadApp() {
         body={file}
         steps={steps.slice(0, i + 1)}
         material={material}
-        blocked={busy || !!candidate || height !== null}
+        blocked={busy || pending}
         wait={wait}
         warn={warn}
         restore={(s, doc) => {
@@ -137,6 +157,21 @@ export default function StellCadApp() {
       <article>
         {open && (
           <FeatureSidebar
+            key={file?.geometry.uuid ?? "plate"}
+            parameters={
+              file
+                ? file.history.map(
+                    (_, idx) =>
+                      file.features.find((f) => f.index === idx)?.size,
+                  )
+                : steps
+                    .slice(0, i + 1)
+                    .map((step) =>
+                      step.action ? (step.size ?? undefined) : undefined,
+                    )
+            }
+            disabled={busy || pending}
+            edit={edit}
             badge={file?.result.badge}
             name={file?.name ?? "Plaka"}
             select={() => pick(true)}
@@ -147,12 +182,29 @@ export default function StellCadApp() {
         )}
         <div className="scene">
           <Viewport3D
-            model={height === null ? model : { ...model, height }}
+            model={
+              platePreview?.[i] ??
+              (height === null ? model : { ...model, height })
+            }
             selected={selected}
             geometry={(candidate ?? file)?.geometry}
             select={pick}
           />
-          {selected && !file && !busy && (
+          {platePreview && (
+            <nav>
+              <span>Önizleme · Yükseklik {platePreview[i].height} mm</span>
+              <button
+                onClick={() => {
+                  setSteps(platePreview);
+                  showPlate(undefined);
+                }}
+              >
+                Uygula
+              </button>
+              <button onClick={() => showPlate(undefined)}>İptal</button>
+            </nav>
+          )}
+          {selected && !file && !busy && !platePreview && (
             <nav>
               {height === null ? (
                 <>
@@ -161,22 +213,20 @@ export default function StellCadApp() {
                     <button
                       key={c}
                       disabled={c === model.corner}
-                      onClick={() => commit({ corner: c }, c + " · 5 mm")}
+                      onClick={() => commit(c as PlateAction, 5)}
                     >
                       {c}
                     </button>
                   ))}
                   <button
                     disabled={model.hole}
-                    onClick={() => commit({ hole: true }, "Delik · Ø14 mm")}
+                    onClick={() => commit("Hole", 14)}
                   >
                     Delik
                   </button>
                   <button
-                    disabled={model.height <= 2}
-                    onClick={() =>
-                      commit({ height: model.height - 2 }, "Kes · 2 mm")
-                    }
+                    disabled={model.height < 3}
+                    onClick={() => commit("Cut", 2)}
                   >
                     Kes
                   </button>
@@ -216,12 +266,7 @@ export default function StellCadApp() {
                     disabled={
                       height < 1 || height > 80 || height === model.height
                     }
-                    onClick={() =>
-                      commit(
-                        { height },
-                        "İt/Çek · " + height.toFixed(2) + " mm",
-                      )
-                    }
+                    onClick={() => commit("Height", height)}
                   >
                     Uygula
                   </button>
@@ -256,7 +301,7 @@ export default function StellCadApp() {
           Tolerans ±{min.toFixed(2)} – {max.toFixed(2)} mm
         </b>
         <button
-          disabled={busy || !!file || !i}
+          disabled={busy || pending || !!file || !i}
           onClick={() => {
             set(null);
             go(i - 1);
@@ -265,7 +310,7 @@ export default function StellCadApp() {
           ↶ Undo
         </button>
         <button
-          disabled={busy || !!file || i === steps.length - 1}
+          disabled={busy || pending || !!file || i === steps.length - 1}
           onClick={() => {
             set(null);
             go(i + 1);

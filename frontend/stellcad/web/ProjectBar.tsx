@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useEffectEvent } from "react";
+import type { Feature } from "./history";
 import { Mesh, Vector3 } from "three";
 import { STLExporter } from "three/examples/jsm/exporters/STLExporter.js";
 import { openBody, type DocumentBody } from "./engine";
@@ -8,6 +9,7 @@ import type { Material } from "../core-engine/validators/tolerance_engine";
 const root = "/api/v1/stellcad/saves";
 type Summary = { id: string; name: string; revision: number };
 export type Saved = Summary & {
+  features?: Feature[];
   filename: string;
   steps: Model[] | null;
   history: string[];
@@ -66,6 +68,9 @@ export default function ProjectBar({
 }) {
   const [name, rename] = useState("");
   const [items, list] = useState<Summary[]>([]);
+  const [auto, enable] = useState(true);
+  const [failed, fail] = useState("");
+  const [saving, savingNow] = useState(false);
   const [target, select] = useState("");
   useEffect(() => {
     let active = true;
@@ -91,12 +96,15 @@ export default function ProjectBar({
     try {
       await task();
     } catch (e) {
+      if (task === save) fail(key);
       warn(e instanceof Error ? e.message : "Kayıt hatası");
     } finally {
+      savingNow(false);
       wait(false);
     }
   }
   async function save() {
+    savingNow(true);
     const doc = body ?? (await sample(steps));
     const g = doc.geometry;
     g.computeBoundingBox();
@@ -108,16 +116,24 @@ export default function ProjectBar({
         name: current?.name || name.trim(),
         parent: current?.id,
         material,
+        features: body?.features ?? [],
         history: body?.history ?? steps.map((s) => s.label),
         steps: body ? null : steps,
         dimensions,
         volume: doc.result.after,
       }),
     );
+    if (body?.features.length)
+      form.set(
+        "source_file",
+        new Blob([body.source.slice().buffer]),
+        body.name,
+      );
     form.set("upload", new Blob([doc.result.bytes.slice().buffer]), doc.name);
     const saved: Saved = await (
       await request("", { method: "POST", body: form })
     ).json();
+    fail("");
     update(saved);
     list((rows) => [saved, ...rows]);
     select(saved.id);
@@ -133,13 +149,45 @@ export default function ProjectBar({
       await request("/" + target + "/content")
     ).arrayBuffer();
     const doc = await openBody(new File([bytes], s.filename));
-    restore(s, { ...doc, history: s.history });
+    const source = s.features?.length
+      ? new Uint8Array(
+          await (await request("/" + target + "/source")).arrayBuffer(),
+        )
+      : doc.source;
+    restore(s, {
+      ...doc,
+      history: s.history,
+      features: s.features ?? [],
+      source,
+    });
   }
   const dirty =
     current &&
     (material !== current.material ||
       JSON.stringify(body?.history ?? steps.map((s) => s.label)) !==
         JSON.stringify(current.history));
+  const key = JSON.stringify([
+    current?.id,
+    material,
+    body?.history ?? steps.map((s) => s.label),
+  ]);
+  const autosave = useEffectEvent(() => {
+    if (!blocked && dirty) void work(save);
+  });
+  useEffect(() => {
+    if (!auto || !dirty || blocked || failed === key) return;
+    const timer = setTimeout(() => autosave(), 2000);
+    return () => clearTimeout(timer);
+  }, [auto, dirty, blocked, failed, key]);
+  useEffect(() => {
+    if (!dirty && !saving) return;
+    const guard = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = true;
+    };
+    window.addEventListener("beforeunload", guard);
+    return () => window.removeEventListener("beforeunload", guard);
+  }, [dirty, saving]);
   const w = current?.workflow;
   return (
     <section className="projects">
@@ -156,13 +204,30 @@ export default function ProjectBar({
           </option>
         ))}
       </select>
-      <button disabled={blocked || !target} onClick={() => work(open)}>
+      <button
+        disabled={blocked || !target}
+        onClick={() => {
+          if (
+            !dirty ||
+            window.confirm("Kaydedilmeyen değişiklikler silinsin mi?")
+          )
+            void work(open);
+        }}
+      >
         Kaydı aç
       </button>
       {current ? (
         <strong>
           {current.name} · v{current.revision}
-          {dirty ? " · Kaydedilmedi" : ""}
+          {saving
+            ? " · Kaydediliyor…"
+            : dirty
+              ? failed === key
+                ? " · Kayıt başarısız"
+                : auto
+                  ? " · Kayıt bekliyor"
+                  : " · Kaydedilmedi"
+              : " · Kaydedildi"}
         </strong>
       ) : (
         <input
@@ -184,6 +249,18 @@ export default function ProjectBar({
       >
         {current ? "Sürümü kaydet" : "Projeyi kaydet"}
       </button>
+      {current && (
+        <button
+          aria-pressed={auto}
+          disabled={blocked}
+          onClick={() => {
+            enable(!auto);
+            fail("");
+          }}
+        >
+          Otomatik kayıt {auto ? "açık" : "kapalı"}
+        </button>
+      )}
       {current && (
         <button
           disabled={blocked}
