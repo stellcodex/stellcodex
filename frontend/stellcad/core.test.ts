@@ -56,3 +56,30 @@ test("STL preview", async () => {
   assert.equal((await readPreview(file)).count, 1);
   await assert.rejects(readPreview(new File([], "model.x_t")));
 });
+
+import { cadOwner } from "./owner";
+import type { RawSessionState } from "../src/lib/contracts/auth";
+
+test("CAD pilot requires an active Google session and an explicit matching address", () => {
+  const before = process.env.STELLCAD_OWNER_EMAIL;
+  const user = {
+    id: "test", email: "pilot@example.test", is_active: true,
+    auth_provider: "google", role: "admin", full_name: null,
+    created_at: null, last_login_at: null,
+  } as const;
+  const session: RawSessionState = { authenticated: true, role: "admin", user };
+  try {
+    delete process.env.STELLCAD_OWNER_EMAIL;
+    assert.equal(cadOwner(session), false);
+    process.env.STELLCAD_OWNER_EMAIL = " Pilot@example.test ";
+    assert.equal(cadOwner(session), true);
+    assert.equal(cadOwner({ ...session, authenticated: false }), false);
+    assert.equal(cadOwner({ ...session, user: null }), false);
+    for (const change of [{ email: "other@example.test" }, { is_active: false }, { auth_provider: "local" as const }]) {
+      assert.equal(cadOwner({ ...session, user: { ...user, ...change } }), false);
+    }
+  } finally {
+    if (before === undefined) delete process.env.STELLCAD_OWNER_EMAIL;
+    else process.env.STELLCAD_OWNER_EMAIL = before;
+  }
+});

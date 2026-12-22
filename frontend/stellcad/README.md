@@ -90,3 +90,9 @@ assert writer.Write(os.path.join(os.environ["STELLCAD_TEST_DIR"], "plate.igs"))
 ### STEP montajları arasında çalışma
 
 Tek köklü, her yaprağı tek katı içeren STEP montajlarında Gövdeler paneli ürün ağacını gösterir. Satırdaki kısa kimliğin üzerine gelerek yerleşimin tam kimliğini okuyabilirsiniz. Düzenlenmiş STEP, AP242 bileşen adlarında STELLCAD kimliklerini taşır. Başka bir dosya açarken tüm kimlikler eşleşirse seçim ve gizlenen gövdeleri aktarmak için onay verin. Eşleşmeyen dosya kendi görünümüyle açılır. Ticari CAD yazılımlarının kimlik eklerini silmesi halinde eşleşme garanti edilmez.
+
+## Tek hesaplı pilot
+
+Next.js sunucusu ve FastAPI için aynı STELLCAD_OWNER_EMAIL değerini sunucu ortamında tanımlayın. Değeri NEXT_PUBLIC değişkenlerine veya depoya yazmayın. Ayar yoksa erişim kapalıdır. Aktif Google hesabı gerekir. API ayrıca kayıtlı Google kimliğini kontrol eder. Başka bir yöneticiye de erişim verilmez.
+
+Yukarıdaki yerel parola hesabı ile e2e.cjs bu pilotta yetkili oturum oluşturamaz. Giriş iznini test için gevşetmeyin. Oturumsuz, farklı hesaplı ve izinli isteklerle /stellcad, /stellcad-engine/worker.js ve /api/v1/stellcad/saves yollarını ayrı ayrı kontrol edin. Yetkili oturumda STEP yükleyip hacmi doğrulayın. Erişimi kaldırmak için iki serviste de pilot ayarını kaldırıp yeniden dağıtın.

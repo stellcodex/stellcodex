@@ -2,6 +2,8 @@
 
 import logging
 import math
+import os
+
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
@@ -13,6 +15,8 @@ from sqlalchemy.orm import Session
 from app.api.v1.routes.files import _validate_upload
 from app.core.format_registry import infer_mime_from_bytes
 from app.db.session import get_db
+from app.models.user import User
+from app.services.auth_access import normalize_email, user_is_active
 from app.models.core import Project, Privacy
 from app.models.file import UploadFile as Stored
 from app.models.orchestrator import OrchestratorSession
@@ -84,9 +88,15 @@ class Snapshot(BaseModel):
     volume: float
 
 
-def member(principal: Principal = Depends(get_current_principal)):
+def member(principal: Principal = Depends(get_current_principal), db: Session = Depends(get_db)):
     if principal.typ != "user" or not principal.user_id:
         raise HTTPException(401, "Oturum gerekli")
+    allowed = normalize_email(os.getenv("STELLCAD_OWNER_EMAIL"))
+    user = db.get(User, UUID(str(principal.user_id)))
+    if (not allowed or not user or not user_is_active(user)
+            or user.auth_provider != "google" or not user.google_sub
+            or normalize_email(user.email) != allowed):
+        raise HTTPException(403, "STELLCAD erişimi kapalı")
     return principal.user_id
 
 
