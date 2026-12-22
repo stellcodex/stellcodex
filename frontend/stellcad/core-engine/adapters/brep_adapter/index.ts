@@ -8,17 +8,32 @@ import { OcctKernel, type ShapeHandle } from "occt-wasm";
 import type { Command } from "../../commands";
 import { positive, tool } from "../../commands/tools";
 
+import { readAssembly } from "../../io/stepTree";
 export class OCCT implements Adapter<ShapeHandle> {
   readonly mesh = false;
   readonly engine = "OCCT";
   private source?: ShapeHandle;
+  private assembly?: Awaited<ReturnType<typeof readAssembly>>;
+  private warning = false;
+  private modified?: { index: number; shape: ShapeHandle };
   constructor(readonly api: OcctKernel) {}
   async read(bytes: Uint8Array, format: "step" | "iges") {
     if (format !== "step") throw Error("STEP bekleniyor");
-    return (this.source = this.api.importStep(bytes.slice().buffer));
+    const root = this.api.importStep(bytes.slice().buffer);
+    this.modified = undefined;
+    this.assembly = undefined;
+    this.warning = false;
+    try {
+      this.assembly = await readAssembly(this.api, bytes, root);
+    } catch {
+      this.warning = true;
+    }
+    return (this.source = root);
   }
   async write(body: ShapeHandle, format: "step" | "iges") {
     if (format !== "step") throw Error("STEP bekleniyor");
+    if (this.modified && this.assembly)
+      return this.assembly.write(this.modified.index, this.modified.shape);
     return new TextEncoder().encode(this.api.exportStep(body));
   }
   private targets(b: ShapeHandle, kind: "face" | "edge") {
@@ -81,6 +96,8 @@ export class OCCT implements Adapter<ShapeHandle> {
       positions,
       indices,
       topology: {
+        assembly: this.assembly?.data,
+        assemblyWarning: this.warning,
         solidCount: solids.length,
         solids: solids.map((s) => [
           this.api.getVolume(s),
@@ -129,7 +146,11 @@ export class OCCT implements Adapter<ShapeHandle> {
     const b = this.source,
       k = this.api;
     if (b === undefined) throw Error("STEP bekleniyor");
-    const index = c.params.solid;
+    const id = c.params.occurrence;
+    const index =
+      typeof id === "string"
+        ? (this.assembly?.data.ids.indexOf(id) ?? -1)
+        : c.params.solid;
     if (index === undefined) return this.apply(b, c);
     const parts = k.getSubShapes(b, "solid");
     if (
@@ -149,6 +170,8 @@ export class OCCT implements Adapter<ShapeHandle> {
       k.subShapeCount(changed, "solid") !== 1
     )
       throw Error("Tek kapalı katı gerekli");
+    if (this.warning) throw Error("Montaj eşleşmedi");
+    this.modified = { index, shape: changed };
     parts[index] = changed;
     return k.makeCompound(parts);
   }

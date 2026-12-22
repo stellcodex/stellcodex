@@ -33,6 +33,7 @@ class Feature(BaseModel):
     x: float | None = Field(default=None, ge=-1e9, le=1e9)
     y: float | None = Field(default=None, ge=-1e9, le=1e9)
     target: str | None = Field(default=None, min_length=1, max_length=256)
+    occurrence: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     solid: int | None = Field(default=None, ge=0, le=9999, strict=True)
     profile: str | None = Field(default=None, max_length=8192)
     action: Literal[
@@ -247,6 +248,7 @@ def save(
         for feature in state.features:
             if (
                 (feature.action == "Sketch") != bool(feature.profile)
+                or (feature.occurrence is not None and feature.solid is None)
                 or (
                     feature.solid is not None
                     and (ext not in ("step", "stp") or feature.action == "Sketch")

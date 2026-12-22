@@ -86,3 +86,7 @@ writer = IGESControl_Writer()
 assert writer.AddShape(BRepPrimAPI_MakeBox(20, 16, 10).Shape())
 assert writer.Write(os.path.join(os.environ["STELLCAD_TEST_DIR"], "plate.igs"))
 ```
+
+### STEP montajları arasında çalışma
+
+Tek köklü, her yaprağı tek katı içeren STEP montajlarında Gövdeler paneli ürün ağacını gösterir. Satırdaki kısa kimliğin üzerine gelerek yerleşimin tam kimliğini okuyabilirsiniz. Düzenlenmiş STEP, AP242 bileşen adlarında STELLCAD kimliklerini taşır. Başka bir dosya açarken tüm kimlikler eşleşirse seçim ve gizlenen gövdeleri aktarmak için onay verin. Eşleşmeyen dosya kendi görünümüyle açılır. Ticari CAD yazılımlarının kimlik eklerini silmesi halinde eşleşme garanti edilmez.

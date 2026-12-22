@@ -158,7 +158,15 @@ export default function Operations({
             value={size || ""}
             onChange={(e) => set(Number(e.target.value))}
           />
-          <button disabled={busy || needSolid || size <= 0} onClick={execute}>
+          <button
+            disabled={
+              busy ||
+              !!body.result.topology?.assemblyWarning ||
+              needSolid ||
+              size <= 0
+            }
+            onClick={execute}
+          >
             Önizle
           </button>
           <button disabled={busy} onClick={() => save(body)}>

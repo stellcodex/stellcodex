@@ -172,3 +172,21 @@
   border-color: #2563eb;
   color: #164d98;
 }
+.stellcad .assembly-tree details > div {
+  border-left: 1px solid #dce4ef;
+  padding-left: 6px;
+  margin: 7px 0;
+}
+.stellcad .assembly-tree summary {
+  font-size: 13px;
+  color: #234364;
+  cursor: pointer;
+  margin: 10px 0;
+}
+.stellcad .assembly-tree small {
+  color: #526780;
+}
+.stellcad .assembly-tree .solid-row button {
+  padding: 5px;
+  font-size: 12px;
+}

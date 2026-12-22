@@ -176,6 +176,8 @@ async function execute({ format, bytes, command, convert }: Input) {
         const expected = result.topology?.solids,
           actual = reopened.topology?.solids;
         if (
+          JSON.stringify(result.topology?.assembly) !==
+            JSON.stringify(reopened.topology?.assembly) ||
           !expected ||
           !actual ||
           expected.length !== actual.length ||

@@ -361,3 +361,44 @@ test("STEP compound selects local faces and edges and rejects foreign targets", 
     assert.ok(operation === "Pull" ? rows[1][0] > 3200 : rows[1][0] < 3200);
   }
 });
+
+test("AP242 identity follows a reordered occurrence; a missing ID cannot fall back to an ordinal", async () => {
+  const k = await OcctKernel.init();
+  try {
+    function file(reverse: boolean) {
+      const doc = k.createXCAFDocument();
+      try {
+        const root = doc.addShape(k.makeCompound([]), { name: "Frame" });
+        const part = doc.addShape(k.makeBox(20, 16, 10), { name: "Rail" });
+        for (const n of reverse ? [1, 0] : [0, 1])
+          doc.addReference(root, part, {
+            name: "Part" + n,
+            matrix: [1, 0, 0, n * 40, 0, 1, 0, 0, 0, 0, 1, 0],
+          });
+        return new TextEncoder().encode(doc.exportSTEP({ schema: "AP242" }));
+      } finally {
+        doc.close();
+      }
+    }
+    const original = await run({ format: "step", bytes: file(false) });
+    const bytes = file(true);
+    const reordered = await run({ format: "step", bytes });
+    const ids = original.topology!.assembly!.ids;
+    assert.deepEqual(reordered.topology!.assembly!.ids, [...ids].reverse());
+    const drill = (occurrence: string) =>
+      run({
+        format: "step",
+        bytes,
+        command: { ...command, params: { solid: 0, occurrence, diameter: 4 } },
+      });
+    const edited = await drill(ids[0]);
+    assert.ok(Math.abs(edited.topology!.solids![0][0] - 3200) < 0.001);
+    assert.ok(
+      Math.abs(edited.topology!.solids![1][0] - 3200 + 40 * Math.PI) < 0.001,
+    );
+    assert.deepEqual(edited.topology!.assembly, reordered.topology!.assembly);
+    await assert.rejects(drill("f".repeat(32)));
+  } finally {
+    k[Symbol.dispose]();
+  }
+});

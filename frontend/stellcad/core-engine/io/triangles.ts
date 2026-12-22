@@ -1,3 +1,4 @@
+import type { AssemblyTree } from "./stepTree";
 import { decodeGLB, encodeGLB } from "./glb";
 import { flatten3mf } from "./assembly";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
@@ -17,6 +18,8 @@ export type Group = {
   key: string;
 };
 export type Topology = {
+  assembly?: AssemblyTree;
+  assemblyWarning?: boolean;
   solidCount?: number;
   solids?: number[][];
   corners: { solid?: number; x: number; y: number; z: number }[];

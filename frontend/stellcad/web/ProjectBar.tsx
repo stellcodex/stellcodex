@@ -98,6 +98,7 @@ export function changed(
       f.y,
       f.profile,
       f.solid,
+      f.occurrence,
     ]);
   return (
     JSON.stringify([body.history, key(body.features)]) !==

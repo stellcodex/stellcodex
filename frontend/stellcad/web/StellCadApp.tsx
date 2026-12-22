@@ -226,7 +226,36 @@ export default function StellCadApp() {
                   pick(false);
                   return;
                 }
-                load(await openBody(f));
+                const next = await openBody(f);
+                const from = file?.result.topology?.assembly?.ids;
+                const to = next.result.topology?.assembly?.ids;
+                if (
+                  from &&
+                  to &&
+                  currentView &&
+                  (active != null || hidden?.length) &&
+                  from.length === to.length
+                ) {
+                  const positions = new Map(to.map((id, i) => [id, i]));
+                  if (
+                    from.every((id) => positions.has(id)) &&
+                    window.confirm(
+                      "Montaj kimlikleri eşleşti. Seçim ve gizli gövdeler yeni dosyaya aktarılsın mı?",
+                    )
+                  ) {
+                    setView({
+                      source: next.source,
+                      active:
+                        active == null
+                          ? undefined
+                          : positions.get(from[active]),
+                      hidden: (hidden ?? []).map((i) =>
+                        positions.get(from[i])!,
+                      ),
+                    });
+                  }
+                }
+                load(next);
                 if (!file) sample.current = current;
                 update(undefined);
                 preview(undefined);
@@ -303,6 +332,8 @@ export default function StellCadApp() {
             edit={edit}
             badge={file?.result.badge}
             name={file?.name ?? "Plaka"}
+            assembly={file?.result.topology?.assembly}
+            assemblyWarning={file?.result.topology?.assemblyWarning}
             solids={solids}
             active={active}
             hidden={hidden}

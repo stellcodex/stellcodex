@@ -14,6 +14,7 @@ export type Action =
   | "union"
   | "intersection";
 export type Feature = {
+  occurrence?: string | null;
   solid?: number | null;
   profile?: string | null;
   target?: string | null;
@@ -143,7 +144,20 @@ export async function rebuild(
   if (!append && !features.some((f) => f.index === edit))
     throw Error("İşlem bulunamadı");
   const pending = append
-    ? [{ action, size, target, solid, ...center, profile: undefined }]
+    ? [
+        {
+          action,
+          size,
+          target,
+          solid,
+          occurrence:
+            solid == null
+              ? undefined
+              : body.result.topology?.assembly?.ids[solid],
+          ...center,
+          profile: undefined,
+        },
+      ]
     : features.map((f) => (f.index === edit ? { ...f, size } : f));
   let bytes = append ? body.result.bytes : source;
   let result = body.result;
@@ -178,6 +192,7 @@ export async function rebuild(
       id: crypto.randomUUID(),
       params: {
         ...(f.x != null && f.y != null ? { x: f.x, y: f.y } : {}),
+        ...(f.occurrence ? { occurrence: f.occurrence } : {}),
         ...(f.solid != null ? { solid: f.solid } : {}),
         ...(f.profile ? { profile: f.profile } : {}),
         ...(f.target ? { target: f.target } : {}),

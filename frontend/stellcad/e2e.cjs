@@ -430,6 +430,67 @@ async function run() {
         "true",
       );
       assert.equal(await partButton(2).getAttribute("aria-pressed"), "false");
+      const tree = page.locator(".assembly-tree");
+      const outline = async () => tree.locator("summary").allTextContents();
+      const identities = async () =>
+        tree
+          .locator("[data-occurrence]")
+          .evaluateAll((rows) => rows.map((row) => row.dataset.occurrence));
+      const beforeNames = await outline(),
+        beforeIds = await identities();
+      assert.ok(beforeNames.some((s) => s.includes("nut-bolt-assembly")));
+      assert.ok(
+        beforeNames[0].includes(count === 7 ? "l-bracket assembly" : "as1"),
+      );
+      assert.equal(new Set(beforeIds).size, count);
+      await reopen(latest.id);
+      await click("Gövde " + count + " göster");
+      await page.getByLabel("İşlem ölçüsü (mm)").fill("3");
+      await click("Önizle");
+      const editedAssembly = await autoApply(latest.id);
+      assert.ok(editedAssembly.volume < initial.volume);
+      assert.equal(editedAssembly.features[0].occurrence, beforeIds[count - 1]);
+      assert.deepEqual(await identities(), beforeIds);
+      assert.deepEqual(await outline(), beforeNames);
+      const downloaded = page.waitForEvent("download");
+      await click("İndir · STEP");
+      const exported = await downloaded;
+      const bytes = await require("node:fs/promises").readFile(
+        await exported.path(),
+      );
+      assert.ok(bytes.includes(Buffer.from("AP242")));
+      const transfer = page.waitForEvent("dialog").then(async (dialog) => {
+        assert.match(dialog.message(), /Montaj kimlikleri/);
+        await dialog.accept();
+      });
+      await input.setInputFiles({
+        name: "revision-" + count + ".step",
+        mimeType: "application/octet-stream",
+        buffer: bytes,
+      });
+      await transfer;
+      await page
+        .locator("aside")
+        .getByText("revision-" + count + ".step")
+        .waitFor();
+      assert.deepEqual(await identities(), beforeIds);
+      assert.deepEqual(await outline(), beforeNames);
+      assert.ok(await partButton(1).isDisabled());
+      assert.equal(
+        await partButton(count).getAttribute("aria-pressed"),
+        "true",
+      );
+      const copied = await persist("AP242 " + count + " " + Date.now());
+      assert.deepEqual(copied.view, editedAssembly.view);
+      await page.reload();
+      await reopen(copied.id);
+      assert.deepEqual(await identities(), beforeIds);
+      assert.deepEqual(await outline(), beforeNames);
+      console.log(
+        "PASS AP242 hierarchy, IDs and view transfer",
+        filename,
+        beforeIds.length,
+      );
       console.log(
         "PASS CAx-IF",
         filename,

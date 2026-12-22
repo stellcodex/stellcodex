@@ -1,5 +1,8 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import type { AssemblyTree, Occurrence } from "../core-engine/io/stepTree";
 export default function FeatureSidebar({
+  assembly,
+  assemblyWarning,
   solids,
   active: selectedSolid,
   hidden,
@@ -12,6 +15,8 @@ export default function FeatureSidebar({
   disabled,
   edit,
 }: {
+  assembly?: AssemblyTree;
+  assemblyWarning?: boolean;
   solids?: number[][];
   active?: number;
   hidden?: number[];
@@ -26,6 +31,51 @@ export default function FeatureSidebar({
 }) {
   const [active, choose] = useState(-1);
   const [size, set] = useState("");
+  function renderNode(node: Occurrence): ReactNode {
+    if (node.index != null) return renderSolid(node.index, node);
+    return (
+      <details key={node.name + node.instance} open>
+        <summary>
+          {node.name}
+          {node.instance && " · " + node.instance}
+        </summary>
+        {node.children.map((child, i) => (
+          <div key={i}>{renderNode(child)}</div>
+        ))}
+      </details>
+    );
+  }
+  function renderSolid(i: number, node?: Occurrence) {
+    const volume = solids![i][0];
+
+    const off = hidden?.includes(i);
+    return (
+      <div key={i} data-occurrence={node?.id}>
+        {node && (
+          <small title={node.id}>
+            {node.name} · {node.instance} · {node.id?.slice(0, 8)}
+          </small>
+        )}
+        <div className="solid-row">
+          <button
+            disabled={disabled || off}
+            aria-pressed={selectedSolid === i}
+            title={volume.toFixed(3) + " mm³"}
+            onClick={() => changeSolid(i)}
+          >
+            [S] Gövde {i + 1}
+          </button>
+          <button
+            disabled={disabled}
+            aria-label={"Gövde " + (i + 1) + (off ? " göster" : " gizle")}
+            onClick={() => changeSolid(i, true)}
+          >
+            {off ? "Göster" : "Gizle"}
+          </button>
+        </div>
+      </div>
+    );
+  }
   return (
     <aside>
       <details open>
@@ -33,30 +83,16 @@ export default function FeatureSidebar({
         {solids ? (
           <>
             <strong>{name}</strong>
-            {solids.map(([volume], i) => {
-              const off = hidden?.includes(i);
-              return (
-                <div key={i} className="solid-row">
-                  <button
-                    disabled={disabled || off}
-                    aria-pressed={selectedSolid === i}
-                    title={volume.toFixed(3) + " mm³"}
-                    onClick={() => changeSolid(i)}
-                  >
-                    [S] Gövde {i + 1}
-                  </button>
-                  <button
-                    disabled={disabled}
-                    aria-label={
-                      "Gövde " + (i + 1) + (off ? " göster" : " gizle")
-                    }
-                    onClick={() => changeSolid(i, true)}
-                  >
-                    {off ? "Göster" : "Gizle"}
-                  </button>
-                </div>
-              );
-            })}
+            {assemblyWarning && (
+              <small role="alert">
+                Montaj eşleşmedi. Gövde düzenleme kapalı.
+              </small>
+            )}
+            {assembly ? (
+              <div className="assembly-tree">{renderNode(assembly.root)}</div>
+            ) : (
+              solids.map((_, i) => renderSolid(i))
+            )}
           </>
         ) : (
           <button onClick={select}>

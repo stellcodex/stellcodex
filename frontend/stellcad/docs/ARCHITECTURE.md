@@ -36,10 +36,18 @@ Komutun target alanı şekil türünü, eğri veya yüzey türünü, sınır kut
 
 OCCT yüz, kenar ve köşe sahiplerini ancestorsIndexed ile belirler. Görünür yüz grupları özgün üçgen ofsetlerini korur. Gizlenen gövdenin grupları çizimden ve ışınla seçimden çıkarılır. Görünüm belgenin kayıtlı sürümüne bağlıdır. Kayıt, indirme ve hacim toplam belge üzerinden hesaplanır.
 
-Yeni çok katılı işlemler sıfır tabanlı solid alanını geçmişe kaydeder. Eski komutlar alan yoksa özgün belge kapsamıyla tekrarlanır. Çekirdek önce yalnız seçilen katıda yerel hedefi çözer. Tek geçerli kapalı katı üretmeyen işlemler reddedilir. OCCT diğer katıları değiştirmeden aynı sırayla bir bileşik oluşturur. STEP yeniden açılır ve her katının hacmi ve sınır kutusu sırasıyla kontrol edilir. Bu kontrol farklı dosyalar arasında kalıcı kimlik sağlamaz. Montaj hiyerarşisi ve ürün üst verileri korunmaz.
+Yeni çok katılı işlemler sıfır tabanlı solid alanını geçmişe kaydeder. Eski komutlar alan yoksa özgün belge kapsamıyla tekrarlanır. Çekirdek önce yalnız seçilen katıda yerel hedefi çözer. Tek geçerli kapalı katı üretmeyen işlemler reddedilir. OCCT diğer katıları değiştirmeden aynı sırayla bir bileşik oluşturur. STEP yeniden açılır ve her katının hacmi ve sınır kutusu sırasıyla kontrol edilir. Montaj ağacı olmayan düz bileşiklerde gövdeler yalnız dosya içindeki sıralarıyla izlenir.
 
 ### Kalıcı STEP görünümü
 
 Çok katılı STEP kayıtları isteğe bağlı `view` alanında katı sayısını (`count`), seçili katının sıfır tabanlı sıra numarasını (`active`, seçim yoksa `null`) ve gizli sıra numaralarını (`hidden`) tutar. Eski kayıtlar tüm gövdeleri görünür ve seçimsiz açar. Kayıt API'si yinelenen ve aralık dışındaki değerleri ve gizlenen katının seçilmesini reddeder. İstemci görünümü uygulamadan önce yeniden okunan STEP katı sayısını doğrular. Görünüm değişikliği de sürüm oluşturur. Dosya, geçmiş ve üretim onayı kuralları aynı kalır.
 
 `e2e.cjs` kilitli occt-import-js paketindeki CAx-IF örneklerini kullanır. `dm1-oc-214.stp` L braket, cıvata ve somunlardan oluşan 7 katılı montajdır. `as1-tu-203.stp` çubuk alt montajı içeren 18 katılı örnektir. Testler görünüm kaydından sonra dosya baytlarını karşılaştırır, oturumu yeniler ve iki sürümün seçim ve gizleme durumlarını ayrı ayrı denetler.
+
+### STEP montajı ve bileşen kimliği
+
+OCCT XCAF tek köklü montajın ürünlerini, alt montajlarını ve yerel dönüşümlerini okur. Her yaprak bir katı içermelidir. Dünya koordinatlarındaki kütle merkezi (0.0001 mm eşik) ve hacim ile B-Rep katısına tekil eşleme aranır. Aynı merkez ve hacme sahip birden fazla aday, tekrar eden kimlik veya desteklenmeyen ağaç düzenlemeyi durdurur. Ağaç 48 düzey ve 10.000 düğümle sınırlıdır.
+
+Kimlik, parça tanımının her yerleşimi için ayrıdır. İlk okumada ürün ve örnek adlarının tam yolu ile 0.00001 mm çözünürlükte dünya kütle merkezinden 128 bitlik bir tanımlayıcı türetilir. Web Crypto için HTTPS veya localhost gerekir. Düzenlemede seçili katı kendi yerel koordinat sistemine döndürülür. AP242 yazıcısı ürün ağacını ve yerleşimleri yeniden oluşturur, bileşen adının sonuna `__STC_` ve 32 onaltılık basamak ekler. Yeniden açıldığında gövde kimlikleri, ağaç, katı sayısı, hacimler ve sınır kutuları denetlenir. Bu kimlik yetkilendirme amacıyla kullanılmaz.
+
+Komut geçmişindeki `occurrence` varsa eski sıra numarasından önce çözülür. Kimlik bulunmadığında işlem durur. Dosya değişiminde tüm kimlikler eşleşirse görünüm kullanıcı onayıyla aktarılır. Geçmiş kendiliğinden başka projeye taşınmaz. Özgün baytlar değişiklik yapılmadan kaydedilebilir. Düzenleme sonrası renkler, PMI, ortak prototiplerin paylaşımı ve tüm üretici üst verileri garanti edilmez. Harici program kimlik son ekini kaldırır ve yolu veya merkezi değiştirirse eşleşme kaybolabilir.
