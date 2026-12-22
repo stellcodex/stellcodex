@@ -1,7 +1,14 @@
+import { views, type ViewRequest } from "./Tools";
 import type { PlateAction } from "./history";
 import { meshEdges } from "../core-engine/validators/solid_gate";
 import { Canvas } from "@react-three/fiber";
-import { Line, Bounds, OrbitControls, Edges } from "@react-three/drei";
+import {
+  Line,
+  Bounds,
+  useBounds,
+  OrbitControls,
+  Edges,
+} from "@react-three/drei";
 import FaceArrow from "./FaceArrow";
 import type { Topology, Group } from "../core-engine/io/triangles";
 import {
@@ -48,7 +55,25 @@ export function plate(m: Model) {
     .rotateX(-Math.PI / 2)
     .center();
 }
+function CameraView({ request }: { request?: ViewRequest }) {
+  const bounds = useBounds();
+  useEffect(() => {
+    if (!request) return;
+    const { center, distance } = bounds.refresh().clip().getSize();
+    if (!request.direction) {
+      bounds.fit();
+      return;
+    }
+    const axis = new Vector3(...views[request.direction]).normalize();
+    bounds
+      .moveTo(axis.multiplyScalar(distance).add(center))
+      .lookAt({ target: center });
+  }, [request, bounds]);
+  return null;
+}
+
 export default function Viewport3D({
+  cameraView,
   model,
   geometry,
   select,
@@ -61,6 +86,7 @@ export default function Viewport3D({
   target,
   onTarget,
 }: {
+  cameraView?: ViewRequest;
   model: Model;
   geometry?: BufferGeometry;
   select: (v: boolean) => void;
@@ -119,6 +145,7 @@ export default function Viewport3D({
         <directionalLight position={[3, 7, 2]} intensity={2} />
         <OrbitControls makeDefault />
         <Bounds key={geometry?.uuid ?? "plate"} fit clip observe margin={1.45}>
+          <CameraView request={cameraView} />
           <mesh
             key={multi ? "assembly" : "part"}
             geometry={visible}

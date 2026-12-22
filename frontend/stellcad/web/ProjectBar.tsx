@@ -286,27 +286,31 @@ export default function ProjectBar({
   const w = current?.workflow;
   return (
     <section className="projects">
-      <select
-        aria-label="Kayıtlı projeler"
-        disabled={blocked}
-        value={target}
-        onChange={(e) => select(e.target.value)}
-      >
-        <option value="">Kayıtlı projeler</option>
-        {items.map((r) => (
-          <option key={r.id} value={r.id}>
-            {r.name} · v{r.revision} · {r.id.slice(-6)}
-          </option>
-        ))}
-      </select>
-      <button
-        disabled={blocked || !target}
-        onClick={() => {
-          if (canReplace(dirty)) void work(open);
-        }}
-      >
-        Kaydı aç
-      </button>
+      {items.length > 0 && (
+        <>
+          <select
+            aria-label="Kayıtlı projeler"
+            disabled={blocked}
+            value={target}
+            onChange={(e) => select(e.target.value)}
+          >
+            <option value="">Kayıtlı projeler</option>
+            {items.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name} · v{r.revision} · {r.id.slice(-6)}
+              </option>
+            ))}
+          </select>
+          <button
+            disabled={blocked || !target}
+            onClick={() => {
+              if (canReplace(dirty)) void work(open);
+            }}
+          >
+            Kaydı aç
+          </button>
+        </>
+      )}
       {current ? (
         <strong>
           {current.name} · v{current.revision}
@@ -341,28 +345,32 @@ export default function ProjectBar({
         {current ? "Sürümü kaydet" : "Projeyi kaydet"}
       </button>
       {current && (
-        <button
-          aria-pressed={auto}
-          disabled={blocked}
-          onClick={() => {
-            enable(!auto);
-            fail("");
-          }}
-        >
-          Otomatik kayıt {auto ? "açık" : "kapalı"}
-        </button>
-      )}
-      {current && (
-        <button
-          disabled={blocked}
-          onClick={() => {
-            rename(current.name);
-            update(undefined);
-            select("");
-          }}
-        >
-          Kopya oluştur
-        </button>
+        <details className="cad-options">
+          <summary>Seçenekler</summary>
+          <div>
+            {" "}
+            <button
+              aria-pressed={auto}
+              disabled={blocked}
+              onClick={() => {
+                enable(!auto);
+                fail("");
+              }}
+            >
+              Otomatik kayıt {auto ? "açık" : "kapalı"}
+            </button>
+            <button
+              disabled={blocked}
+              onClick={() => {
+                rename(current.name);
+                update(undefined);
+                select("");
+              }}
+            >
+              Kopya oluştur
+            </button>
+          </div>
+        </details>
       )}
       {current &&
         (w ? (

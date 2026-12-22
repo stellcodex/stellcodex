@@ -1,3 +1,4 @@
+import { Icon } from "./Tools";
 import { useState, type ReactNode } from "react";
 import type { AssemblyTree, Occurrence } from "../core-engine/io/stepTree";
 export default function FeatureSidebar({
@@ -77,12 +78,17 @@ export default function FeatureSidebar({
     );
   }
   return (
-    <aside>
+    <aside aria-label="İşlem ağacı">
+      <div className="cad-root">
+        <Icon name="cube" />
+        <strong>{name}</strong>
+      </div>
       <details open>
-        <summary>Gövdeler</summary>
+        <summary>
+          Gövdeler <small>{solids?.length ?? 1}</small>
+        </summary>
         {solids ? (
           <>
-            <strong>{name}</strong>
             {assemblyWarning && (
               <small role="alert">
                 Montaj eşleşmedi. Gövde düzenleme kapalı.
@@ -101,9 +107,12 @@ export default function FeatureSidebar({
         )}
       </details>
       <details open>
-        <summary>İşlem Geçmişi</summary>
+        <summary>
+          İşlem Geçmişi <small>{history.length}</small>
+        </summary>
         {history.map((label, i) => (
-          <p key={i}>
+          <p key={i} className="cad-node">
+            <Icon name={i ? "step" : "cube"} />
             {i + 1} · {label}
             {parameters[i] != null && (
               <button

@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Group } from "../core-engine/io/triangles";
 import Viewport3D, { type Model } from "./Viewport3D";
 import FeatureSidebar from "./FeatureSidebar";
@@ -20,8 +20,13 @@ import {
   profiles,
   type Material,
 } from "../core-engine/validators/tolerance_engine";
+import { Icon, views, type ViewRequest } from "./Tools";
 import "./cad.css";
 export default function StellCadApp() {
+  useEffect(() => {
+    if (window.matchMedia("(max-width:760px)").matches) toggle(false);
+  }, []);
+  const [cameraView, orient] = useState<ViewRequest>();
   const [current, update] = useState<Saved>();
   const sample = useRef<Saved | undefined>(undefined);
   const [steps, setSteps] = useState<Model[]>([
@@ -184,13 +189,104 @@ export default function StellCadApp() {
   return (
     <main className="stellcad">
       <header>
-        <button aria-label="Panel" onClick={() => toggle(!open)}>
-          ☰
+        <button
+          aria-label="Panel"
+          title="İşlem ağacı"
+          aria-expanded={open}
+          onClick={() => toggle(!open)}
+        >
+          <Icon name="tree" />
         </button>
         <strong>
           STELL<span>CAD</span>
         </strong>
-        <small>Teknik önizleme</small>
+        <div className="cad-group">
+          {" "}
+          <button
+            title="Geri al"
+            aria-label="Geri al"
+            disabled={busy || pending || !!file || !i}
+            onClick={() => {
+              set(null);
+              go(i - 1);
+            }}
+          >
+            <Icon name="undo" />
+          </button>
+          <button
+            title="Yinele"
+            aria-label="Yinele"
+            disabled={busy || pending || !!file || i === steps.length - 1}
+            onClick={() => {
+              set(null);
+              go(i + 1);
+            }}
+          >
+            <Icon name="redo" />
+          </button>
+        </div>
+        <div className="cad-group">
+          <button disabled={busy || pending} onClick={() => pick(!file)}>
+            <Icon name="select" />
+            Seç
+          </button>
+          <button
+            disabled={busy || pending}
+            onClick={() => {
+              pick(false);
+              draw("solid");
+            }}
+          >
+            <Icon name="draw" />
+            Çiz
+          </button>
+          <button
+            disabled={busy || pending}
+            onClick={() => {
+              pick(false);
+              draw("surface");
+            }}
+          >
+            <Icon name="surface" />
+            Yüzey
+          </button>
+          {file && !file.result.editable && (
+            <button onClick={() => save(file)}>
+              İndir · {file.result.format.toUpperCase()}
+            </button>
+          )}
+          {file && !file.result.editable && (
+            <button disabled={busy || pending} onClick={convert}>
+              Sew/Kapat
+            </button>
+          )}
+        </div>
+        <button
+          title="Ekrana sığdır"
+          aria-label="Ekrana sığdır"
+          disabled={!!sketch}
+          onClick={() => orient({})}
+        >
+          <Icon name="fit" />
+        </button>
+        <label className="cad-view">
+          <Icon name="cube" />
+          <select
+            aria-label="Görünüm"
+            disabled={!!sketch}
+            value=""
+            onChange={(e) =>
+              orient({ direction: e.target.value as keyof typeof views })
+            }
+          >
+            <option value="" disabled>
+              Görünüm
+            </option>
+            {Object.keys(views).map((v) => (
+              <option key={v}>{v}</option>
+            ))}
+          </select>
+        </label>
         {file && (
           <button
             disabled={busy || pending}
@@ -207,8 +303,18 @@ export default function StellCadApp() {
             Örneğe dön
           </button>
         )}
-        <label>
-          {busy ? "Okunuyor…" : "Dosya aç ↗"}
+        <label
+          className="cad-open"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              e.currentTarget.querySelector("input")?.click();
+            }
+          }}
+        >
+          <Icon name="open" />
+          {busy ? "Okunuyor…" : "Dosya aç"}
           <input
             hidden
             disabled={busy || pending}
@@ -269,48 +375,41 @@ export default function StellCadApp() {
           />
         </label>
       </header>
-      <ProjectBar
-        dirty={dirty}
-        view={savedView}
-        current={current}
-        update={update}
-        body={file}
-        steps={activeSteps}
-        material={material}
-        blocked={busy || pending}
-        wait={wait}
-        warn={warn}
-        restore={(s, doc) => {
-          if (!file && doc) sample.current = current;
-          load(doc);
-          setView(
-            doc && s.view
-              ? {
-                  source: doc.source,
-                  active: s.view.active ?? undefined,
-                  hidden: s.view.hidden,
-                }
-              : undefined,
-          );
-          update(s);
-          pick(false);
-          change(s.material);
-          if (s.steps) {
-            setSteps(s.steps);
-            go(s.steps.length - 1);
-          }
-        }}
-      />
-      {error && <section role="alert">{error}</section>}
-      {file && (
-        <ConvertStrip
-          convert={convert}
-          busy={busy || pending}
-          file={file}
+      <div className="cad-document">
+        <ProjectBar
+          dirty={dirty}
+          view={savedView}
+          current={current}
+          update={update}
+          body={file}
+          steps={activeSteps}
           material={material}
-          change={change}
+          blocked={busy || pending}
+          wait={wait}
+          warn={warn}
+          restore={(s, doc) => {
+            if (!file && doc) sample.current = current;
+            load(doc);
+            setView(
+              doc && s.view
+                ? {
+                    source: doc.source,
+                    active: s.view.active ?? undefined,
+                    hidden: s.view.hidden,
+                  }
+                : undefined,
+            );
+            update(s);
+            pick(false);
+            change(s.material);
+            if (s.steps) {
+              setSteps(s.steps);
+              go(s.steps.length - 1);
+            }
+          }}
         />
-      )}
+      </div>
+      {error && <section role="alert">{error}</section>}
       {!target && operations}
       <article>
         {open && (
@@ -338,7 +437,11 @@ export default function StellCadApp() {
             active={active}
             hidden={hidden}
             changeSolid={changeSolid}
-            select={() => pick(true)}
+            select={() => {
+              if (busy || pending) return;
+              pick(true);
+              if (window.matchMedia("(max-width:760px)").matches) toggle(false);
+            }}
             history={
               file ? file.history : steps.slice(0, i + 1).map((s) => s.label)
             }
@@ -379,6 +482,7 @@ export default function StellCadApp() {
             </nav>
           )}
           <Viewport3D
+            cameraView={cameraView}
             model={
               platePreview?.[i] ??
               (height === null ? model : { ...model, height })
@@ -465,7 +569,7 @@ export default function StellCadApp() {
                         disabled={c === model.corner}
                         onClick={() => commit(c as PlateAction, 5)}
                       >
-                        {c}
+                        {c === "Fillet" ? "Radyüs" : "Pah"}
                       </button>
                     ))}
                     <button
@@ -542,63 +646,27 @@ export default function StellCadApp() {
           </output>
         </div>
       </article>
+      {file && (
+        <ConvertStrip
+          convert={convert}
+          busy={busy || pending}
+          file={file}
+          material={material}
+          change={change}
+        />
+      )}
       <footer>
-        <button onClick={() => pick(true)}>Seç</button>
-        <button
-          disabled={busy || pending}
-          onClick={() => {
-            pick(false);
-            draw("solid");
-          }}
-        >
-          Çiz
-        </button>
-        <button
-          disabled={busy || pending}
-          onClick={() => {
-            pick(false);
-            draw("surface");
-          }}
-        >
-          Yüzey
-        </button>
-        {file && !file.result.editable && (
-          <button onClick={() => save(file)}>
-            İndir · {file.result.format.toUpperCase()}
-          </button>
-        )}
-        <button
-          disabled={!file || file.result.editable || busy || pending}
-          onClick={convert}
-        >
-          Sew/Kapat
-        </button>
-        {["Katı", "Ölçü"].map((t) => (
-          <button key={t} title="Çekirdek bağlantısı bekleniyor" disabled>
-            {t}
-          </button>
-        ))}
+        <span>
+          {sketch
+            ? "Çizim"
+            : target
+              ? "Seçili geometri"
+              : (file?.name ?? "Plaka")}
+        </span>
         <b>
           Tolerans ±{min.toFixed(2)} – {max.toFixed(2)} mm
         </b>
-        <button
-          disabled={busy || pending || !!file || !i}
-          onClick={() => {
-            set(null);
-            go(i - 1);
-          }}
-        >
-          ↶ Undo
-        </button>
-        <button
-          disabled={busy || pending || !!file || i === steps.length - 1}
-          onClick={() => {
-            set(null);
-            go(i + 1);
-          }}
-        >
-          ↷ Redo
-        </button>
+        <span>mm</span>
       </footer>
     </main>
   );

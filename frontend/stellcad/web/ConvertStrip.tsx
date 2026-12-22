@@ -17,8 +17,8 @@ export default function ConvertStrip({
   change: (v: Material) => void;
 }) {
   return (
-    <section>
-      <strong>STELLO-CONVERT ENGINE</strong>
+    <section className="cad-convert">
+      <strong>Dönüştür</strong>
       <button
         disabled={
           busy ||

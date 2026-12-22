@@ -117,12 +117,12 @@ export default function Operations({
                   <>
                     <option value="Pull">Çek</option>
                     <option value="Push">İt</option>
-                    <option>Extrude</option>
-                    <option>Shell</option>
+                    <option value="Extrude">Ekstrüzyon</option>
+                    <option value="Shell">Kabuk</option>
                   </>
                 )}
-                <option>Fillet</option>
-                <option>Chamfer</option>
+                <option value="Fillet">Radyüs</option>
+                <option value="Chamfer">Pah</option>
               </>
             )}
           </select>
