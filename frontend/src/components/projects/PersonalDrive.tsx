@@ -1727,6 +1727,9 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
       )}
       <footer className="flex flex-wrap items-center gap-3 border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
         <span>{visible.length} öğe</span>
+        <Link href="/projects/profile" className="text-blue-700 underline">
+          Profil ve portföy
+        </Link>
         <Link className="text-blue-700 underline" href="/araclar">
           Yüklemeden aç
         </Link>

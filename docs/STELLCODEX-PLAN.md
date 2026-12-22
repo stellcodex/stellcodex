@@ -56,3 +56,9 @@ Her grupta en çok 30 dosya, toplam giriş ve toplam çıktı için ayrı ayrı 
 Diskim yüklemesinde ve yeni paylaşım oluştururken yerel YARA kuralları, EICAR kontrolü ve dosya politikası uygulanır. ZIP tabanlı içerikte iç içe en çok üç arşiv katmanı, toplam 1500 girdi ve 50 MiB açılmış veri sınırı vardır. ZIP dışındaki arşivlerin içeriği bu katmanda açılmaz. Kural kümesi sınırlıdır ve otomatik güncellenen tam antivirüs sağlanmaz. Dosyalar harici tarama servisine gönderilmez.
 
 Tek indirmeli bağlantıda ilk özgün içerik talebi sunucuda hakkı tüketir. Kesintide yeni bağlantı gerekir. Sayfayı açmak hakkı kullanmaz. Toplu paylaşımda her dosyanın ayrı hakkı vardır. 3D önizleme izni özgün dosyayı engeller, görüntüleme verilerinin kopyalanmasını engellemez.
+
+## Yedinci uygulama dilimi
+
+Tekli ve toplu paylaşımda isteğe bağlı parola. bcrypt özeti, bağlantı başına beş dakikada sekiz hatalı deneme sınırı ve 15 dakikalık güvenli tarayıcı izni. Dosya sahibi en son 50 paylaşım olayını görebilir. Olaylar istekleri gösterir, tamamlanan indirmeleri veya tekil ziyaretçi sayılarını ölçmez.
+
+Diskim üzerinden profil ve portföy düzenlenir. Varsayılan görünürlük özeldir. Yayımlanan profilde sadece seçilen etkin süreli bağlantılar ve profil alanları listelenir. Dosya adları portföyde herkese açıktır. Parola ve özgün indirme izinleri korunur. Tek indirmelik bağlantılar hariçtir. Portföyü kapatmak bağlantıları iptal etmez.

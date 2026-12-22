@@ -15,6 +15,7 @@ from app.api.v1.routes.orchestrator import router as orchestrator_router
 from app.api.v1.routes.approvals import router as approvals_router
 from app.api.v1.routes.product import router as product_router
 from app.api.v1.routes.share import router as share_router
+from app.api.v1.routes.showcase import router as showcase_router
 from app.api.v1.routes.dfm import router as dfm_router
 from app.api.v1.routes.library import router as library_router
 from app.api.v1.routes.platform_contract import router as platform_contract_router
@@ -41,6 +42,7 @@ api_router.include_router(approvals_router, tags=["approvals"])
 api_router.include_router(dfm_router, tags=["dfm"])
 api_router.include_router(product_router, tags=["product"])
 api_router.include_router(share_router, tags=["share"])
+api_router.include_router(showcase_router)
 api_router.include_router(library_router, tags=["library"])
 api_router.include_router(quotes_router, prefix="/quotes", tags=["quotes"])
 api_router.include_router(admin_router, tags=["admin"])
