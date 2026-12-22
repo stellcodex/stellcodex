@@ -4,7 +4,7 @@ import os
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -12,9 +12,10 @@ from app.core.ids import format_scx_file_id, normalize_scx_file_id
 from app.db.session import get_db
 from app.models.file import UploadFile as UploadFileModel
 from app.models.user import User
-from app.security.deps import Principal, get_current_principal, require_role
+from app.security.deps import Principal, get_current_principal, require_role, _get_request_token
 from app.services.auth_access import normalize_email, user_is_active
 from app.services.stell_ai_client import proxy_stell_ai
+from app.services.owner_chat_gateway import request_owner_chat
 from app.services.tenants import ensure_owner_tenant_id
 
 router = APIRouter(prefix="/stell-ai", tags=["stell-ai"])
@@ -442,6 +443,7 @@ def _require_platform_owner(db: Session, principal: Principal) -> None:
 @router.post("/owner-chat")
 def owner_chat(
     data: OwnerChatIn,
+    request: Request,
     db: Session = Depends(get_db),
     principal: Principal = Depends(require_role("admin")),
 ):
@@ -455,7 +457,7 @@ def owner_chat(
         "allow_tools": False, "requested_tools": [],
     })
     try:
-        result = proxy_stell_ai(path="/chat", method="POST", payload=payload, timeout=60)
+        result = request_owner_chat(_get_request_token(request), payload)
     except HTTPException as exc:
         raise HTTPException(status_code=503, detail="Stell AI conversation engine unavailable") from exc
     if not isinstance(result, dict):

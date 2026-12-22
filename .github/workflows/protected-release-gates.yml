@@ -63,6 +63,10 @@ jobs:
             backend/tests/test_hybrid_v1_geometry_merge_policy.py \
             backend/tests/test_owner_dashboard_chat.py
 
+      - name: Test AWS owner chat gateway
+        if: steps.backend_changes.outputs.changed == 'true'
+        run: python -m unittest discover -s ops/owner-chat -p 'test_*.py' -v
+
   frontend-release-gate:
     name: frontend-release-gate
     runs-on: ubuntu-latest
