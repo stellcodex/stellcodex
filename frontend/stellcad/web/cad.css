@@ -1,0 +1,103 @@
+.stellcad {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: white;
+  color: #19314b;
+  font: 14px system-ui;
+}
+.stellcad :is(header, footer, section, nav) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  background: white;
+  border: 1px solid #dce4ef;
+  overflow: auto;
+  white-space: nowrap;
+}
+.stellcad strong {
+  letter-spacing: 1px;
+  color: #115abd;
+}
+.stellcad strong span,
+.stellcad .arrow {
+  color: #e96a10;
+}
+.stellcad :is(button, label, select, input) {
+  padding: 8px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.stellcad :is(button:hover, label, select) {
+  background: #edf5ff;
+  color: #165bbb;
+}
+.stellcad button:disabled {
+  color: #8795a8;
+  background: white;
+  cursor: default;
+}
+.stellcad :is(label, b) {
+  margin-left: auto;
+}
+.stellcad article {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.stellcad aside {
+  width: clamp(165px, 15%, 290px);
+  padding: 16px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  border-right: 1px solid #dce4ef;
+}
+.stellcad summary {
+  font-weight: 600;
+  margin: 16px 0;
+  cursor: pointer;
+}
+.stellcad p {
+  margin: 12px 0;
+  color: #506680;
+}
+.stellcad .scene {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  background: radial-gradient(#dce5ef 1px, transparent 1px) 0 0/22px 22px
+    #f8fafc;
+}
+.stellcad :is(nav, output) {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 12px;
+  box-shadow: 0 6px 24px #20467214;
+  max-width: 96%;
+}
+.stellcad nav {
+  top: 10%;
+}
+.stellcad output {
+  bottom: 5%;
+  background: white;
+  padding: 10px 16px;
+}
+.stellcad .arrow {
+  touch-action: none;
+  font-size: 24px;
+  cursor: ns-resize;
+}
+.stellcad input[type="number"] {
+  width: 90px;
+  border: 1px solid #2677ef;
+}
+.stellcad .check {
+  position: absolute;
+  left: 12px;
+  top: 10px;
+  color: #425d78;
+  pointer-events: none;
+}

@@ -1,0 +1,16 @@
+{
+  "target": "StellWorks",
+  "event": "module.preview",
+  "module": "STELLCAD",
+  "version": "0.1.0-preview.1",
+  "repository": "stellcodex/stellcodex",
+  "route": "/stellcad",
+  "status": "draft",
+  "capabilities": [
+    "plate-preview",
+    "stl-preview",
+    "3mf-preview",
+    "step-preview"
+  ],
+  "productionReady": false
+}
