@@ -50,3 +50,37 @@ export async function getAdminFiles() {
   });
   return payload.items;
 }
+
+export interface OwnerApproval {
+  id: string;
+  filename: string | null;
+  state_label: string;
+  risk_flags: string[];
+}
+
+export async function getOwnerApprovals() {
+  const payload = await apiJson<{ items: OwnerApproval[] }>("/admin/approvals", { headers: await getAuthHeaders() });
+  return payload.items;
+}
+
+export async function decideOwnerApproval(id: string, action: "approve" | "reject", reason: string) {
+  return apiJson<unknown>(`/admin/approvals/${encodeURIComponent(id)}:${action}`, {
+    method: "POST",
+    headers: await getAuthHeaders({ headers: { "Content-Type": "application/json" } }),
+    body: JSON.stringify({ reason: reason.trim() }),
+  });
+}
+
+export async function sendOwnerStellMessage(message: string, sessionId?: string) {
+  const clean = message.trim();
+  if (!clean || clean.length > 8000) throw new Error("Mesaj 1–8000 karakter olmalıdır.");
+  const result = await apiJson<{ reply: string; session_id: string }>("/stell-ai/owner-chat", {
+    method: "POST",
+    headers: await getAuthHeaders({ headers: { "Content-Type": "application/json" } }),
+    body: JSON.stringify({ message: clean, session_id: sessionId }),
+  });
+  if (typeof result?.reply !== "string" || !result.reply.trim() || typeof result.session_id !== "string" || !result.session_id.trim()) {
+    throw new Error("Stell AI geçerli bir sohbet yanıtı döndürmedi.");
+  }
+  return result;
+}

@@ -19,6 +19,7 @@ export const appShellRootClassName = "min-h-screen bg-white text-[var(--foregrou
 export interface AppShellProps {
   children: React.ReactNode;
   session: SessionUser;
+  ownerAdmin?: boolean;
 }
 
 function MobileNavigation({ pathname, showAdmin }: { pathname: string; showAdmin: boolean }) {
@@ -38,7 +39,7 @@ function MobileNavigation({ pathname, showAdmin }: { pathname: string; showAdmin
   );
 }
 
-export function AppShell({ children, session }: AppShellProps) {
+export function AppShell({ children, session, ownerAdmin = false }: AppShellProps) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const collapsed = useUiStore((state) => state.sidebarCollapsed);
@@ -62,6 +63,8 @@ export function AppShell({ children, session }: AppShellProps) {
       window.removeEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired);
     };
   }, [pathname, searchParams]);
+
+  if (ownerAdmin && pathname === "/dashboard") return <>{children}</>;
 
   return (
     <div className={appShellRootClassName} data-sidebar-state={collapsed ? "collapsed" : "expanded"}>

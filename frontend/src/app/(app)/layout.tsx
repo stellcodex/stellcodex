@@ -1,3 +1,4 @@
+import { canOpenOwnerAdministration } from "@/lib/admin/owner-access";
 import { AppShell } from "@/components/shell/AppShell";
 import { RouteErrorState } from "@/components/states/RouteErrorState";
 import { mapSessionUser } from "@/lib/mappers/authMappers";
@@ -18,5 +19,5 @@ export default async function ProductLayout({ children }: { children: React.Reac
     );
   }
 
-  return <AppShell session={user}>{children}</AppShell>;
+  return <AppShell session={user} ownerAdmin={canOpenOwnerAdministration(session, process.env.STELLCODEX_PLATFORM_OWNER_EMAIL)}>{children}</AppShell>;
 }
