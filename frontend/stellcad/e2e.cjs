@@ -373,6 +373,72 @@ async function run() {
     assert.equal(await partButton(1).getAttribute("title"), "3200.000 mm³");
     assert.equal(await partButton(2).getAttribute("title"), "2917.257 mm³");
     console.log("PASS multi-solid STEP pick, hide, isolate, save and replay");
+    assert.deepEqual(pairEdit.view, { count: 2, active: 1, hidden: [0] });
+    for (const [filename, count] of [
+      ["dm1-oc-214.stp", 7],
+      ["as1-tu-203.stp", 18],
+    ]) {
+      const path = join(
+        __dirname,
+        "../node_modules/occt-import-js/test/testfiles/cax-if",
+        filename,
+      );
+      await input.setInputFiles(path);
+      await partButton(count).waitFor();
+      assert.equal(await page.locator(".solid-row").count(), count);
+      const volume = await output.textContent();
+      await click("Gövde 1 gizle");
+      await click("[S] Gövde " + count);
+      const initial = await persist("CAx-IF " + filename + " " + Date.now());
+      assert.deepEqual(initial.view, { count, active: count - 1, hidden: [0] });
+      const savedView = page.waitForResponse(post);
+      await click("Gövde " + count + " gizle");
+      await click("[S] Gövde 2");
+      const response = await savedView;
+      assert.equal(response.status(), 201);
+      const latest = await response.json();
+      assert.equal(latest.parent, initial.id);
+      assert.deepEqual(latest.view, {
+        count,
+        active: 1,
+        hidden: [0, count - 1],
+      });
+      assert.equal(latest.volume, initial.volume);
+      assert.deepEqual(latest.history, initial.history);
+      assert.deepEqual(
+        await (
+          await context.request.get(saves + "/" + latest.id + "/content")
+        ).body(),
+        require("node:fs").readFileSync(path),
+      );
+      await page
+        .locator(".projects strong")
+        .filter({ hasText: "Kaydedildi" })
+        .waitFor();
+      assert.ok((await context.request.post("/api/v1/auth/logout")).ok());
+      await requireLogin();
+      await signIn();
+      await reopen(latest.id);
+      assert.equal(await output.textContent(), volume);
+      assert.ok(await partButton(1).isDisabled());
+      assert.ok(await partButton(count).isDisabled());
+      assert.equal(await partButton(2).getAttribute("aria-pressed"), "true");
+      await reopen(initial.id);
+      assert.ok(await partButton(1).isDisabled());
+      assert.equal(
+        await partButton(count).getAttribute("aria-pressed"),
+        "true",
+      );
+      assert.equal(await partButton(2).getAttribute("aria-pressed"), "false");
+      console.log(
+        "PASS CAx-IF",
+        filename,
+        count,
+        "solids",
+        volume,
+        "view autosave, bytes, re-login and old revision",
+      );
+    }
     assert.ok((await context.request.post("/api/v1/auth/logout")).ok());
     await requireLogin();
     assert.deepEqual(errors, []);

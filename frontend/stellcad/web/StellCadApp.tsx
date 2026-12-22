@@ -79,7 +79,15 @@ export default function StellCadApp() {
         : invisible.filter((n) => n !== index),
     });
   }
-  const dirty = changed(current, file, activeSteps, material);
+  const savedView = solids
+    ? {
+        count: solids.length,
+        active: active ?? null,
+        hidden: [...(hidden ?? [])].sort((a, b) => a - b),
+      }
+    : undefined;
+  const dirty = changed(current, file, activeSteps, material, savedView);
+  const [replaySolid, setReplaySolid] = useState<number>();
   const [sketch, draw] = useState<"solid" | "surface">();
   const [newBody, stage] = useState<DocumentBody>();
   const pending =
@@ -120,11 +128,7 @@ export default function StellCadApp() {
           const rebuilt = await rebuild(file, f.action, value, index);
           if (solids) {
             pick(false);
-            setView({
-              source: file.source,
-              active: f.solid ?? undefined,
-              hidden: [],
-            });
+            setReplaySolid(f.solid ?? undefined);
           }
           preview(rebuilt);
         }
@@ -168,7 +172,10 @@ export default function StellCadApp() {
         pick(false);
       }}
       candidate={candidate}
-      preview={preview}
+      preview={(doc) => {
+        setReplaySolid(undefined);
+        preview(doc);
+      }}
       busy={busy}
       wait={wait}
       warn={warn}
@@ -235,6 +242,7 @@ export default function StellCadApp() {
       </header>
       <ProjectBar
         dirty={dirty}
+        view={savedView}
         current={current}
         update={update}
         body={file}
@@ -246,6 +254,15 @@ export default function StellCadApp() {
         restore={(s, doc) => {
           if (!file && doc) sample.current = current;
           load(doc);
+          setView(
+            doc && s.view
+              ? {
+                  source: doc.source,
+                  active: s.view.active ?? undefined,
+                  hidden: s.view.hidden,
+                }
+              : undefined,
+          );
           update(s);
           pick(false);
           change(s.material);
@@ -348,8 +365,20 @@ export default function StellCadApp() {
               choose(mm < 0 ? "Push" : "Pull");
               setSize(Math.abs(mm));
             }}
-            active={newBody ? undefined : active}
-            hidden={newBody ? undefined : hidden}
+            active={
+              newBody
+                ? undefined
+                : candidate && replaySolid != null
+                  ? replaySolid
+                  : active
+            }
+            hidden={
+              newBody
+                ? undefined
+                : candidate && replaySolid != null
+                  ? hidden?.filter((i) => i !== replaySolid)
+                  : hidden
+            }
             topology={
               newBody ? undefined : (candidate ?? file)?.result.topology
             }

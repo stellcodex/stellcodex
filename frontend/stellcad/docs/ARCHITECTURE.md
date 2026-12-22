@@ -34,6 +34,12 @@ Komutun target alanı şekil türünü, eğri veya yüzey türünü, sınır kut
 
 ### Çok gövdeli STEP
 
-OCCT yüz, kenar ve köşe sahiplerini ancestorsIndexed ile belirler. Görünür yüz grupları özgün üçgen ofsetlerini korur. Gizlenen gövdenin grupları çizimden ve ışınla seçimden çıkarılır. Görünüm durumu belge kaynağıyla sınırlıdır. Kayıt, indirme ve hacim toplam belge üzerinden hesaplanır.
+OCCT yüz, kenar ve köşe sahiplerini ancestorsIndexed ile belirler. Görünür yüz grupları özgün üçgen ofsetlerini korur. Gizlenen gövdenin grupları çizimden ve ışınla seçimden çıkarılır. Görünüm belgenin kayıtlı sürümüne bağlıdır. Kayıt, indirme ve hacim toplam belge üzerinden hesaplanır.
 
 Yeni çok katılı işlemler sıfır tabanlı solid alanını geçmişe kaydeder. Eski komutlar alan yoksa özgün belge kapsamıyla tekrarlanır. Çekirdek önce yalnız seçilen katıda yerel hedefi çözer. Tek geçerli kapalı katı üretmeyen işlemler reddedilir. OCCT diğer katıları değiştirmeden aynı sırayla bir bileşik oluşturur. STEP yeniden açılır ve her katının hacmi ve sınır kutusu sırasıyla kontrol edilir. Bu kontrol farklı dosyalar arasında kalıcı kimlik sağlamaz. Montaj hiyerarşisi ve ürün üst verileri korunmaz.
+
+### Kalıcı STEP görünümü
+
+Çok katılı STEP kayıtları isteğe bağlı `view` alanında katı sayısını (`count`), seçili katının sıfır tabanlı sıra numarasını (`active`, seçim yoksa `null`) ve gizli sıra numaralarını (`hidden`) tutar. Eski kayıtlar tüm gövdeleri görünür ve seçimsiz açar. Kayıt API'si yinelenen ve aralık dışındaki değerleri ve gizlenen katının seçilmesini reddeder. İstemci görünümü uygulamadan önce yeniden okunan STEP katı sayısını doğrular. Görünüm değişikliği de sürüm oluşturur. Dosya, geçmiş ve üretim onayı kuralları aynı kalır.
+
+`e2e.cjs` kilitli occt-import-js paketindeki CAx-IF örneklerini kullanır. `dm1-oc-214.stp` L braket, cıvata ve somunlardan oluşan 7 katılı montajdır. `as1-tu-203.stp` çubuk alt montajı içeren 18 katılı örnektir. Testler görünüm kaydından sonra dosya baytlarını karşılaştırır, oturumu yeniler ve iki sürümün seçim ve gizleme durumlarını ayrı ayrı denetler.

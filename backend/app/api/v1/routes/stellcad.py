@@ -2,7 +2,7 @@
 
 import logging
 import math
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
@@ -62,7 +62,17 @@ class Plate(BaseModel):
     label: str = Field(max_length=200)
 
 
+SolidIndex = Annotated[int, Field(strict=True, ge=0, lt=10000)]
+
+
+class SolidView(BaseModel):
+    count: int = Field(strict=True, ge=2, le=10000)
+    active: SolidIndex | None = None
+    hidden: list[SolidIndex] = Field(max_length=10000)
+
+
 class Snapshot(BaseModel):
+    view: SolidView | None = None
     name: str = Field(min_length=1, max_length=120)
     parent: str | None = Field(default=None, pattern=r"^scx_[a-f0-9-]{36}$")
     material: Literal["Rijit", "Sert", "Esnek"]
@@ -211,6 +221,18 @@ def save(
         filename,
         infer_mime_from_bytes(data[:8192], filename),
     )
+    if state.view is not None:
+        view = state.view
+        if (
+            ext not in ("step", "stp")
+            or len(set(view.hidden)) != len(view.hidden)
+            or any(index >= view.count for index in view.hidden)
+            or (
+                view.active is not None
+                and (view.active >= view.count or view.active in view.hidden)
+            )
+        ):
+            raise HTTPException(422, "Geçersiz gövde görünümü")
     if state.steps and (
         ext != "stl" or [step.label for step in state.steps] != state.history
     ):

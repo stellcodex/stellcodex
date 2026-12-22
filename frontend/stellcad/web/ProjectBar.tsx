@@ -8,7 +8,16 @@ import type { Material } from "../core-engine/validators/tolerance_engine";
 
 const root = "/api/v1/stellcad/saves";
 type Summary = { id: string; name: string; revision: number };
+export type SolidView = {
+  count: number;
+  active: number | null;
+  hidden: number[];
+};
+function viewKey(view?: SolidView | null) {
+  return JSON.stringify([view?.active ?? null, view?.hidden ?? []]);
+}
 export type Saved = Summary & {
+  view?: SolidView | null;
   features?: Feature[];
   filename: string;
   steps: Model[] | null;
@@ -68,7 +77,9 @@ export function changed(
   body: DocumentBody | undefined,
   steps: Model[],
   material: Material,
+  view?: SolidView,
 ) {
+  if (viewKey(view) !== viewKey(current?.view)) return true;
   if (!current)
     return body ? body.generated || body.features.length > 0 : steps.length > 1;
   if (material !== current.material) return true;
@@ -96,6 +107,7 @@ export function changed(
 
 export default function ProjectBar({
   dirty,
+  view,
   current,
   update,
   body,
@@ -107,6 +119,7 @@ export default function ProjectBar({
   warn,
 }: {
   dirty: boolean;
+  view?: SolidView;
   current?: Saved;
   update: (item?: Saved) => void;
   body?: DocumentBody;
@@ -166,6 +179,7 @@ export default function ProjectBar({
       JSON.stringify({
         name: current?.name || name.trim(),
         parent: current?.id,
+        view,
         material,
         features: body?.features ?? [],
         history: body?.history ?? steps.map((s) => s.label),
@@ -200,6 +214,22 @@ export default function ProjectBar({
       await request("/" + target + "/content")
     ).arrayBuffer();
     const doc = await openBody(new File([bytes], s.filename));
+    if (s.view) {
+      const { count, active, hidden } = s.view;
+      if (
+        !doc.result.editable ||
+        doc.result.format !== "step" ||
+        doc.result.topology?.solidCount !== count ||
+        count < 2 ||
+        !Array.isArray(hidden) ||
+        new Set(hidden).size !== hidden.length ||
+        (active != null && hidden.includes(active)) ||
+        [...hidden, ...(active == null ? [] : [active])].some(
+          (i) => !Number.isInteger(i) || i < 0 || i >= count,
+        )
+      )
+        throw Error("Kayıtlı görünüm STEP gövdeleriyle eşleşmiyor");
+    }
     const source = s.features?.length
       ? new Uint8Array(
           await (await request("/" + target + "/source")).arrayBuffer(),
@@ -214,6 +244,7 @@ export default function ProjectBar({
   }
   const key = JSON.stringify([
     current?.id,
+    view,
     material,
     body?.history,
     body?.features,
