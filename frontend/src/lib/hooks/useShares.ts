@@ -42,9 +42,9 @@ export function useShares(fileId?: string) {
     void refresh();
   }, [refresh]);
 
-  async function create(fileIdValue: string, permission: string, expiresInSeconds: number) {
+  async function create(fileIdValue: string, permission: string, expiresInSeconds: number,password?:string) {
     const origin = typeof window !== "undefined" ? window.location.origin : "";
-    const created = await createShare(fileIdValue, permission, expiresInSeconds);
+    const created = await createShare(fileIdValue, permission, expiresInSeconds,password);
     const mapped = mapShareRecord(created, origin, fileIdValue);
     setShares((current) => [mapped, ...current]);
     return mapped;

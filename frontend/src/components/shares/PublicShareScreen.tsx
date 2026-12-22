@@ -55,8 +55,9 @@ export function PublicShareScreen({ token }: PublicShareScreenProps) {
   const [share, setShare] = React.useState<ReturnType<
     typeof mapPublicShareRecord
   > | null>(null);
+  const [warn, tell] = React.useState("");
   const [state, setState] = React.useState<
-    "loading" | "valid" | "expired" | "revoked" | "invalid"
+    "locked" | "loading" | "valid" | "expired" | "revoked" | "invalid"
   >("loading");
 
   React.useEffect(() => {
@@ -78,7 +79,11 @@ export function PublicShareScreen({ token }: PublicShareScreenProps) {
       })
       .catch((caughtError) => {
         if (caughtError instanceof ApiError) {
-          setState(mapPublicShareTerminalState(caughtError.status));
+          setState(
+            caughtError.status === 423
+              ? "locked"
+              : mapPublicShareTerminalState(caughtError.status),
+          );
           return;
         }
         setState("invalid");
@@ -89,6 +94,47 @@ export function PublicShareScreen({ token }: PublicShareScreenProps) {
     };
   }, [token]);
 
+  if (state === "locked")
+    return (
+      <form
+        className="mx-auto mt-16 grid max-w-sm gap-4 rounded-xl border p-6"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const password = new FormData(e.currentTarget).get("password");
+          try {
+            const r = await fetch(
+              "/api/v1/share/" + encodeURIComponent(token) + "/unlock",
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ password }),
+              },
+            );
+            if (r.ok) location.reload();
+            else
+              tell(
+                r.status === 429
+                  ? "5 dakika sonra yeniden deneyin."
+                  : "Parola yanlış veya bağlantı kapalı.",
+              );
+          } catch {
+            tell("Bağlantı kurulamadı.");
+          }
+        }}
+      >
+        <strong>StellCodex · Parolalı paylaşım</strong>
+        <input
+          type="password"
+          name="password"
+          aria-label="Parola"
+          placeholder="Parola"
+          required
+          className="rounded border p-2"
+        />
+        <button className="rounded bg-blue-700 text-white">Kilidi aç</button>
+        <p role="alert">{warn}</p>
+      </form>
+    );
   if (state === "loading")
     return <RouteLoadingState title="Paylaşım açılıyor…" />;
   if (state === "expired")
