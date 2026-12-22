@@ -175,6 +175,22 @@ def _create_share_for_file(
     if f.status != "ready":
         raise HTTPException(status_code=409, detail="File not ready")
 
+    if f.bucket == "postgres-cad-v1":
+        from app.services import cad_objects, packed_step, drive
+        from app.services.scan import safe_upload
+        meta = f.meta or {}
+        if meta.get("drive_bin") or meta.get("project_id") in drive.hidden_folders(db, str(f.owner_user_id)):
+            raise HTTPException(404, "File not found")
+        original = cad_objects.read(db, f.file_id, f.object_key)
+        if not safe_upload(f.original_filename, original):
+            raise HTTPException(422, "Dosya güvenlik kontrolünden geçemedi.")
+        if meta.get("step_gzip"):
+            try:
+                packed_step.inspect_step(original)
+            except ValueError:
+                raise HTTPException(422, "STEP güvenlik kontrolünden geçemedi.")
+    if permission == "once" and f.bucket != "postgres-cad-v1":
+        raise HTTPException(422, "Bu dosya için tek indirme desteklenmiyor.")
     token = _new_share_token()
     expires_at = _now() + timedelta(seconds=expires_in_seconds)
     share = Share(
@@ -203,7 +219,7 @@ def _create_share_for_file(
 
 class ShareCreateIn(BaseModel):
     file_id: str | None = None
-    permission: str = Field(default="view", pattern="^(view|comment|download)$")
+    permission: str = Field(default="view", pattern="^(view|comment|download|once)$")
     expires_in_seconds: int = Field(default=7 * 24 * 60 * 60, ge=60, le=30 * 24 * 60 * 60)
 
 
@@ -235,16 +251,16 @@ class ShareResolveOut(BaseModel):
 def _serialize_share_resolve(token: str, share: Share, f: UploadFileModel) -> ShareResolveOut:
     gltf_url = None
     original_url = None
-    if f.gltf_key:
+    if f.gltf_key and share.permission != "once":
         gltf_url = f"/api/v1/share/{token}/gltf"
-    else:
+    elif share.permission in ("download", "once"):
         original_url = f"/api/v1/share/{token}/content"
 
     return ShareResolveOut(
         status=f.status,
         permission=share.permission,
-        can_view=True,
-        can_download=share.permission == "download",
+        can_view=share.permission != "once",
+        can_download=share.permission in ("download", "once"),
         expires_at=share.expires_at,
         content_type=f.content_type,
         original_filename=f.original_filename,
@@ -422,16 +438,27 @@ def resolve_share_short_alias(token: str, request: Request, db: Session = Depend
 def share_content(token: str, request: Request, db: Session = Depends(get_db)):
     _share, f = _resolve_active_share(db, token, request=request, audit_event="share.content_accessed")
 
+    if _share.permission not in ("download", "once"):
+        raise HTTPException(403, "Download not allowed")
     if f.bucket == "postgres-cad-v1":
         from urllib.parse import quote
         from fastapi.responses import Response
         from app.services import cad_objects, packed_step
-        if _share.permission != "download":
-            raise HTTPException(403, "Download not allowed")
+
         headers = {"Content-Disposition": "attachment; filename*=UTF-8''" + quote(f.original_filename, safe=""),
                    "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
         raw = cad_objects.read(db, f.file_id, f.object_key)
-        if (f.meta or {}).get("step_gzip"):
+        packed = (f.meta or {}).get("step_gzip")
+        if _share.permission == "once":
+            now = _now().replace(tzinfo=None)
+            claimed = db.query(Share).filter(
+                Share.id == _share.id, Share.revoked_at.is_(None), Share.expires_at > now
+            ).update({Share.revoked_at: now}, synchronize_session=False)
+            if not claimed:
+                db.rollback()
+                raise HTTPException(403, "Link unavailable")
+            db.commit()
+        if packed:
             return StreamingResponse(packed_step.unpack(raw), media_type="application/octet-stream", headers=headers)
         return Response(raw, media_type="application/octet-stream", headers=headers)
     s3 = get_s3_client(settings)
@@ -443,7 +470,7 @@ def share_content(token: str, request: Request, db: Session = Depends(get_db)):
 @router.get("/share/{token}/gltf")
 def share_gltf(token: str, request: Request, db: Session = Depends(get_db)):
     _share, f = _resolve_active_share(db, token, request=request, audit_event="share.gltf_accessed")
-    if not f.gltf_key:
+    if _share.permission == "once" or not f.gltf_key:
         raise HTTPException(status_code=404, detail="GLTF not found")
 
     if f.bucket == "postgres-cad-v1":

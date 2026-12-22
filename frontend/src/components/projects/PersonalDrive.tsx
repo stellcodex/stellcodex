@@ -1719,6 +1719,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
       {batch && <BatchShare files={batch} close={() => setBatch(undefined)} />}
       {sharing && (
         <DriveShare
+          model={sharing.model}
           id={sharing.id}
           name={sharing.name}
           close={() => share(undefined)}

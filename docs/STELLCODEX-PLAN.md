@@ -50,3 +50,9 @@ Canlı kabul kapsamı açıklama araması, çakışma denetimi, numaralı yenide
 Dosya merkezinde /araclar üzerinden üyeliksiz toplu dönüşüm ve Diskim seçiminden dönüşüm. Görsel kaynaklar PNG, JPEG, WebP, GIF ve PDF çıktısı alabilir. Office ve UTF-8 metinlerden TXT veya metin tabanlı PDF üretilir. Office yerleşimi korunmaz ve hareketli görseller tek kare olur. Çıktılar benzersiz numaralarla ZIP içine yazılır.
 
 Her grupta en çok 30 dosya, toplam giriş ve toplam çıktı için ayrı ayrı 50 MB sınırı vardır. Görsel dönüşümü 16 milyon piksel ile sınırlıdır. İzin verilen uzantılar, biçim başlıkları, ZIP adları ve okuma sınırları denetlenir. Bunlar antivirüs taramasının yerini tutmaz. Kaynak dosyalar değiştirilmez.
+
+## Altıncı uygulama dilimi
+
+Diskim yüklemesinde ve yeni paylaşım oluştururken yerel YARA kuralları, EICAR kontrolü ve dosya politikası uygulanır. ZIP tabanlı içerikte iç içe en çok üç arşiv katmanı, toplam 1500 girdi ve 50 MiB açılmış veri sınırı vardır. ZIP dışındaki arşivlerin içeriği bu katmanda açılmaz. Kural kümesi sınırlıdır ve otomatik güncellenen tam antivirüs sağlanmaz. Dosyalar harici tarama servisine gönderilmez.
+
+Tek indirmeli bağlantıda ilk özgün içerik talebi sunucuda hakkı tüketir. Kesintide yeni bağlantı gerekir. Sayfayı açmak hakkı kullanmaz. Toplu paylaşımda her dosyanın ayrı hakkı vardır. 3D önizleme izni özgün dosyayı engeller, görüntüleme verilerinin kopyalanmasını engellemez.

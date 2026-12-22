@@ -912,7 +912,7 @@ async def direct_upload(
         if is_step or ext in {"igs","iges","brep","brp"}:
             if step_mesh:
                 mesh = await step_mesh.read(MAX_MESH + 1)
-                if scan_bytes(mesh) != "clean":
+                if await run_in_threadpool(scan_bytes, mesh) != "clean":
                     raise HTTPException(422, "Dosya güvenlik kontrolünden geçemedi.")
             elif is_step:
                 raise HTTPException(422, "STEP önizlemesi eksik. Tekrar deneyin.")
