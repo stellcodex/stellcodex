@@ -21,3 +21,28 @@ STEP geometrisi OCCT ile B-Rep olarak işlenir. STL değerleri mm kabul edilir. 
 StellWorks için notifications/stellworks_sync.json önerilen olay gövdesidir. Alıcı şeması ve taşıma kanalı doğrulanmadan gönderilmez.
 
 [Çekirdek](docs/ARCHITECTURE.md) · [Tolerans](docs/TOLERANCE_ENGINE.md)
+
+## Oturumlu üretim testi
+
+Yalnız yerel test veritabanı ve geçici üye hesabı kullanın. Backend'i 127.0.0.1:8000 üzerinde çalıştırın. Hesabı backend'in AUTH_SEED_MEMBER_EMAIL ve AUTH_SEED_MEMBER_PASSWORD ayarlarıyla oluşturabilirsiniz. Test giriş formunu ve gerçek oturum çerezini kullanır. Çıkışı aynı tarayıcı bağlamından API ile yapar.
+
+Node 22 ve Chromium kurulu ortamda `frontend` dizininden çalıştırın. STELLCAD_EMAIL ve STELLCAD_PASSWORD değerlerini test üyesi için ortamdan sağlayın. Parolayı depoya yazmayın.
+
+```sh
+export BACKEND_API_ORIGIN=http://127.0.0.1:8000 NEXT_PUBLIC_API_BASE_URL=/api/v1
+npm ci
+npm run build
+npm start
+```
+
+İkinci terminalde aynı dizinde çalıştırın.
+
+```sh
+export STELLCAD_TEST_DIR="$(mktemp -d)"
+export CHROMIUM_PATH="$(command -v chromium)"
+npm install --prefix "$STELLCAD_TEST_DIR" --no-save playwright-core@1.66.1
+sh stellcad/test.sh
+NODE_PATH="$STELLCAD_TEST_DIR/node_modules" node stellcad/e2e.cjs
+```
+
+Test /stellcad giriş yönlendirmesini, oturumun yenileme sonrası devamını, STEP, STL ve 3MF üzerinde delik önizlemesini, iptali, onayı, indirilen dosyanın tekrar açıldığındaki hacmini ve çıkış sonrası erişim kontrolünü denetler.
