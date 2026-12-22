@@ -14,8 +14,7 @@ export class ManifoldAdapter implements Adapter<Manifold> {
   readonly engine = "Manifold";
   private source?: Manifold;
   constructor(readonly api: ManifoldToplevel) {}
-  async read(bytes: Uint8Array, format: "stl" | "3mf" | "glb") {
-    if (format === "glb") throw Error("STL veya 3MF bekleniyor");
+  async read(bytes: Uint8Array, format: "stl" | "3mf" | "glb", tolerance = 0) {
     const t = decode(bytes, format);
     // Weld only identical coordinates. No tolerance-based repair on import.
     const vertices: number[] = [],
@@ -34,7 +33,7 @@ export class ManifoldAdapter implements Adapter<Manifold> {
       vertProperties: new Float32Array(vertices),
       triVerts,
     });
-    const b = new this.api.Manifold(m);
+    const b = new this.api.Manifold(tolerance ? m.merge(tolerance) : m);
     if (!this.inspect(b).validSolid) throw Error("Kapalı yönlü ağ gerekli");
     return (this.source = b);
   }
@@ -44,7 +43,6 @@ export class ManifoldAdapter implements Adapter<Manifold> {
     return { positions: m.vertProperties.slice(), indices: m.triVerts.slice() };
   }
   async write(b: Manifold, format: "stl" | "3mf" | "glb") {
-    if (format === "glb") throw Error("STL veya 3MF bekleniyor");
     return encode(this.triangles(b), format);
   }
   inspect(b: Manifold) {

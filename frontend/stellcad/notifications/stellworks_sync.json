@@ -2,7 +2,7 @@
   "target": "StellWorks",
   "event": "module.preview",
   "module": "STELLCAD",
-  "version": "0.1.0-preview.4",
+  "version": "0.1.0-preview.5",
   "repository": "stellcodex/stellcodex",
   "route": "/stellcad",
   "status": "draft",
@@ -19,6 +19,10 @@
     "stell-ai-decision",
     "orchestra-sync",
     "autosave",
+    "sketch-replay",
+    "glb-mesh",
+    "iges-to-stl",
+    "faceted-step-preview",
     "parametric-replay"
   ],
   "productionReady": false

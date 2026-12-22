@@ -33,7 +33,19 @@ class Feature(BaseModel):
     x: float | None = Field(default=None, ge=-1e9, le=1e9)
     y: float | None = Field(default=None, ge=-1e9, le=1e9)
     target: str | None = Field(default=None, min_length=1, max_length=256)
-    action: Literal["Push", "Pull", "Extrude", "Hole", "union", "intersection", "Fillet", "Chamfer"]
+    profile: str | None = Field(default=None, max_length=8192)
+    action: Literal[
+        "Sketch",
+        "Shell",
+        "Push",
+        "Pull",
+        "Extrude",
+        "Hole",
+        "union",
+        "intersection",
+        "Fillet",
+        "Chamfer",
+    ]
     size: float = Field(gt=0, le=1e9)
     index: int = Field(ge=1, lt=500)
 
@@ -186,7 +198,11 @@ def save(
     data = upload.file.read(LIMIT + 1)
     if len(data) > LIMIT:
         raise HTTPException(413, "10 MB sınırı")
-    if not data or len(filename) > 255 or ext not in {"step", "stp", "stl", "3mf"}:
+    if (
+        not data
+        or len(filename) > 255
+        or ext not in {"step", "stp", "stl", "3mf", "glb"}
+    ):
         raise HTTPException(422, "Geçersiz CAD dosyası")
     _validate_upload(
         "application/octet-stream",
@@ -207,14 +223,37 @@ def save(
         last = 0
         for feature in state.features:
             if (
-                (feature.x is None) != (feature.y is None)
+                (feature.action == "Sketch") != bool(feature.profile)
+                or (feature.action == "Sketch" and feature.index != 1)
+                or (feature.x is None) != (feature.y is None)
                 or (feature.x is not None and feature.action != "Hole")
                 or feature.index <= last
                 or feature.index >= len(state.history)
-                or (ext not in ("step", "stp") and feature.action in ("Push", "Pull", "Extrude", "Fillet", "Chamfer"))
-                or (feature.action in ("Push", "Pull", "Extrude") and not (feature.target or "").startswith("face/plane/"))
-                or (feature.target is not None and feature.action not in ("Push", "Pull", "Extrude")
-                    and (feature.action not in ("Fillet", "Chamfer") or not feature.target.startswith("edge/")))
+                or (
+                    ext not in ("step", "stp")
+                    and feature.action
+                    in (
+                        "Sketch",
+                        "Shell",
+                        "Push",
+                        "Pull",
+                        "Extrude",
+                        "Fillet",
+                        "Chamfer",
+                    )
+                )
+                or (
+                    feature.action in ("Shell", "Push", "Pull", "Extrude")
+                    and not (feature.target or "").startswith("face/plane/")
+                )
+                or (
+                    feature.target is not None
+                    and feature.action not in ("Shell", "Push", "Pull", "Extrude")
+                    and (
+                        feature.action not in ("Fillet", "Chamfer")
+                        or not feature.target.startswith("edge/")
+                    )
+                )
             ):
                 raise HTTPException(422, "Geçersiz komut dizisi")
             last = feature.index

@@ -34,7 +34,10 @@ export default function Operations({
   const edge = target?.startsWith("edge/");
 
   const stretch =
-    action === "Pull" || action === "Push" || action === "Extrude";
+    action === "Pull" ||
+    action === "Push" ||
+    action === "Shell" ||
+    action === "Extrude";
   const round = action === "Fillet" || action === "Chamfer";
   const step = body.result.format === "step";
   async function execute() {
@@ -103,6 +106,7 @@ export default function Operations({
                     <option value="Pull">Çek</option>
                     <option value="Push">İt</option>
                     <option>Extrude</option>
+                    <option>Shell</option>
                   </>
                 )}
                 <option>Fillet</option>

@@ -13,6 +13,8 @@ import {
   type Action,
   type PlateAction,
 } from "./history";
+import SketchPanel from "./SketchPanel";
+import { iges, calculate, display, save } from "./engine";
 import Operations from "./Operations";
 import {
   profiles,
@@ -52,7 +54,36 @@ export default function StellCadApp() {
   const [size, setSize] = useState(4);
   const activeSteps = steps.slice(0, i + 1);
   const dirty = changed(current, file, activeSteps, material);
-  const pending = !!candidate || !!platePreview || height !== null;
+  const [sketch, draw] = useState<"solid" | "surface">();
+  const [newBody, stage] = useState<DocumentBody>();
+  const pending =
+    !!sketch || !!newBody || !!candidate || !!platePreview || height !== null;
+  async function convert() {
+    if (!file || pending || busy) return;
+    wait(true);
+    warn("");
+    try {
+      const { format, bytes, editable } = file.result;
+      const r = await calculate({
+        format,
+        bytes,
+        convert: editable ? "exchange" : "repair",
+      });
+      pick(false);
+      stage(
+        display(
+          file.name.replace(/\.[^.]+$/, "") + "-convert." + r.format,
+          r,
+          r.reports,
+          true,
+        ),
+      );
+    } catch {
+      warn("Kapalı sonuç üretilemedi. Mevcut belge korundu.");
+    } finally {
+      wait(false);
+    }
+  }
   async function edit(index: number, value: number) {
     warn("");
     wait(true);
@@ -81,11 +112,11 @@ export default function StellCadApp() {
     select(v);
     set(null);
   }
-  const operations = file?.result.editable && (
+  const operations = !newBody && !sketch && file?.result.editable && (
     <Operations
       key={file.geometry.uuid + (target?.key ?? "")}
       action={
-        target || !["Pull", "Push", "Extrude"].includes(action)
+        target || !["Shell", "Pull", "Push", "Extrude"].includes(action)
           ? action
           : "Hole"
       }
@@ -137,7 +168,7 @@ export default function StellCadApp() {
             hidden
             disabled={busy || pending}
             type="file"
-            accept=".stl,.3mf,.step,.stp"
+            accept=".stl,.3mf,.step,.stp,.glb,.igs,.iges"
             onChange={async (e) => {
               const f = e.target.files?.[0];
               e.target.value = "";
@@ -145,6 +176,11 @@ export default function StellCadApp() {
               wait(true);
               warn("");
               try {
+                if (/\.ige?s$/i.test(f.name)) {
+                  stage(await iges(f));
+                  pick(false);
+                  return;
+                }
                 load(await openBody(f));
                 if (!file) sample.current = current;
                 update(undefined);
@@ -184,7 +220,8 @@ export default function StellCadApp() {
       {error && <section role="alert">{error}</section>}
       {file && (
         <ConvertStrip
-          busy={busy}
+          convert={convert}
+          busy={busy || pending}
           file={file}
           material={material}
           change={change}
@@ -218,13 +255,46 @@ export default function StellCadApp() {
           />
         )}
         <div className="scene">
+          {sketch && (
+            <SketchPanel
+              busy={busy}
+              wait={wait}
+              surface={sketch === "surface"}
+              finish={(doc) => {
+                draw(undefined);
+                stage(doc);
+              }}
+            />
+          )}
+          {newBody && (
+            <nav>
+              {newBody.result.reports.join(" · ")} Yeni{" "}
+              {newBody.result.badge === "SF"
+                ? "yüzey"
+                : newBody.result.after.toFixed(3) + " mm³"}
+              <button
+                onClick={() => {
+                  if (!canReplace(dirty)) return;
+                  if (!file) sample.current = current;
+                  update(undefined);
+                  load(newBody);
+                  stage(undefined);
+                  pick(false);
+                  warn("");
+                }}
+              >
+                Yeni belgeyi aç
+              </button>
+              <button onClick={() => stage(undefined)}>İptal</button>
+            </nav>
+          )}
           <Viewport3D
             model={
               platePreview?.[i] ??
               (height === null ? model : { ...model, height })
             }
             selected={selected}
-            geometry={(candidate ?? file)?.geometry}
+            geometry={(newBody ?? candidate ?? file)?.geometry}
             distance={
               !busy && !pending && (action === "Pull" || action === "Push")
                 ? action === "Push"
@@ -236,8 +306,8 @@ export default function StellCadApp() {
               choose(mm < 0 ? "Push" : "Pull");
               setSize(Math.abs(mm));
             }}
-            topology={candidate ? undefined : file?.result.topology}
-            target={candidate ? undefined : target}
+            topology={newBody || candidate ? undefined : file?.result.topology}
+            target={newBody || candidate ? undefined : target}
             onTarget={(group) => {
               if (!file || busy || pending) return;
               select(false);
@@ -267,95 +337,131 @@ export default function StellCadApp() {
               <button onClick={() => showPlate(undefined)}>İptal</button>
             </nav>
           )}
-          {selected && !file && !busy && !platePreview && (
-            <nav>
-              {height === null ? (
-                <>
-                  <button onClick={() => set(model.height)}>İt/Çek</button>
-                  {["Fillet", "Chamfer"].map((c) => (
+          {selected &&
+            !file &&
+            !busy &&
+            !sketch &&
+            !newBody &&
+            !platePreview && (
+              <nav>
+                {height === null ? (
+                  <>
+                    <button onClick={() => set(model.height)}>İt/Çek</button>
+                    {["Fillet", "Chamfer"].map((c) => (
+                      <button
+                        key={c}
+                        disabled={c === model.corner}
+                        onClick={() => commit(c as PlateAction, 5)}
+                      >
+                        {c}
+                      </button>
+                    ))}
                     <button
-                      key={c}
-                      disabled={c === model.corner}
-                      onClick={() => commit(c as PlateAction, 5)}
+                      disabled={model.hole}
+                      onClick={() => commit("Hole", 14)}
                     >
-                      {c}
+                      Delik
                     </button>
-                  ))}
-                  <button
-                    disabled={model.hole}
-                    onClick={() => commit("Hole", 14)}
-                  >
-                    Delik
-                  </button>
-                  <button
-                    disabled={model.height < 3}
-                    onClick={() => commit("Cut", 2)}
-                  >
-                    Kes
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    className="arrow"
-                    aria-label="Yüksekliği sürükle"
-                    onPointerDown={(e) => {
-                      drag.current = e.clientY + height * 4;
-                      e.currentTarget.setPointerCapture(e.pointerId);
-                    }}
-                    onPointerMove={(e) => {
-                      if (e.currentTarget.hasPointerCapture(e.pointerId))
-                        set(
-                          Math.min(
-                            80,
-                            Math.max(1, (drag.current - e.clientY) / 4),
-                          ),
-                        );
-                    }}
-                  >
-                    ↕
-                  </button>
-                  <input
-                    aria-label="Yükseklik"
-                    type="number"
-                    min="1"
-                    max="80"
-                    step=".01"
-                    value={height || ""}
-                    onChange={(e) => set(Number(e.target.value))}
-                  />{" "}
-                  mm
-                  <button
-                    disabled={
-                      height < 1 || height > 80 || height === model.height
-                    }
-                    onClick={() => commit("Height", height)}
-                  >
-                    Uygula
-                  </button>
-                  <button onClick={() => set(null)}>İptal</button>
-                </>
-              )}
-            </nav>
-          )}
+                    <button
+                      disabled={model.height < 3}
+                      onClick={() => commit("Cut", 2)}
+                    >
+                      Kes
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      className="arrow"
+                      aria-label="Yüksekliği sürükle"
+                      onPointerDown={(e) => {
+                        drag.current = e.clientY + height * 4;
+                        e.currentTarget.setPointerCapture(e.pointerId);
+                      }}
+                      onPointerMove={(e) => {
+                        if (e.currentTarget.hasPointerCapture(e.pointerId))
+                          set(
+                            Math.min(
+                              80,
+                              Math.max(1, (drag.current - e.clientY) / 4),
+                            ),
+                          );
+                      }}
+                    >
+                      ↕
+                    </button>
+                    <input
+                      aria-label="Yükseklik"
+                      type="number"
+                      min="1"
+                      max="80"
+                      step=".01"
+                      value={height || ""}
+                      onChange={(e) => set(Number(e.target.value))}
+                    />{" "}
+                    mm
+                    <button
+                      disabled={
+                        height < 1 || height > 80 || height === model.height
+                      }
+                      onClick={() => commit("Height", height)}
+                    >
+                      Uygula
+                    </button>
+                    <button onClick={() => set(null)}>İptal</button>
+                  </>
+                )}
+              </nav>
+            )}
           <output>
-            {file
-              ? !file.result.editable
-                ? "Kapalı katı doğrulanamadı · Salt okunur"
-                : (candidate ? "Önizleme · " : "") +
-                  (candidate ?? file).result.after.toFixed(3) +
-                  " mm³"
-              : height !== null
-                ? model.height.toFixed(2) + " → " + height.toFixed(2) + " mm"
-                : selected
-                  ? model.label
-                  : "Düzenlemek için plakayı seçin"}
+            {newBody
+              ? newBody.history.join(" · ")
+              : file
+                ? !file.result.editable
+                  ? "Kapalı katı doğrulanamadı · Salt okunur"
+                  : (candidate ? "Önizleme · " : "") +
+                    (candidate ?? file).result.after.toFixed(3) +
+                    " mm³"
+                : height !== null
+                  ? model.height.toFixed(2) + " → " + height.toFixed(2) + " mm"
+                  : selected
+                    ? model.label
+                    : "Düzenlemek için plakayı seçin"}
           </output>
         </div>
       </article>
       <footer>
         <button onClick={() => pick(true)}>Seç</button>
-        {["Çiz", "Katı", "Yüzey", "Ölçü", "Sew/Kapat"].map((t) => (
+        <button
+          disabled={busy || pending}
+          onClick={() => {
+            pick(false);
+            draw("solid");
+          }}
+        >
+          Çiz
+        </button>
+        <button
+          disabled={busy || pending}
+          onClick={() => {
+            pick(false);
+            draw("surface");
+          }}
+        >
+          Yüzey
+        </button>
+        {file && !file.result.editable && (
+          <button onClick={() => save(file)}>
+            İndir · {file.result.format.toUpperCase()}
+          </button>
+        )}
+        <button
+          disabled={!file || file.result.editable || busy || pending}
+          onClick={convert}
+        >
+          Sew/Kapat
+        </button>
+        {["Katı", "Ölçü"].map((t) => (
           <button key={t} title="Çekirdek bağlantısı bekleniyor" disabled>
             {t}
           </button>

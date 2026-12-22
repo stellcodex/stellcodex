@@ -69,7 +69,8 @@ export function changed(
   steps: Model[],
   material: Material,
 ) {
-  if (!current) return body ? body.features.length > 0 : steps.length > 1;
+  if (!current)
+    return body ? body.generated || body.features.length > 0 : steps.length > 1;
   if (material !== current.material) return true;
   if (!body)
     return (
@@ -77,7 +78,15 @@ export function changed(
       JSON.stringify(plateKey(current.steps ?? []))
     );
   const key = (features: Feature[]) =>
-    features.map((f) => [f.index, f.action, f.size, f.target, f.x, f.y]);
+    features.map((f) => [
+      f.index,
+      f.action,
+      f.size,
+      f.target,
+      f.x,
+      f.y,
+      f.profile,
+    ]);
   return (
     JSON.stringify([body.history, key(body.features)]) !==
     JSON.stringify([current.history, key(current.features ?? [])])

@@ -82,7 +82,7 @@ async function run() {
     await click("Delik");
     const sample = await persist("Plaka " + Date.now());
     assert.equal(sample.steps.at(-1).hole, true);
-    for (const format of ["step", "stl", "3mf"]) {
+    for (const format of ["step", "stl", "glb", "3mf"]) {
       await input.setInputFiles(join(STELLCAD_TEST_DIR, "plate." + format));
       await page
         .locator("aside")
@@ -299,6 +299,29 @@ async function run() {
       pulled.volume,
       revised.volume,
     );
+    if (require("node:fs").existsSync(join(STELLCAD_TEST_DIR, "plate.igs"))) {
+      await input.setInputFiles(join(STELLCAD_TEST_DIR, "plate.igs"));
+      await click("Yeni belgeyi aç");
+      assert.equal(await output.textContent(), "3200.000 mm³");
+      const guard = page.waitForEvent("dialog").then((d) => d.dismiss());
+      await click("Örneğe dön");
+      await guard;
+      await page.locator("aside").getByText("plate.igs.stl").waitFor();
+      await persist("IGES " + Date.now());
+      console.log("PASS IGES tessellation");
+    }
+    await click("Çiz");
+    await click("3D önizle");
+    await click("Yeni belgeyi aç");
+    assert.equal(await output.textContent(), "3200.000 mm³");
+    const sk = await persist("Profil " + Date.now());
+    assert.equal(sk.features[0].action, "Sketch");
+    await page.reload();
+    await reopen(sk.id);
+    await edit(12);
+    const sk2 = await autoApply(sk.id);
+    assert.ok(Math.abs(sk2.volume - 3840) < 0.001);
+    console.log("PASS Sketch replay", sk2.volume);
     assert.ok((await context.request.post("/api/v1/auth/logout")).ok());
     await requireLogin();
     assert.deepEqual(errors, []);

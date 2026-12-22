@@ -66,7 +66,13 @@ export class OCCT implements Adapter<ShapeHandle> {
     return {
       positions,
       indices,
-      topology: { surfaces, curves, corners, points: wire.points.slice() },
+      topology: {
+        solidCount: this.api.subShapeCount(b, "solid"),
+        surfaces,
+        curves,
+        corners,
+        points: wire.points.slice(),
+      },
     };
   }
   inspect(b: ShapeHandle) {
@@ -105,6 +111,14 @@ export class OCCT implements Adapter<ShapeHandle> {
     const b = this.source,
       k = this.api;
     if (b === undefined) throw Error("STEP bekleniyor");
+    if (c.operation === "Shell") {
+      return k.shell(
+        b,
+        [this.resolve(b, "face", c.params.target)],
+        positive(c.params.size),
+        0.001,
+      );
+    }
     if (c.operation === "Fillet" || c.operation === "Chamfer") {
       const d = positive(c.params.size);
       const edges = c.params.target

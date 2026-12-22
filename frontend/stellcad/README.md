@@ -1,4 +1,4 @@
-# STELLCAD · 0.1.0-preview.4
+# STELLCAD · 0.1.0-preview.5
 
 Next.js uygulamasında oturum gerektiren `/stellcad` rotası. Mevcut V10 menülerine dokunmaz. Modül frontend Docker derleme bağlamında tutulur.
 
@@ -20,13 +20,19 @@ STELL.AI önerisi ve ORCHESTRA durumu gösterilen sürüme aittir. Ölçüler ku
 
 ## Dosya üzerinde işlem
 
-Dosya aç ile bir STEP, STL veya 3MF seçin. Z boyunca delme, silindirle birleşim ve kesişim için çap girin. Delik için X ve Y alanlarını boş bırakırsanız silindir sınır kutusunun XY merkezine yerleşir. Konum vermek için iki koordinatı da modelin mm biriminde girin. Silindir Z yönünde her iki uçtan 1 mm taşar.
+Dosya aç ile STEP, STL, 3MF, GLB veya IGES seçin. Z boyunca delme, silindirle birleşim ve kesişim için çap girin. Delik için X ve Y alanlarını boş bırakırsanız silindir sınır kutusunun XY merkezine yerleşir. Konum vermek için iki koordinatı da modelin mm biriminde girin. Silindir Z yönünde her iki uçtan 1 mm taşar.
 
 STEP modelinde bir düz yüze tıklayın. Yüzen menüde İt veya Çek seçip ölçüyü girin ya da turuncu oku sürükleyin. Ok ölçüyü değiştirir. Gerçek hesap için Önizle'ye basın. İt/Çek yüzün arkasında prizmatik bir bölüm gerektirir. Extrude seçimi yüzü dış normal boyunca uzatıp gövdeye ekler. Bir kenara tıklayınca Fillet ve Chamfer yalnız o kenara uygulanır. Kenar seçili değilse bu iki işlem tüm kenarlara uygulanır. Köşe seçimi yalnız vurgulama içindir.
 
 Önizle ile hacim değişimini inceleyin. Uygula veya İptal ile karar verin. İndir, son onaylı gövdeyi giriş biçiminde kaydeder. Örnek plakanın Undo/Redo geçmişi dosya işlemlerini kapsamaz.
 
-STEP geometrisi OCCT ile B-Rep olarak işlenir. STL değerleri mm kabul edilir. 3MF için tek nesne, tek dönüşümsüz build öğesi ve üçgen ağ gerekir. Birimler mm’ye çevrilir. Renk, malzeme, montaj ilişkileri ve diğer üst veriler korunmaz. Dosya sınırı 10 MB, 3MF model XML sınırı 16 MB ve işlem süresi 60 saniyedir. Yalnız güvenilir küçük dosyalar kullanın. Çıktı dosyası 10 MiB, görüntü ağı 24 MiB ile sınırlıdır. WASM için toplam bellek kotası yoktur. Açık ağlar salt okunur kalır. IGES ve GLB henüz bağlı değildir.
+STEP dosyasındaki katılar tek belgede tutulur. Şerit katı sayısını gösterir. STL birimi mm kabul edilir. 3MF tek model XML içindeki nesneleri, bileşenleri ve dönüşümleri uygular. GLB 2.0 gömülü statik üçgenleri metre cinsinden okur ve mm’ye dönüştürür. Ağlar işlenirken montaj ağacı, renk ve malzeme korunmaz. IGES yalnız içe aktarılır. OCCT üçgenlemesinden üretilen STL ayrı belge olarak onaylanır. Hassas IGES yüzeyleri kayda aktarılmaz.
+
+Çiz ile XY, XZ veya YZ düzlemi seçin. Dikdörtgen, daire, yarım daire veya kapalı çizgi zinciri oluşturun. Yatay ve dikey hizalama yeni çizgiye uygulanır. Extrude derinliği, tam tur Revolve eksen uzaklığı, iki benzer kesitli Loft yüksekliği ve düz yollu Sweep yüksekliği geçmişten değiştirilebilir. Profil ölçülerini yeniden çözmek desteklenmez. Shell için STEP düz yüzü seçin. Yüzey aracı açık STEP yüzü üretir. Açık sonuçlar indirilebilir, katı olarak kaydedilemez.
+
+STELLO-CONVERT şeridi kapalı STEP’i STL’ye veya en fazla 500 üçgenli kapalı ağı düz fasetli STEP’e dönüştürür. Eğrisel yüzeyler geri çıkarılmaz. Açık modellerde Sew/Kapat veya onarım önizlemesini deneyin. Raporu inceleyip yeni belgeyi açın veya iptal edin. Dönüşüm ayrı bir başlangıç dosyası oluşturur. Önceki geçmiş yeni belgeye taşınmaz.
+
+Dosya başına 10 MiB, 3MF XML için 16 MiB, görüntü ağı için 24 MiB ve worker başına 60 saniye sınırı vardır. Tarayıcıda her WASM modülü en fazla 512 MiB doğrusal bellek kullanır. Bu sınır JS, ekran kartı veya aynı işte çalışan diğer çekirdeklerin belleğini içermez. Yalnız güvenilir küçük dosyalar kullanın.
 
 ## Yerel testler
 
@@ -66,3 +72,17 @@ NODE_PATH="$STELLCAD_TEST_DIR/node_modules" node stellcad/e2e.cjs
 Test /stellcad giriş yönlendirmesini, oturumun yenileme sonrası devamını, STEP, STL ve 3MF üzerinde delik önizlemesini, iptali, onayı, indirilen dosyanın tekrar açıldığındaki hacmini ve çıkış sonrası erişim kontrolünü denetler.
 
 Test ayrıca STELL.AI kararını, ORCHESTRA doğrulama durumunu, ikinci STEP sürümünü ve yeniden giriş sonrası kayıtların açılmasını sınar.
+
+GLB aynı delik, indirme ve yeniden açma akışına dahildir. Chromium testi ayrıca STEP yüz seçimi ve çekmeyi, bağlantı kesilmesini, eski sürüm çatışmasını, belge değiştirme uyarılarını ve profil derinliğinin tekrar yürütülmesini denetler.
+
+IGES testi için aynı dizine 20 × 16 × 10 mm boyutlarında plate.igs koyun. Dosya yoksa bu ek senaryo atlanır. Örnek üretmek için ayrı bir Python 3.12 ortamında cadquery-ocp-novtk 8.0.1.1.0 veya uyumlu OCP sürümü ile aşağıdaki kodu e2e.cjs öncesinde çalıştırın.
+
+```python
+import os
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+from OCP.IGESControl import IGESControl_Writer
+
+writer = IGESControl_Writer()
+assert writer.AddShape(BRepPrimAPI_MakeBox(20, 16, 10).Shape())
+assert writer.Write(os.path.join(os.environ["STELLCAD_TEST_DIR"], "plate.igs"))
+```

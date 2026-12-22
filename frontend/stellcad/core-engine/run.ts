@@ -1,15 +1,17 @@
+import { sketchBody } from "./commands/sketch";
 import { OcctKernel } from "occt-wasm";
 import init from "manifold-3d";
 import { OCCT } from "./adapters/brep_adapter";
 import { ManifoldAdapter } from "./adapters/mesh_adapter";
 import { preview, type Kernel, type Command } from "./commands";
 import type { Exchange } from "./io";
-import { decode, type Triangles } from "./io/triangles";
+import { encode, decode, type Triangles } from "./io/triangles";
 
 export type Input = {
   bytes: Uint8Array;
-  format: "step" | "stl" | "3mf";
+  format: "step" | "stl" | "3mf" | "glb";
   command?: Command;
+  convert?: "repair" | "exchange";
 };
 async function processBody<T, F extends Input["format"]>(
   adapter: Kernel<T> &
@@ -38,7 +40,7 @@ async function processBody<T, F extends Input["format"]>(
     original = await adapter.read(bytes, format);
   } catch (e) {
     if (c || format === "step") throw e;
-    return readOnly(decode(bytes, format as "stl" | "3mf"), "M");
+    return readOnly(decode(bytes, format as "stl" | "3mf" | "glb"), "M");
   }
   const initial = adapter.inspect(original);
   if (!initial.validSolid || !initial.watertight || !initial.manifold) {
@@ -94,13 +96,72 @@ export async function run(input: Input) {
     throw Error("CAD çıktı sınırı aşıldı");
   return result;
 }
-async function execute({ format, bytes, command }: Input) {
+async function execute({ format, bytes, command, convert }: Input) {
   if (bytes.length > 10 * 1024 * 1024) throw Error("10 MB sınırı");
+  if (convert && command) throw Error("Ayrı işlem gerekli");
+  const levels = [0.001, 0.005, 0.01, 0.025, 0.05];
   if (format === "step") {
     const kernel = await OcctKernel.init();
     try {
       const adapter = new OCCT(kernel);
+      if (convert === "repair") {
+        const src = await adapter.read(bytes, format);
+        for (const mm of levels) {
+          try {
+            const b = adapter.sew(src, mm);
+            if (!adapter.inspect(b).validSolid) continue;
+            const out = await adapter.write(b, format);
+            if (out.length > 10485760) break;
+            const r = await processBody(adapter, format, out);
+            if (r.editable)
+              return { ...r, reports: ["Sew · " + mm + " mm · kapalı katı"] };
+          } catch {
+            continue;
+          }
+        }
+        throw Error("Dikilemedi");
+      }
+      if (command?.operation === "Sketch") {
+        const { body, surface } = sketchBody(
+          kernel,
+          String(command.params.profile),
+          Number(command.params.size),
+        );
+        const shape = adapter.inspect(body);
+        if (
+          !surface &&
+          (!shape.validSolid || !shape.manifold || !shape.watertight)
+        )
+          throw Error("Çizim kapalı değil");
+        const output = await adapter.write(body, "step");
+        if (output.length > 10 * 1024 * 1024) throw Error("STEP sınırı");
+        const saved = await processBody(adapter, format, output);
+        if (
+          surface
+            ? saved.badge !== "SF"
+            : !saved.editable ||
+              Math.abs(saved.after - adapter.volume(body)) >
+                Math.max(0.00001, saved.after * 1e-6)
+        )
+          throw Error("Geometri değişti");
+        return saved;
+      }
       const result = await processBody(adapter, format, bytes, command);
+      if (convert === "exchange") {
+        if (!result.editable) throw Error();
+        const out = encode(result, "stl");
+        if (out.length > 10485760) throw Error();
+        const mod = await init();
+        mod.setup();
+        const r = await processBody(new ManifoldAdapter(mod), "stl", out);
+        if (!r.editable) throw Error();
+        return {
+          ...r,
+          reports: [
+            "STEP → STL · ΔV " + (r.after - result.after).toFixed(4) + " mm³",
+          ],
+        };
+      }
       if (!command) return result;
       // Picking and replay must reference the serialized shape used by the next job.
       if (result.bytes.length > 10 * 1024 * 1024) throw Error("STEP sınırı");
@@ -118,6 +179,67 @@ async function execute({ format, bytes, command }: Input) {
   }
   const module = await init();
   module.setup();
-  return processBody(new ManifoldAdapter(module), format, bytes, command);
+  const mesh = new ManifoldAdapter(module);
+  if (convert === "repair") {
+    for (const mm of levels) {
+      try {
+        const fixed = await mesh.read(bytes, format, mm);
+        const out = await mesh.write(fixed, format);
+        if (out.length > 10485760) break;
+        const r = await processBody(mesh, format, out);
+        if (r.editable)
+          return {
+            ...r,
+            reports: ["Mesh · kenar birleştirme " + mm + " mm · kapalı ağ"],
+          };
+      } catch {
+        continue;
+      }
+    }
+    throw Error("Onarılamadı");
+  }
+  const result = await processBody(mesh, format, bytes, command);
+  if (!convert) return result;
+  if (!result.editable || result.indices.length > 1500)
+    throw Error("En çok 500 üçgen");
+  const k = await OcctKernel.init();
+  try {
+    const a = new OCCT(k),
+      faces = [];
+    function point(i: number) {
+      const j = 3 * result.indices[i],
+        p = result.positions;
+      return { x: p[j], y: p[j + 1], z: p[j + 2] };
+    }
+    for (let i = 0; i < result.indices.length; i += 3) {
+      faces.push(
+        k.makeFace(
+          k.makeWire(
+            [0, 1, 2].map((j) =>
+              k.makeLineEdge(point(i + j), point(i + ((j + 1) % 3))),
+            ),
+          ),
+        ),
+      );
+    }
+    const out = await a.write(k.sewAndSolidify(faces, 0.001), "step");
+    if (out.length > 10485760) throw Error();
+    const r = await processBody(a, "step", out);
+    if (
+      !r.editable ||
+      Math.abs(r.after - result.after) > Math.max(1e-5, result.after * 1e-6)
+    )
+      throw Error();
+    return {
+      ...r,
+      reports: [
+        "Fasetli STEP · Sew 0.001 mm · ΔV " +
+          (r.after - result.after).toFixed(5) +
+          " mm³",
+      ],
+    };
+  } finally {
+    k[Symbol.dispose]();
+  }
 }
 export type Result = Awaited<ReturnType<typeof run>>;

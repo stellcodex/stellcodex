@@ -2,9 +2,11 @@ import type { Feature } from "./history";
 import type { Input, Result } from "../core-engine/run";
 import { geometryOf } from "../core-engine/io/triangles";
 import { classify } from "../core-engine/validators/origin_classifier";
-export function calculate(input: Input) {
-  return new Promise<Result>((resolve, reject) => {
-    const worker = new Worker("/stellcad-engine/worker.js", { type: "module" });
+function job<T>(input: Input, iges = false) {
+  return new Promise<T>((resolve, reject) => {
+    const worker = iges
+      ? new Worker("/stellcad-engine/iges.js")
+      : new Worker("/stellcad-engine/worker.js", { type: "module" });
     const done = () => {
       clearTimeout(timer);
       worker.terminate();
@@ -30,11 +32,17 @@ export function calculate(input: Input) {
     }
   });
 }
-export function display(name: string, result: Result, history: string[]) {
+export function display(
+  name: string,
+  result: Result,
+  history: string[],
+  generated = false,
+) {
   const geometry = geometryOf(result);
   geometry.computeVertexNormals();
   return {
     source: result.bytes,
+    generated,
     features: [] as Feature[],
     name,
     geometry,
@@ -50,10 +58,12 @@ export async function openBody(file: File) {
     ? "step"
     : /\.stl$/i.test(file.name)
       ? "stl"
-      : /\.3mf$/i.test(file.name)
-        ? "3mf"
-        : null;
-  if (!format) throw Error("STEP, STL veya 3MF seçin");
+      : /\.glb$/i.test(file.name)
+        ? "glb"
+        : /\.3mf$/i.test(file.name)
+          ? "3mf"
+          : null;
+  if (!format) throw Error("STEP, STL, GLB veya 3MF seçin");
   const result = await calculate({
     format,
     bytes: new Uint8Array(await file.arrayBuffer()),
@@ -67,4 +77,17 @@ export function save(body: DocumentBody) {
   link.href = URL.createObjectURL(new Blob([body.result.bytes.slice().buffer]));
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+}
+export function calculate(input: Input) {
+  return job<Result>(input);
+}
+export async function iges(file: File) {
+  if (file.size > 10485760) throw Error("10 MiB sınırı");
+  const bytes = await job<Uint8Array>(
+    { format: "stl", bytes: new Uint8Array(await file.arrayBuffer()) },
+    true,
+  );
+  const r = await calculate({ format: "stl", bytes });
+  r.reports.push("IGES → STL · üçgen ağ, hassas yüzeyler kaybolur");
+  return display(file.name + ".stl", r, r.reports, true);
 }

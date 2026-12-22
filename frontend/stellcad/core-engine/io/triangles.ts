@@ -1,3 +1,5 @@
+import { decodeGLB, encodeGLB } from "./glb";
+import { flatten3mf } from "./assembly";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { XMLParser } from "fast-xml-parser";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
@@ -14,6 +16,7 @@ export type Group = {
   key: string;
 };
 export type Topology = {
+  solidCount?: number;
   corners: { x: number; y: number; z: number }[];
   surfaces: Group[];
   curves: Group[];
@@ -41,7 +44,8 @@ function check(t: Triangles) {
     throw Error("Geçersiz üçgen ağı");
   return t;
 }
-export function decode(bytes: Uint8Array, format: "stl" | "3mf") {
+export function decode(bytes: Uint8Array, format: "stl" | "3mf" | "glb") {
+  if (format === "glb") return check(decodeGLB(bytes));
   if (format === "stl") {
     // Reject inconsistent binary headers before STLLoader allocates by face count.
     const header = String.fromCharCode(...bytes.subarray(0, 9));
@@ -86,16 +90,7 @@ export function decode(bytes: Uint8Array, format: "stl" | "3mf") {
     processEntities: false,
     removeNSPrefix: true,
   }).parse(xml);
-  const obj = model.resources.object,
-    item = model.build.item;
-  if (
-    !obj?.mesh ||
-    Array.isArray(item) ||
-    item?.["@objectid"] !== obj["@id"] ||
-    item["@transform"] ||
-    model["@requiredextensions"]
-  )
-    throw Error("3MF tek, dönüşümsüz ağ gerektirir");
+  if (model["@requiredextensions"]) throw Error("3MF uzantısı desteklenmiyor");
   const scale: Record<string, number> = {
     millimeter: 1,
     micron: 0.001,
@@ -106,26 +101,11 @@ export function decode(bytes: Uint8Array, format: "stl" | "3mf") {
   };
   const factor = scale[model["@unit"] ?? "millimeter"];
   if (typeof factor !== "number") throw Error("3MF birimi geçersiz");
-  type Row = Record<string, string>;
-  const positions = new Float32Array(
-    obj.mesh.vertices.vertex.flatMap((v: Row) =>
-      ["x", "y", "z"].map((k) => Number(v["@" + k]) * factor),
-    ),
-  );
-  const indices = new Uint32Array(
-    obj.mesh.triangles.triangle.flatMap((v: Row) =>
-      ["v1", "v2", "v3"].map((k) => {
-        const n = Number(v["@" + k]);
-        if (!Number.isSafeInteger(n) || n < 0 || n >= positions.length / 3)
-          throw Error("Geçersiz 3MF indisi");
-        return n;
-      }),
-    ),
-  );
-  return check({ positions, indices });
+  return check(flatten3mf(model.resources.object, model.build.item, factor));
 }
-export function encode(t: Triangles, format: "stl" | "3mf") {
+export function encode(t: Triangles, format: "stl" | "3mf" | "glb") {
   check(t);
+  if (format === "glb") return encodeGLB(t);
   if (format === "stl") {
     const data = new STLExporter().parse(new Mesh(geometryOf(t)), {
       binary: true,

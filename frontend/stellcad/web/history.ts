@@ -3,6 +3,8 @@ import type { Command } from "../core-engine/commands";
 import { calculate, display, type DocumentBody } from "./engine";
 
 export type Action =
+  | "Shell"
+  | "Sketch"
   | "Push"
   | "Pull"
   | "Extrude"
@@ -12,6 +14,7 @@ export type Action =
   | "union"
   | "intersection";
 export type Feature = {
+  profile?: string | null;
   target?: string | null;
   x?: number | null;
   y?: number | null;
@@ -99,6 +102,8 @@ export async function rebuild(
       f.size <= 0 ||
       f.size > 1e9 ||
       ![
+        "Sketch",
+        "Shell",
         "Push",
         "Pull",
         "Extrude",
@@ -109,7 +114,15 @@ export async function rebuild(
         "Chamfer",
       ].includes(f.action) ||
       (body.result.format !== "step" &&
-        ["Push", "Pull", "Extrude", "Fillet", "Chamfer"].includes(f.action)) ||
+        [
+          "Shell",
+          "Sketch",
+          "Push",
+          "Pull",
+          "Extrude",
+          "Fillet",
+          "Chamfer",
+        ].includes(f.action)) ||
       (edit === f.index && f.action !== action)
     )
       throw Error("Geçersiz işlem geçmişi");
@@ -122,7 +135,7 @@ export async function rebuild(
   if (!append && !features.some((f) => f.index === edit))
     throw Error("İşlem bulunamadı");
   const pending = append
-    ? [{ action, size, target, ...center }]
+    ? [{ action, size, target, ...center, profile: undefined }]
     : features.map((f) => (f.index === edit ? { ...f, size } : f));
   let bytes = append ? body.result.bytes : source;
   let result = body.result;
@@ -132,8 +145,21 @@ export async function rebuild(
       (f.action !== "Hole" || !Number.isFinite(f.x) || !Number.isFinite(f.y))
     )
       throw Error("Delik konumu geçersiz");
-    if (["Push", "Pull", "Extrude"].includes(f.action) && !f.target?.startsWith("face/plane/"))
+    if (
+      ["Push", "Pull", "Extrude"].includes(f.action) &&
+      !f.target?.startsWith("face/plane/")
+    )
       throw Error("Düz yüz seçimi gerekli");
+    if (f.action === "Sketch" && (applied.length || !f.profile))
+      throw Error("Çizim kaynağı eksik");
+    if (f.action === "Shell" && !f.target?.startsWith("face/"))
+      throw Error("Yüz seçin");
+    if (
+      (f.action === "Fillet" || f.action === "Chamfer") &&
+      f.target &&
+      !f.target.startsWith("edge/")
+    )
+      throw Error("Kenar seçin");
     const operation: Command["operation"] =
       f.action === "union" || f.action === "intersection"
         ? "Boolean"
@@ -144,6 +170,7 @@ export async function rebuild(
       id: crypto.randomUUID(),
       params: {
         ...(f.x != null && f.y != null ? { x: f.x, y: f.y } : {}),
+        ...(f.profile ? { profile: f.profile } : {}),
         ...(f.target ? { target: f.target } : {}),
         diameter: f.size,
         size: f.size,
@@ -157,13 +184,13 @@ export async function rebuild(
         applied.length +
           1 +
           ". komut (" +
-          f.action +
+          (f.profile ? JSON.parse(f.profile).method : f.action) +
           ") çalışmadı. Ölçüyü kontrol edin.",
       );
     }
     applied.push({ ...f, index: history.length });
     history.push(
-      f.action +
+      (f.profile ? JSON.parse(f.profile).method : f.action) +
         " · " +
         f.size +
         " mm" +

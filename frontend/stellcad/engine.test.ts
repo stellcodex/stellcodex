@@ -24,7 +24,7 @@ const mesh = {
   positions: new Float32Array(box.attributes.position.array),
   indices: new Uint32Array(box.index!.array),
 };
-for (const format of ["step", "stl", "3mf"] as const)
+for (const format of ["step", "stl", "3mf", "glb"] as const)
   test(format + " file → through hole → export → reopen", async () => {
     const path = join(folder, "plate." + format),
       out = join(folder, "drilled." + format);
@@ -189,4 +189,136 @@ test("STEP planar push/pull and selected edge survive serialization", async () =
   await assert.rejects(
     rebuild(source, "Pull", 2, undefined, run, face + "invalid"),
   );
+});
+
+import type { Sketch } from "./core-engine/commands/sketch";
+const sketchInput = (
+  method: Sketch["method"],
+  tool: Sketch["tool"] = "Rectangle",
+  plane: Sketch["plane"] = "XY",
+) => {
+  const profile = JSON.stringify({
+    plane,
+    method,
+    tool,
+    width: 20,
+    height: 16,
+    points: [
+      [0, 0],
+      [20, 0],
+      [0, 16],
+    ],
+    extra: method === "Loft" ? 50 : 4,
+  });
+  return {
+    bytes: new Uint8Array(),
+    format: "step",
+    command: {
+      id: "1",
+      bodyId: "sketch",
+      operation: "Sketch",
+      params: { profile, size: 10 },
+    },
+  } as const;
+};
+for (const [method, volume] of [
+  ["Extrude", 3200],
+  ["Revolve", 12800 * Math.PI],
+  ["Loft", (3200 * 7) / 12],
+  ["Sweep", 3200],
+  ["Surface", 0],
+] as const)
+  test("OCCT sketch " + method, async () => {
+    const input = sketchInput(method);
+    const r = await run(input);
+    assert.equal(r.badge, method === "Surface" ? "SF" : "S");
+    assert.ok(Math.abs(r.after - volume) < 0.001, String(r.after));
+    if (method === "Extrude") {
+      const doc = display("Profil.step", r, ["XY", method]);
+      doc.features.push({
+        action: "Sketch",
+        index: 1,
+        size: 10,
+        profile: input.command.params.profile,
+      });
+      const replay = await rebuild(doc, "Sketch", 14, 1, run);
+      assert.ok(Math.abs(replay.result.after - 4480) < 0.001);
+      const shell = await rebuild(
+        doc,
+        "Shell",
+        1,
+        undefined,
+        run,
+        r.topology!.surfaces[5].key,
+      );
+      assert.ok(shell.result.after > 0 && shell.result.after < 3200);
+    }
+  });
+for (const [shape, volume] of [
+  ["Arc", 500 * Math.PI],
+  ["Circle", 1000 * Math.PI],
+  ["Polyline", 1600],
+] as const)
+  test("closed " + shape, async () => {
+    const r = await run(sketchInput("Extrude", shape, "XZ"));
+    assert.ok(Math.abs(r.after - volume) < 0.001);
+  });
+
+import { zipSync, unzipSync, strFromU8, strToU8 } from "fflate";
+test("3MF mirrored component and cycle guard", async () => {
+  const files = unzipSync(encode(mesh, "3mf"));
+  const key = Object.keys(files).find((k) => k.endsWith(".model"))!;
+  const xml = strFromU8(files[key]);
+  function assembly(id: number) {
+    files[key] = strToU8(
+      xml
+        .replace(
+          "</resources>",
+          '<object id="2" type="model"><components><component objectid="' +
+            id +
+            '" transform="-1 0 0 0 1 0 0 0 1 60 0 0"/></components></object></resources>',
+        )
+        .replace("</build>", '<item objectid="2"/></build>'),
+    );
+    return run({ format: "3mf", bytes: zipSync(files) });
+  }
+  assert.equal((await assembly(1)).after, 6400);
+  await assert.rejects(assembly(2));
+});
+test("STEP compound", async () => {
+  const k = await OcctKernel.init();
+  try {
+    const a = k.makeBox(20, 16, 10);
+    const r = await run({
+      format: "step",
+      bytes: new TextEncoder().encode(
+        k.exportStep(k.makeCompound([a, k.translate(a, 40, 0, 0)])),
+      ),
+    });
+    assert.equal(r.topology?.solidCount, 2);
+    assert.ok(Math.abs(r.after - 6400) < 0.001);
+  } finally {
+    k[Symbol.dispose]();
+  }
+});
+test("STL → faceted STEP → STL", async () => {
+  const a = await run({
+    bytes: encode(mesh, "stl"),
+    format: "stl",
+    convert: "exchange",
+  });
+  assert.equal(a.badge, "S");
+  const b = await run({ bytes: a.bytes, format: "step", convert: "exchange" });
+  assert.ok(Math.abs(b.after - 3200) < 0.001);
+});
+test("explicit mesh repair", async () => {
+  const positions = mesh.positions.slice();
+  positions[0] += 0.003;
+  const input = {
+    bytes: encode({ ...mesh, positions }, "stl"),
+    format: "stl" as const,
+  };
+  assert.equal((await run(input)).editable, false);
+  const r = await run({ ...input, convert: "repair" });
+  assert.ok(r.editable && r.reports.length);
 });

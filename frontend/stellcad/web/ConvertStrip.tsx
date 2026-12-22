@@ -4,12 +4,14 @@ import {
   type Material,
 } from "../core-engine/validators/tolerance_engine";
 export default function ConvertStrip({
+  convert,
   file,
   material,
   change,
   busy,
 }: {
   file: Preview;
+  convert: () => void;
   material: Material;
   busy: boolean;
   change: (v: Material) => void;
@@ -17,7 +19,25 @@ export default function ConvertStrip({
   return (
     <section>
       <strong>STELLO-CONVERT ENGINE</strong>
+      <button
+        disabled={
+          busy ||
+          (file.result.editable &&
+            file.result.format !== "step" &&
+            file.count > 500)
+        }
+        onClick={convert}
+      >
+        {file.result.editable
+          ? file.result.format === "step"
+            ? "STL önizle"
+            : "Fasetli STEP (≤500)"
+          : "Onarım önizle"}
+      </button>
       <span>
+        {file.result.topology?.solidCount
+          ? file.result.topology.solidCount + " katı · "
+          : ""}
         {file.count} üçgen · Kaynak tahmini {file.origin}
       </span>
       <select

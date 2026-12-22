@@ -117,3 +117,45 @@
   width: 75%;
   border: 1px solid #3672c2;
 }
+.stellcad .cad-sketch {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: min(42%, 250px) 1fr;
+  background: #f8fafc;
+  z-index: 5;
+}
+.stellcad .cad-sketch fieldset {
+  overflow: auto;
+  background: white;
+  min-width: 0;
+  padding: 16px;
+}
+.stellcad .cad-sketch :is(label, small, strong, button) {
+  display: block;
+  margin: 8px 0;
+  white-space: normal;
+}
+.stellcad .cad-sketch label {
+  background: #f8fafc;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.stellcad .cad-sketch svg {
+  height: 100%;
+  width: 100%;
+  cursor: crosshair;
+}
+.stellcad .cad-sketch button:first-of-type {
+  background: #1664bd;
+  color: white;
+}
+.stellcad .cad-sketch [role="alert"] {
+  color: #b03019;
+}
+.stellcad .scene nav {
+  z-index: 4;
+}
