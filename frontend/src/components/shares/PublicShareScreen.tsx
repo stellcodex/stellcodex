@@ -100,7 +100,7 @@ export function PublicShareScreen({ token }: PublicShareScreenProps) {
   if (state === "revoked")
     return (
       <PublicShareTerminalState
-        description="Dosya sahibi erişimi kapattı."
+        description="Erişim kapatıldı veya tek indirme hakkı kullanıldı."
         title="Paylaşım kaldırıldı"
       />
     );
@@ -111,7 +111,7 @@ export function PublicShareScreen({ token }: PublicShareScreenProps) {
         title="Dosya bulunamadı"
       />
     );
-  if (!share.canView) {
+  if (!share.canView && !share.canDownload) {
     return (
       <PublicShareTerminalState
         description="View access is not permitted for this share token."
@@ -147,7 +147,12 @@ export function PublicShareScreen({ token }: PublicShareScreenProps) {
           )}
         </header>
         <div className="h-[72dvh] min-h-96">
-          {share.gltfUrl ? (
+          {share.permission === "once" ? (
+            <p className="p-6">
+              Tek indirme hakkı var. İndirme başladığında bağlantı kapanır.
+              Kesinti durumunda yeni bağlantı gerekir.
+            </p>
+          ) : share.gltfUrl ? (
             <ModelPreview url={share.gltfUrl} />
           ) : share.canDownload &&
             mode &&

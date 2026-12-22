@@ -12,6 +12,7 @@ export function BatchShare({
   close: () => void;
 }) {
   const dialog = React.useRef<HTMLDialogElement>(null);
+  const [once, setOnce] = React.useState(false);
   const [hours, setHours] = React.useState(24),
     [busy, lock] = React.useState(false),
     [notice, setNotice] = React.useState("");
@@ -30,7 +31,11 @@ export function BatchShare({
           const link = revoke
             ? links[f.id]
             : mapShareRecord(
-                await createShare(f.id, "download", hours * 3600),
+                await createShare(
+                  f.id,
+                  once ? "once" : "download",
+                  hours * 3600,
+                ),
                 location.origin,
                 f.id,
               );
@@ -80,6 +85,15 @@ export function BatchShare({
           Her dosya için ayrı bağlantı oluşturulur. Bağlantıyı alan herkes süre
           dolana kadar ilgili dosyayı indirebilir.
         </p>
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            disabled={busy || !!Object.keys(links).length}
+            checked={once}
+            onChange={(e) => setOnce(e.target.checked)}
+          />
+          Her bağlantı ilk indirme başladığında kapansın
+        </label>
         <ul className="max-h-48 overflow-auto">
           {files.map((f) => (
             <li className="break-all border-b py-2" key={f.id}>

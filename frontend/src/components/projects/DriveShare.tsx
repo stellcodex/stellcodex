@@ -3,14 +3,17 @@ import * as React from "react";
 import { useShares } from "@/lib/hooks/useShares";
 export function DriveShare({
   id,
+  model,
   name,
   close,
 }: {
   id: string;
+  model?: boolean;
   name: string;
   close: () => void;
 }) {
   const { shares, create, revoke, error, loading } = useShares(id);
+  const [permission, mode] = React.useState("download");
   const [hours, choose] = React.useState(24),
     [message, set] = React.useState(""),
     [busy, lock] = React.useState(false);
@@ -36,7 +39,23 @@ export function DriveShare({
           <strong className="truncate">{name}</strong>
           <button onClick={close}>Kapat</button>
         </div>
-        <p>Bağlantıya sahip herkes süre dolana kadar dosyayı indirebilir.</p>
+        <select
+          aria-label="Paylaşım izni"
+          value={permission}
+          disabled={busy}
+          onChange={(e) => mode(e.target.value)}
+        >
+          <option value="download">Önizleme ve indirme</option>
+          <option value="once">Tek indirme</option>
+          {model && <option value="view">Yalnızca 3D önizleme</option>}
+        </select>
+        <p>
+          {permission === "once"
+            ? "İlk indirme başlatıldığında bağlantı kapanır. Kesilen indirme için yeni bağlantı gerekir."
+            : permission === "view"
+              ? "Özgün dosya indirilemez. Görüntülenen 3D verisi kopyalanabilir."
+              : "Bağlantıya sahip herkes süre dolana kadar dosyayı indirebilir."}
+        </p>
         <div className="flex flex-wrap gap-3">
           <select
             aria-label="Geçerlilik"
@@ -52,7 +71,7 @@ export function DriveShare({
           <button
             className="rounded-lg bg-blue-700 p-3 text-white"
             disabled={loading || busy}
-            onClick={() => action(() => create(id, "download", hours * 3600))}
+            onClick={() => action(() => create(id, permission, hours * 3600))}
           >
             Bağlantı oluştur
           </button>
@@ -67,9 +86,14 @@ export function DriveShare({
             return (
               <div key={s.shareId} className="grid min-w-0 gap-2 border-t pt-3">
                 <span>
-                  {new Date(s.expiresAt).toLocaleString("tr")} tarihine kadar
+                  {s.permission === "once"
+                    ? "Tek indirme"
+                    : s.permission === "download"
+                      ? "İndirme"
+                      : "Önizleme"}{" "}
+                  · {new Date(s.expiresAt).toLocaleString("tr")} tarihine kadar
                 </span>
-                {s.permission === "download" && (
+                {
                   <details className="rounded-lg border bg-slate-50 p-3">
                     <summary className="cursor-pointer">
                       QR kod ile paylaş
@@ -103,7 +127,7 @@ export function DriveShare({
                       </button>
                     </div>
                   </details>
-                )}
+                }
                 {s.permission === "download" && (
                   <div className="flex flex-wrap justify-between gap-2 text-blue-700">
                     <a target="_blank" rel="noreferrer" href={s.publicUrl}>
@@ -147,7 +171,9 @@ export function DriveShare({
                       })
                     }
                   >
-                    İndirme linkini kopyala
+                    {s.permission === "download"
+                      ? "İndirme linkini kopyala"
+                      : "Bağlantıyı kopyala"}
                   </button>
                   <button
                     disabled={busy}
