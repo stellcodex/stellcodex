@@ -1,3 +1,4 @@
+import { targets,validHeader,entryName } from "../components/viewer/batchTypes";
 import { planFiles } from "../components/projects/organize";
 import { labels, matches, fingerprint } from "../components/projects/driveTools";
 import {format} from "../components/viewer/format";
@@ -228,6 +229,7 @@ const checks: Array<[string, () => void | Promise<void>]> = [
     assert.equal(plan.name,"Parça-003.STP"); assert.ok(plan.error);
     assert.equal(planFiles([a],[a],"",true,1)[0].folder,"STP");
   }],
+  ["batch rejects mismatched formats and separates output names",()=>{assert.equal(validHeader("png",new Uint8Array([77,90])),false);assert.deepEqual(targets("test.EXE"),[]);assert.equal(entryName("../abc.pdf",1).includes("/"),false);assert.notEqual(entryName("x.pdf",1),entryName("x.pdf",2));}],
   ["drive label normalization", () => { assert.deepEqual(labels(" Kalıp , ,Kalıp, Mavi "), ["Kalıp", "Mavi"]); }],
   ["drive fingerprints exclude read failures and distinguish equal lengths", async () => {
     const a = await fingerprint(new Uint8Array([1,2]).buffer);

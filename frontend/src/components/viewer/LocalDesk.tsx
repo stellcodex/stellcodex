@@ -1,4 +1,5 @@
 "use client";
+import { LocalBatch } from "./BatchConvert";
 import * as React from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
@@ -113,6 +114,7 @@ export default function LocalDesk() {
             </strong>
             veya buraya sürükle
           </button>
+          <LocalBatch />
           <div className="grid grid-cols-2 gap-3 text-left md:grid-cols-3">
             {[
               ["3D ölç ve dönüştür", "STEP · STL · OBJ · GLB · SLDPRT"],

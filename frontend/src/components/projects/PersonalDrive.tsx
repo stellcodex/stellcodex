@@ -1,5 +1,7 @@
 "use client";
 
+import { BatchConvert } from "../viewer/BatchConvert";
+import { targets } from "../viewer/batchTypes";
 import "./driveTheme.css";
 import { OrganizeDialog } from "./OrganizeDialog";
 import { DriveDialog, type Tags } from "./DriveDialog";
@@ -239,9 +241,25 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
       })
       .catch(() => {});
   }, []);
+  const [convertRows, convertFiles] = React.useState<Item[]>();
   function toolsFor(rows: Item[]) {
     return (
       <>
+        {rows.length > 0 &&
+          rows.every(
+            (f) => f.kind === "file" && targets(f.name).length > 0,
+          ) && (
+            <button
+              className={btn}
+              disabled={busy}
+              onClick={() => {
+                setMenu(undefined);
+                convertFiles(rows);
+              }}
+            >
+              Dönüştür
+            </button>
+          )}
         <button
           className={btn}
           disabled={busy || !rows.length}
@@ -612,6 +630,12 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
         for (const f of picked) {
           const r = await fetch(link(f) + "/content");
           if (!r.ok) throw Error("İndirme durdu.");
+          if (
+            /[/\\:\u202a-\u202e\u2066-\u2069]/u.test(f.name) ||
+            f.name === "." ||
+            f.name === ".."
+          )
+            throw Error("ZIP için güvenli bir dosya adı kullanın.");
           let name = f.name;
           for (
             let i = 2;
@@ -1649,6 +1673,12 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
           </aside>
         )}
       </div>
+      {convertRows && (
+        <BatchConvert
+          rows={convertRows}
+          close={() => convertFiles(undefined)}
+        />
+      )}
       {organize && (
         <OrganizeDialog
           rows={organize}
