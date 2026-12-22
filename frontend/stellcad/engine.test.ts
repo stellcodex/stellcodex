@@ -135,5 +135,25 @@ for (const format of ["step", "stl", "3mf"] as const)
       assert.ok(Math.abs(ring.result.after - Math.PI * 320) < 0.45);
       await assert.rejects(rebuild(ring, "Hole", 14, 1, run), /2. komut/);
       assert.equal(ring.features[0].size, 4);
+      await assert.rejects(
+        rebuild(
+          { ...ring, features: [...ring.features].reverse() },
+          "Hole",
+          6,
+          1,
+          run,
+        ),
+        /geçmişi/,
+      );
     },
   );
+
+test("reject oversized worker input and inconsistent binary STL", async () => {
+  await assert.rejects(
+    run({ format: "step", bytes: new Uint8Array(10 * 1024 * 1024 + 1) }),
+    /10 MB/,
+  );
+  const bytes = new Uint8Array(84);
+  bytes.fill(255, 80);
+  await assert.rejects(run({ format: "stl", bytes }), /STL boyutu/);
+});

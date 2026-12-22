@@ -14,7 +14,7 @@ Next.js uygulamasında oturum gerektiren `/stellcad` rotası. Mevcut V10 menüle
 
 Örnek plakanın parametreleri ve etkin Undo geçmişi geri yüklenir. **İşlem Geçmişi** altında **Düzenle** ile bir ölçüyü değiştirin. **Yeniden çalıştır** sonraki işlemleri de hesaplar. Sonucu inceleyip **Uygula** veya **İptal** seçin. Başarısız hesaplama etkin modeli değiştirmez. Önizlemeler kaydedilmez.
 
-Yeni dosya işlemlerinde ilk geometri ve komutlar saklanır. Eski sürümlerin yalnız metin olarak saklanan adımları salt okunurdur. Bu sürümlere eklenen yeni işlemler düzenlenebilir. Parametrik dosya kayıtlarında kaynak ve sonuç ayrı ayrı 10 MiB sınırına tabidir ve her ikisi kotaya sayılır. Kaydetmeden önceki değişiklikler sayfayı yenileyince veya belgeyi değiştirince kaybolur.
+Yeni dosya işlemlerinde ilk geometri ve komutlar saklanır. Eski sürümlerin yalnız metin olarak saklanan adımları salt okunurdur. Bu sürümlere eklenen yeni işlemler düzenlenebilir. Parametrik dosya kayıtlarında kaynak ve sonuç ayrı ayrı 10 MiB sınırına tabidir ve her ikisi kotaya sayılır. Dosya açarken, örneğe dönerken ve kayıt değiştirirken kaydedilmemiş model değişiklikleri için onay istenir. Bağlantı hatasında elle yeniden kaydedin. Sürüm çatışmasında değişiklikleri korumak için Kopya oluştur seçeneğini kullanın.
 
 STELL.AI önerisi ve ORCHESTRA durumu gösterilen sürüme aittir. Ölçüler kullanıcı cihazından geldiği için doğrulama gerekir. Eşitleme bekliyorsa kayıt korunur. Servisler geri geldiğinde **Eşitlemeyi yeniden dene** düğmesini kullanın.
 
@@ -22,11 +22,11 @@ STELL.AI önerisi ve ORCHESTRA durumu gösterilen sürüme aittir. Ölçüler ku
 
 Dosya aç ile bir STEP, STL veya 3MF seçin. Z boyunca delme, silindirle birleşim ve kesişim için çap girin. Silindirin ekseni sınır kutusunun XY merkezindedir ve her iki uçtan 1 mm taşar. STEP için Fillet ve Chamfer tüm kenarlara uygulanır. Önizle ile hacim değişimini inceleyin. Uygula veya İptal ile karar verin. İndir, son onaylı gövdeyi giriş biçiminde kaydeder. Örnek plakanın Undo/Redo geçmişi dosya işlemlerini kapsamaz.
 
-STEP geometrisi OCCT ile B-Rep olarak işlenir. STL değerleri mm kabul edilir. 3MF için tek nesne, tek dönüşümsüz build öğesi ve üçgen ağ gerekir. Birimler mm’ye çevrilir. Renk, malzeme, montaj ilişkileri ve diğer üst veriler korunmaz. Dosya sınırı 10 MB, 3MF model XML sınırı 16 MB ve işlem süresi 60 saniyedir. Yalnız güvenilir küçük dosyalar kullanın. Bellek kotası yoktur. Açık ağlar salt okunur kalır. IGES ve GLB henüz bağlı değildir.
+STEP geometrisi OCCT ile B-Rep olarak işlenir. STL değerleri mm kabul edilir. 3MF için tek nesne, tek dönüşümsüz build öğesi ve üçgen ağ gerekir. Birimler mm’ye çevrilir. Renk, malzeme, montaj ilişkileri ve diğer üst veriler korunmaz. Dosya sınırı 10 MB, 3MF model XML sınırı 16 MB ve işlem süresi 60 saniyedir. Yalnız güvenilir küçük dosyalar kullanın. Çıktı dosyası 10 MiB, görüntü ağı 24 MiB ile sınırlıdır. WASM için toplam bellek kotası yoktur. Açık ağlar salt okunur kalır. IGES ve GLB henüz bağlı değildir.
 
 ## Yerel testler
 
-`sh stellcad/test.sh` TypeScript kontrolünü ve 14 testi çalıştırır. Dosyaları saklamak için var olan boş bir klasörü STELLCAD_TEST_DIR değişkeni ile verin. Testler bu dizindeki plate ve drilled adlı dosyaların üzerine yazar.
+`sh stellcad/test.sh` TypeScript kontrolünü ve motor testlerini çalıştırır. Dosyaları saklamak için var olan boş bir klasörü STELLCAD_TEST_DIR değişkeni ile verin. Testler bu dizindeki plate ve drilled adlı dosyaların üzerine yazar.
 
 20 × 16 × 10 mm plakada Ø4 mm delik sonrası STEP hacmi 3074.336 mm³, STL ve 3MF hacmi 3074.387 mm³ ölçüldü. Ağlarda silindir 128 kenarlı yaklaşımdır. Testler yeni dosyayı tekrar açıp hacmi karşılaştırır.
 

@@ -214,6 +214,50 @@ async function run() {
     assert.match(await page.locator("aside").innerText(), /Hole · 6 mm/);
     await reopen(ring.id);
     assert.equal(await output.textContent(), previous);
+    // A stale parent must not overwrite the later revision.
+    const material = page.getByLabel("Malzeme");
+    const post = (r) => r.url() === saves && r.request().method() === "POST";
+    const conflict = page.waitForResponse(post);
+    await material.selectOption("Esnek");
+    assert.equal((await conflict).status(), 409);
+    await page.getByText(/Kayıt başarısız/).waitFor();
+    let guards = 0;
+    const dismiss = async (dialog) => {
+      guards++;
+      await dialog.dismiss();
+    };
+    page.on("dialog", dismiss);
+    await click("Örneğe dön");
+    await input.setInputFiles(join(STELLCAD_TEST_DIR, "plate.step"));
+    await click("Kaydı aç");
+    assert.equal(guards, 3);
+    page.off("dialog", dismiss);
+    assert.equal(await output.textContent(), previous);
+    await material.selectOption(ring.material);
+    await reopen(edited.id);
+    await context.setOffline(true);
+    const offlineValue = edited.material === "Sert" ? "Rijit" : "Sert";
+    await material.selectOption(offlineValue);
+    await page.getByText(/Kayıt başarısız/).waitFor();
+    await context.setOffline(false);
+    assert.equal(await material.inputValue(), offlineValue);
+    const requests = [];
+    const count = (r) => {
+      if (post(r)) requests.push(r);
+    };
+    page.on("response", count);
+    const latestSave = page.waitForResponse(post);
+    for (const value of ["Esnek", "Sert", "Esnek"])
+      await material.selectOption(value);
+    const recovered = await (await latestSave).json();
+    assert.equal(recovered.parent, edited.id);
+    assert.equal(recovered.material, "Esnek");
+    await page.waitForTimeout(2300);
+    page.off("response", count);
+    assert.equal(requests.length, 1);
+    console.log(
+      "PASS stale parent, replacement guards, offline and rapid edits",
+    );
     await reopen(sample.id);
     await edit(10);
     const newSample = await autoApply(sample.id);

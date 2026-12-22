@@ -4,7 +4,7 @@ import Viewport3D, { type Model } from "./Viewport3D";
 import FeatureSidebar from "./FeatureSidebar";
 import ConvertStrip from "./ConvertStrip";
 import { openBody, type DocumentBody } from "./engine";
-import ProjectBar, { type Saved } from "./ProjectBar";
+import ProjectBar, { canReplace, changed, type Saved } from "./ProjectBar";
 import { plateStep, rebuild, replayPlate, type PlateAction } from "./history";
 import Operations from "./Operations";
 import {
@@ -14,6 +14,7 @@ import {
 import "./cad.css";
 export default function StellCadApp() {
   const [current, update] = useState<Saved>();
+  const sample = useRef<Saved | undefined>(undefined);
   const [steps, setSteps] = useState<Model[]>([
     {
       height: 24.5,
@@ -35,6 +36,8 @@ export default function StellCadApp() {
   const model = steps[i],
     [min, max] = profiles[material];
   const [platePreview, showPlate] = useState<Model[]>();
+  const activeSteps = steps.slice(0, i + 1);
+  const dirty = changed(current, file, activeSteps, material);
   const pending = !!candidate || !!platePreview || height !== null;
   async function edit(index: number, value: number) {
     warn("");
@@ -76,8 +79,10 @@ export default function StellCadApp() {
           <button
             disabled={busy || pending}
             onClick={() => {
+              if (!canReplace(dirty)) return;
               load(undefined);
-              update(undefined);
+              update(sample.current);
+              if (sample.current) change(sample.current.material);
               preview(undefined);
               warn("");
               pick(false);
@@ -96,11 +101,12 @@ export default function StellCadApp() {
             onChange={async (e) => {
               const f = e.target.files?.[0];
               e.target.value = "";
-              if (!f) return;
+              if (!f || !canReplace(dirty)) return;
               wait(true);
               warn("");
               try {
                 load(await openBody(f));
+                if (!file) sample.current = current;
                 update(undefined);
                 preview(undefined);
                 pick(false);
@@ -114,15 +120,17 @@ export default function StellCadApp() {
         </label>
       </header>
       <ProjectBar
+        dirty={dirty}
         current={current}
         update={update}
         body={file}
-        steps={steps.slice(0, i + 1)}
+        steps={activeSteps}
         material={material}
         blocked={busy || pending}
         wait={wait}
         warn={warn}
         restore={(s, doc) => {
+          if (!file && doc) sample.current = current;
           load(doc);
           update(s);
           pick(false);

@@ -81,7 +81,16 @@ async function processBody<T, F extends Input["format"]>(
   };
 }
 // A dedicated worker owns one job, including all temporary native handles.
-export async function run({ format, bytes, command }: Input) {
+export async function run(input: Input) {
+  const result = await execute(input);
+  if (
+    result.bytes.byteLength > 10 * 1024 * 1024 ||
+    result.positions.byteLength + result.indices.byteLength > 24 * 1024 * 1024
+  )
+    throw Error("CAD çıktı sınırı aşıldı");
+  return result;
+}
+async function execute({ format, bytes, command }: Input) {
   if (bytes.length > 10 * 1024 * 1024) throw Error("10 MB sınırı");
   if (format === "step") {
     const kernel = await OcctKernel.init();

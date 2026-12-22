@@ -45,7 +45,47 @@ async function sample(steps: Model[]) {
   return openBody(new File([data.buffer], "Plaka.stl"));
 }
 
+export function canReplace(dirty: boolean) {
+  return !dirty || window.confirm("Kaydedilmeyen değişiklikler silinsin mi?");
+}
+
+// Compare actual dimensions, including values rounded in history labels.
+// Older snapshots omit the default diameter and corner radius.
+function plateKey(steps: Model[]) {
+  return steps.map((s) => [
+    s.label,
+    s.action,
+    s.size,
+    s.height,
+    s.hole,
+    s.diameter ?? 14,
+    s.corner,
+    s.radius ?? 5,
+  ]);
+}
+export function changed(
+  current: Saved | undefined,
+  body: DocumentBody | undefined,
+  steps: Model[],
+  material: Material,
+) {
+  if (!current) return body ? body.features.length > 0 : steps.length > 1;
+  if (material !== current.material) return true;
+  if (!body)
+    return (
+      JSON.stringify(plateKey(steps)) !==
+      JSON.stringify(plateKey(current.steps ?? []))
+    );
+  const key = (features: Feature[]) =>
+    features.map((f) => [f.index, f.action, f.size]);
+  return (
+    JSON.stringify([body.history, key(body.features)]) !==
+    JSON.stringify([current.history, key(current.features ?? [])])
+  );
+}
+
 export default function ProjectBar({
+  dirty,
   current,
   update,
   body,
@@ -56,6 +96,7 @@ export default function ProjectBar({
   wait,
   warn,
 }: {
+  dirty: boolean;
   current?: Saved;
   update: (item?: Saved) => void;
   body?: DocumentBody;
@@ -161,24 +202,21 @@ export default function ProjectBar({
       source,
     });
   }
-  const dirty =
-    current &&
-    (material !== current.material ||
-      JSON.stringify(body?.history ?? steps.map((s) => s.label)) !==
-        JSON.stringify(current.history));
   const key = JSON.stringify([
     current?.id,
     material,
-    body?.history ?? steps.map((s) => s.label),
+    body?.history,
+    body?.features,
+    body ? null : steps,
   ]);
   const autosave = useEffectEvent(() => {
-    if (!blocked && dirty) void work(save);
+    if (current && auto && !blocked && dirty && failed !== key) void work(save);
   });
   useEffect(() => {
-    if (!auto || !dirty || blocked || failed === key) return;
+    if (!current || !auto || !dirty || blocked || failed === key) return;
     const timer = setTimeout(() => autosave(), 2000);
     return () => clearTimeout(timer);
-  }, [auto, dirty, blocked, failed, key]);
+  }, [current, auto, dirty, blocked, failed, key]);
   useEffect(() => {
     if (!dirty && !saving) return;
     const guard = (e: BeforeUnloadEvent) => {
@@ -207,11 +245,7 @@ export default function ProjectBar({
       <button
         disabled={blocked || !target}
         onClick={() => {
-          if (
-            !dirty ||
-            window.confirm("Kaydedilmeyen değişiklikler silinsin mi?")
-          )
-            void work(open);
+          if (canReplace(dirty)) void work(open);
         }}
       >
         Kaydı aç

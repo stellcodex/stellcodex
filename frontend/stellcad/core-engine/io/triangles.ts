@@ -24,6 +24,22 @@ function check(t: Triangles) {
 }
 export function decode(bytes: Uint8Array, format: "stl" | "3mf") {
   if (format === "stl") {
+    // Reject inconsistent binary headers before STLLoader allocates by face count.
+    const header = String.fromCharCode(...bytes.subarray(0, 9));
+    if (
+      bytes.length < 84 ||
+      84 +
+        50 *
+          new DataView(
+            bytes.buffer,
+            bytes.byteOffset,
+            bytes.byteLength,
+          ).getUint32(80, true) !==
+        bytes.length
+    ) {
+      if (!header.includes("solid") || bytes.includes(0))
+        throw Error("Geçersiz STL boyutu");
+    }
     const positions = new STLLoader()
       .parse(bytes.slice().buffer)
       .getAttribute("position").array as Float32Array;
@@ -109,8 +125,10 @@ export function encode(t: Triangles, format: "stl" | "3mf") {
   rows.push(
     '</triangles></mesh></object></resources><build><item objectid="1"/></build></model>',
   );
+  const xml = strToU8(rows.join(""));
+  if (xml.length > 16 * 1024 * 1024) throw Error("3MF XML sınırı");
   return zipSync({
-    "3D/3dmodel.model": strToU8(rows.join("")),
+    "3D/3dmodel.model": xml,
     "_rels/.rels": strToU8(
       '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>',
     ),

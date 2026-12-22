@@ -72,6 +72,26 @@ export async function rebuild(
     throw Error("Geçersiz ölçü");
   const append = edit === undefined;
   const { features, source } = body;
+  let last = 0;
+  for (const f of features) {
+    if (
+      !Number.isInteger(f.index) ||
+      f.index <= last ||
+      f.index >= body.history.length ||
+      !Number.isFinite(f.size) ||
+      f.size <= 0 ||
+      f.size > 1e9 ||
+      !["Hole", "union", "intersection", "Fillet", "Chamfer"].includes(
+        f.action,
+      ) ||
+      (body.result.format !== "step" &&
+        ["Fillet", "Chamfer"].includes(f.action)) ||
+      (edit === f.index && f.action !== action)
+    )
+      throw Error("Geçersiz işlem geçmişi");
+    last = f.index;
+  }
+  if (features.length && !source.length) throw Error("Kaynak eksik");
   const start = features[0]?.index ?? body.history.length;
   const history = body.history.slice(0, append ? body.history.length : start);
   const applied = append ? [...features] : [];
@@ -106,6 +126,7 @@ export async function rebuild(
     }
     applied.push({ action: f.action, size: f.size, index: history.length });
     history.push(f.action + " · " + f.size + " mm", ...result.reports);
+    if (history.length > 500) throw Error("500 geçmiş satırı sınırı");
     bytes = result.bytes;
   }
   return { ...display(body.name, result, history), features: applied, source };

@@ -13,7 +13,7 @@ export function calculate(input: Input) {
       done();
       reject(Error("İşlem zaman aşımına uğradı"));
     }, 60000);
-    worker.onerror = () => {
+    worker.onmessageerror = worker.onerror = () => {
       done();
       reject(Error("CAD çekirdeği yüklenemedi"));
     };
@@ -22,7 +22,12 @@ export function calculate(input: Input) {
       if (data.result) resolve(data.result);
       else reject(Error(data.error));
     };
-    worker.postMessage(input);
+    try {
+      worker.postMessage(input);
+    } catch (error) {
+      done();
+      reject(error);
+    }
   });
 }
 export function display(name: string, result: Result, history: string[]) {
