@@ -1,3 +1,5 @@
+import { canOpenOwnerAdministration } from "../lib/admin/owner-access";
+import { sendOwnerStellMessage } from "../lib/api/admin";
 import { targets,validHeader,entryName } from "../components/viewer/batchTypes";
 import { planFiles } from "../components/projects/organize";
 import { labels, matches, fingerprint } from "../components/projects/driveTools";
@@ -125,6 +127,43 @@ function readWorkspaceSource() {
 }
 
 const checks: Array<[string, () => void | Promise<void>]> = [
+  ["owner-dashboard-gate", () => {
+    const active = { authenticated: true, role: "admin" as const, user: {
+      id: "owner", email: "owner@example.test", full_name: "Owner", role: "admin" as const,
+      auth_provider: "google" as const, is_active: true, created_at: null, last_login_at: null,
+    }};
+    assert.equal(canOpenOwnerAdministration(active,"owner@example.test"),true);
+    assert.equal(canOpenOwnerAdministration(active,undefined),false);
+    assert.equal(canOpenOwnerAdministration(active,"different@example.test"),false);
+    assert.equal(canOpenOwnerAdministration({...active, authenticated:false},"owner@example.test"),false);
+    assert.equal(canOpenOwnerAdministration({...active, role:"member"},"owner@example.test"),false);
+    assert.equal(canOpenOwnerAdministration({...active,user:{...active.user,is_active:false}},"owner@example.test"),false);
+    assert.equal(canOpenOwnerAdministration({...active,user:{...active.user,auth_provider:"local"}},"owner@example.test"),false);
+    assert.equal(canOpenOwnerAdministration({...active,user:{...active.user,role:"member"}},"owner@example.test"),false);
+    const dashboard=fs.readFileSync(path.join(appRoot,"(app)","dashboard","page.tsx"),"utf8");
+    assert.match(dashboard,/requireWorkspaceSession/);
+    assert.match(dashboard,/canOpenOwnerAdministration/);
+    assert.match(dashboard,/<OwnerControlPanel/);
+    assert.match(dashboard,/<DashboardWorkspace/);
+  }],
+  ["owner-chat-api-contract", async () => {
+    const original=globalThis.fetch;
+    try {
+      globalThis.fetch=async (url,init)=>{
+        assert.match(String(url),/\/api\/v1\/stell-ai\/owner-chat$/);
+        assert.equal(init?.method,"POST");assert.equal(init?.credentials,"include");
+        assert.deepEqual(JSON.parse(String(init?.body)),{message:"Merhaba",session_id:"session-1"});
+        return new Response(JSON.stringify({reply:"Merhaba",session_id:"session-1"}),{status:200});
+      };
+      assert.deepEqual(await sendOwnerStellMessage(" Merhaba ","session-1"),{reply:"Merhaba",session_id:"session-1"});
+      await assert.rejects(sendOwnerStellMessage(" "));
+      for(const status of [403,503]){
+        globalThis.fetch=async()=>new Response(JSON.stringify({detail:"Unavailable"}),{status});
+        await assert.rejects(sendOwnerStellMessage("Merhaba"),{status});
+      }
+    }finally{globalThis.fetch=original;}
+  }],
+
   ["public-file-identity", () => {
   const mapped = mapFileRecord({
     ...rawFile,
