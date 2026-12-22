@@ -3,7 +3,8 @@ import { useRef, useState } from "react";
 import Viewport3D, { type Model } from "./Viewport3D";
 import FeatureSidebar from "./FeatureSidebar";
 import ConvertStrip from "./ConvertStrip";
-import { readPreview, type Preview } from "../core-engine/io/preview";
+import { openBody, type DocumentBody } from "./engine";
+import Operations from "./Operations";
 import {
   profiles,
   type Material,
@@ -23,7 +24,8 @@ export default function StellCadApp() {
     [selected, select] = useState(false);
   const [height, set] = useState<number | null>(null),
     drag = useRef(0);
-  const [file, load] = useState<Preview>(),
+  const [candidate, preview] = useState<DocumentBody>(),
+    [file, load] = useState<DocumentBody>(),
     [busy, wait] = useState(false),
     [error, warn] = useState("");
   const [material, change] = useState<Material>("Rijit");
@@ -50,8 +52,11 @@ export default function StellCadApp() {
         <small>Teknik önizleme</small>
         {file && (
           <button
+            disabled={busy}
             onClick={() => {
               load(undefined);
+              preview(undefined);
+              warn("");
               pick(false);
             }}
           >
@@ -62,7 +67,7 @@ export default function StellCadApp() {
           {busy ? "Okunuyor…" : "Dosya aç ↗"}
           <input
             hidden
-            disabled={busy}
+            disabled={busy || !!candidate}
             type="file"
             accept=".stl,.3mf,.step,.stp"
             onChange={async (e) => {
@@ -72,10 +77,11 @@ export default function StellCadApp() {
               wait(true);
               warn("");
               try {
-                load(await readPreview(f));
+                load(await openBody(f));
+                preview(undefined);
                 pick(false);
-              } catch {
-                warn("Dosya açılamadı · STL, 3MF veya STEP · en fazla 10 MB");
+              } catch (e) {
+                warn(e instanceof Error ? e.message : "Dosya açılamadı");
               } finally {
                 wait(false);
               }
@@ -85,15 +91,26 @@ export default function StellCadApp() {
       </header>
       {error && <section role="alert">{error}</section>}
       {file && <ConvertStrip file={file} material={material} change={change} />}
+      {file?.result.editable && (
+        <Operations
+          key={file.result.format}
+          body={file}
+          apply={load}
+          candidate={candidate}
+          preview={preview}
+          busy={busy}
+          wait={wait}
+          warn={warn}
+        />
+      )}
       <article>
         {open && (
           <FeatureSidebar
+            badge={file?.result.badge}
             name={file?.name ?? "Plaka"}
             select={() => pick(true)}
             history={
-              file
-                ? ["Ağ önizlemesi"]
-                : steps.slice(0, i + 1).map((s) => s.label)
+              file ? file.history : steps.slice(0, i + 1).map((s) => s.label)
             }
           />
         )}
@@ -101,7 +118,7 @@ export default function StellCadApp() {
           <Viewport3D
             model={height === null ? model : { ...model, height }}
             selected={selected}
-            geometry={file?.geometry}
+            geometry={(candidate ?? file)?.geometry}
             select={pick}
           />
           {selected && !file && (
@@ -184,7 +201,11 @@ export default function StellCadApp() {
           )}
           <output>
             {file
-              ? "Ağ önizlemesi · Düzenleme kapalı"
+              ? !file.result.editable
+                ? "Kapalı katı doğrulanamadı · Salt okunur"
+                : (candidate ? "Önizleme · " : "") +
+                  (candidate ?? file).result.after.toFixed(3) +
+                  " mm³"
               : height !== null
                 ? model.height.toFixed(2) + " → " + height.toFixed(2) + " mm"
                 : selected

@@ -1,4 +1,4 @@
-import type { Preview } from "../core-engine/io/preview";
+import type { DocumentBody as Preview } from "./engine";
 import {
   profiles,
   type Material,
@@ -27,7 +27,7 @@ export default function ConvertStrip({
           <option key={key}>{key}</option>
         ))}
       </select>
-      {profiles[material][2]} · Yalnız önizleme
+      {profiles[material][2]}
     </section>
   );
 }

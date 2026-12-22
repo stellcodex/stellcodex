@@ -43,3 +43,4 @@ yarn-error.log*
 next-env.d.ts
 /public/occt/
 /public/readers/
+/public/stellcad-engine/

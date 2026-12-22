@@ -73,7 +73,8 @@ export default function Viewport3D({
         </Bounds>
       </Canvas>
       <small className="check">
-        Açık kenar {edges.free} · İkiden fazla yüzlü kenar {edges.nonManifold}
+        Görüntü ağı · Açık kenar {edges.free} · İkiden fazla yüzlü kenar{" "}
+        {edges.nonManifold}
       </small>
     </>
   );

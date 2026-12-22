@@ -1,0 +1,98 @@
+import { OcctKernel } from "occt-wasm";
+import init from "manifold-3d";
+import { OCCT } from "./adapters/brep_adapter";
+import { ManifoldAdapter } from "./adapters/mesh_adapter";
+import { preview, type Kernel, type Command } from "./commands";
+import type { Exchange } from "./io";
+import { decode, type Triangles } from "./io/triangles";
+
+export type Input = {
+  bytes: Uint8Array;
+  format: "step" | "stl" | "3mf";
+  command?: Command;
+};
+async function processBody<T, F extends Input["format"]>(
+  adapter: Kernel<T> &
+    Exchange<T, NoInfer<F>> & {
+      volume: (b: T) => number;
+      triangles: (b: T) => Triangles;
+    },
+  format: F,
+  bytes: Uint8Array,
+  c?: Command,
+) {
+  function readOnly(t: Triangles, badge: string) {
+    return {
+      ...t,
+      badge,
+      format,
+      bytes,
+      reports: [] as string[],
+      before: 0,
+      after: 0,
+      editable: false,
+    };
+  }
+  let original: T;
+  try {
+    original = await adapter.read(bytes, format);
+  } catch (e) {
+    if (c || format === "step") throw e;
+    return readOnly(decode(bytes, format as "stl" | "3mf"), "M");
+  }
+  const initial = adapter.inspect(original);
+  if (!initial.validSolid || !initial.watertight || !initial.manifold) {
+    if (c) throw Error("Kapalı, geçerli katı gerekli");
+    return readOnly(adapter.triangles(original), adapter.mesh ? "M" : "SF");
+  }
+  const before = adapter.volume(original);
+  const result = c
+    ? await preview(adapter, c)
+    : {
+        body: original,
+        check: initial,
+        reports: [],
+        badge: adapter.mesh ? "M" : "S",
+      };
+  const { check, body, reports, badge } = result;
+  if (
+    !check.validSolid ||
+    !check.watertight ||
+    !check.manifold ||
+    check.freeEdges
+  )
+    throw Error("Sonuç kapalı değil");
+  const after = adapter.volume(body);
+  if (
+    !Number.isFinite(before + after) ||
+    after <= 0 ||
+    (c?.operation === "Hole" && after >= before - 1e-8)
+  )
+    throw Error("Geçerli kesişim yok");
+  return {
+    editable: true,
+    before,
+    after,
+    badge,
+    reports,
+    format,
+    ...adapter.triangles(body),
+    bytes: c ? await adapter.write(body, format) : bytes,
+  };
+}
+// A dedicated worker owns one job, including all temporary native handles.
+export async function run({ format, bytes, command }: Input) {
+  if (bytes.length > 10 * 1024 * 1024) throw Error("10 MB sınırı");
+  if (format === "step") {
+    const kernel = await OcctKernel.init();
+    try {
+      return await processBody(new OCCT(kernel), format, bytes, command);
+    } finally {
+      kernel[Symbol.dispose]();
+    }
+  }
+  const module = await init();
+  module.setup();
+  return processBody(new ManifoldAdapter(module), format, bytes, command);
+}
+export type Result = Awaited<ReturnType<typeof run>>;

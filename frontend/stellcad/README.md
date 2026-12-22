@@ -1,12 +1,22 @@
-# STELLCAD · 0.1.0-preview.1
+# STELLCAD · 0.1.0-preview.2
 
 Next.js uygulamasında oturum gerektiren `/stellcad` rotası. Mevcut V10 menülerine dokunmaz. Modül frontend Docker derleme bağlamında tutulur.
 
-`frontend` dizininde Node 22 ile `npm ci`, `sh stellcad/test.sh` ve `npm run dev` çalıştırın. Uygulamada oturum açıp /stellcad adresine gidin. STEP okuyucusu postinstall sırasında public/occt altına kopyalanır.
+`frontend` dizininde Node 22 ile `npm ci`, `sh stellcad/test.sh` ve `npm run dev` çalıştırın. Uygulamada oturum açıp /stellcad adresine gidin. Dev ve prebuild adımları worker paketini, WASM dosyalarını ve lisansları public/stellcad-engine altına yazar. Worker değişince dev sunucusunu yeniden başlatın.
 
 Örnek plakayı seçin. İt/Çek okunu sürükleyin veya 1–80 mm arasında değer girip uygulayın. Fillet yaklaşık köşe eğrisi, Chamfer 5 mm pah, Delik Ø14 mm merkez deliği, Kes 2 mm yükseklik azaltması uygular. Undo ve Redo bellekteki örnek geçmişini yönetir. Sayfa yenilendiğinde değişiklikler kaybolur.
 
-STL, 3MF ve STEP yerel ağ önizlemesi için yalnız güvenilir küçük dosyalar kullanın. 10 MB giriş sınırı açılmış arşiv boyutunu sınırlamaz. Büyük modeller ana iş parçacığını zorlayabilir. Kalıcı kayıt, tam CAD düzenleme, otomatik dönüşüm ve dışa aktarım bağlı değildir.
+## Dosya üzerinde işlem
+
+Dosya aç ile bir STEP, STL veya 3MF seçin. Z boyunca delme, silindirle birleşim ve kesişim için çap girin. Silindirin ekseni sınır kutusunun XY merkezindedir ve her iki uçtan 1 mm taşar. STEP için Fillet ve Chamfer tüm kenarlara uygulanır. Önizle ile hacim değişimini inceleyin. Uygula veya İptal ile karar verin. İndir, son onaylı gövdeyi giriş biçiminde kaydeder. Örnek plakanın Undo/Redo geçmişi dosya işlemlerini kapsamaz.
+
+STEP geometrisi OCCT ile B-Rep olarak işlenir. STL değerleri mm kabul edilir. 3MF için tek nesne, tek dönüşümsüz build öğesi ve üçgen ağ gerekir. Birimler mm’ye çevrilir. Renk, malzeme, montaj ilişkileri ve diğer üst veriler korunmaz. Dosya sınırı 10 MB, 3MF model XML sınırı 16 MB ve işlem süresi 60 saniyedir. Yalnız güvenilir küçük dosyalar kullanın. Bellek kotası yoktur. Açık ağlar salt okunur kalır. IGES ve GLB henüz bağlı değildir.
+
+## Yerel testler
+
+`sh stellcad/test.sh` TypeScript kontrolünü ve 14 testi çalıştırır. Dosyaları saklamak için var olan boş bir klasörü STELLCAD_TEST_DIR değişkeni ile verin. Testler bu dizindeki plate ve drilled adlı dosyaların üzerine yazar.
+
+20 × 16 × 10 mm plakada Ø4 mm delik sonrası STEP hacmi 3074.336 mm³, STL ve 3MF hacmi 3074.387 mm³ ölçüldü. Ağlarda silindir 128 kenarlı yaklaşımdır. Testler yeni dosyayı tekrar açıp hacmi karşılaştırır.
 
 StellWorks için notifications/stellworks_sync.json önerilen olay gövdesidir. Alıcı şeması ve taşıma kanalı doğrulanmadan gönderilmez.
 

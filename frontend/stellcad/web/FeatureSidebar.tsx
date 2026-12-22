@@ -1,8 +1,10 @@
 export default function FeatureSidebar({
+  badge = "M",
   name,
   history,
   select,
 }: {
+  badge?: string;
   name: string;
   history: string[];
   select: () => void;
@@ -11,7 +13,9 @@ export default function FeatureSidebar({
     <aside>
       <details open>
         <summary>Gövdeler</summary>
-        <button onClick={select}>[M] {name}</button>
+        <button onClick={select}>
+          [{badge}] {name}
+        </button>
       </details>
       <details open>
         <summary>İşlem Geçmişi</summary>
