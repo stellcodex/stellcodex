@@ -66,12 +66,13 @@ export function PublicShareScreen({ token }: PublicShareScreenProps) {
     void resolvePublicShare(token)
       .then((response) => {
         if (!active) return;
+        const mapped = mapPublicShareRecord(response);
         const expire = () => {
-          const left = Date.parse(response.expires_at) - Date.now();
+          const left = Date.parse(mapped.expiresAt) - Date.now();
           if (left > 0) timer = setTimeout(expire, Math.min(left, 86400000));
           else setState("expired");
         };
-        setShare(mapPublicShareRecord(response));
+        setShare(mapped);
         setState("valid");
         expire();
       })
