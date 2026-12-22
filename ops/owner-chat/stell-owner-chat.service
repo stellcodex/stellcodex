@@ -6,6 +6,9 @@ Wants=network-online.target
 [Service]
 Type=simple
 DynamicUser=yes
+StateDirectory=stell-owner-chat
+StateDirectoryMode=0700
+UMask=0077
 EnvironmentFile=/etc/stell-owner-chat.conf
 ExecStart=/usr/bin/python3 /opt/stell-owner-chat/gateway.py
 Restart=on-failure
