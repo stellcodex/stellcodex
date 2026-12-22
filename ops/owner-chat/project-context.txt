@@ -1,0 +1,11 @@
+22.12.2026 kaynak özeti; canlı durum değil. GitHub stellcodex organizasyonu:
+- stellcodex/README.md (6f1e92bc): ürün, CAD/CAM, mühendislik karar platformu, backend ve yönetim masası.
+- stell-ai/README.md (1163b783): planlama, analiz, karar ve hafıza otoritesi.
+- orchestra/README.md (b366a790): iş akışı, yürütme, durum ve görev kuyruğu otoritesi.
+- infra/README.md (f03a9a41): ağ, Docker, dağıtım ve işletim altyapısı.
+- stell-assistant/README.md (a0882889): kullanıcı etkileşimi; karar veya yürütme otoritesinin yerine geçmez.
+- Stellworks/README.md (267c9e13): merkezi devir/proje hafızası, uygulama değil.
+- Stellworks/STELL_UYGULAMA_AGACI.md (ec0fb583): hedefler StellCenter, Explorer, Pack, Share, Vault, Diff, Samples, 2D/3D Viewer, Render, Convert, Inspect, Draw, BOM, Repair, Print Prep, Mold, Review, Rooms, Inbox, Social, Studio, AI, Academy, Yönetim Masası, Ops, Meter, Access, Reports. Bunlar hedef veya aday olabilir, canlı özellik sayılmaz.
+- Stellworks/STELL_GELISTIRME_ROTASI.md (3f3f82c6): 19 Aralık kayıtları; CAD 503/STEP/işçi, yedek/geri dönüş, yönetim/mobil, Stell AI/Orchestra ve eğitim öncelikleri. Güncel canlı doğrulama ayrı gerekir.
+- Stellworks/HANDOVER.md (82486eff): her işte kaynak commit, test, açık sorun ve sonraki adımı kaydet. V10 kapalı; çalışma öncesi teknik uyum ve CONTEXT_OK=1 doğrulanmalı.
+- Stell AI PR #12 ve Orchestra PR #6: yönetim prototipi; güvenlik, operasyon, web, satın alma, CAD 3D, çizim 2D, render, proje, kalite, sekreterya ve yönetim. Onaylı taslak iş üretir; gerçek dış sistem araçları hazır değil.
