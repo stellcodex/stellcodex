@@ -96,3 +96,15 @@ Tek köklü, her yaprağı tek katı içeren STEP montajlarında Gövdeler panel
 Next.js sunucusu ve FastAPI için aynı STELLCAD_OWNER_EMAIL değerini sunucu ortamında tanımlayın. Değeri NEXT_PUBLIC değişkenlerine veya depoya yazmayın. Ayar yoksa erişim kapalıdır. Aktif Google hesabı gerekir. API ayrıca kayıtlı Google kimliğini kontrol eder. Başka bir yöneticiye de erişim verilmez.
 
 Yukarıdaki yerel parola hesabı ile e2e.cjs bu pilotta yetkili oturum oluşturamaz. Giriş iznini test için gevşetmeyin. Oturumsuz, farklı hesaplı ve izinli isteklerle /stellcad, /stellcad-engine/worker.js ve /api/v1/stellcad/saves yollarını ayrı ayrı kontrol edin. Yetkili oturumda STEP yükleyip hacmi doğrulayın. Erişimi kaldırmak için iki serviste de pilot ayarını kaldırıp yeniden dağıtın.
+
+### Diskim pilot testi
+
+Yalnızca geçici yerel veritabanı, yerel pilot oturumu ve çalışan ORCHESTRA ile STELL.AI servisleri kullanın. Üretim çerezlerini kullanmayın. Yerel oturumun çerez adlarını ve değerlerini düz bir JSON nesnesi olarak depo dışında, yalnızca sahibinin okuyabildiği bir dosyada tutun. Diskim'de bir klasöre bilinen hacimli STEP örneğini yükleyin. Test ilk eşleşen dosyayı açar ve iki kalıcı test sürümü oluşturur.
+
+```sh
+STELLCAD_LOCAL_COOKIE=/tmp/yerel-pilot.json STELLCAD_PORT=3010 \
+CHROMIUM_PATH=/usr/bin/chromium STELLCAD_STEP=plate.step \
+STELLCAD_VOLUME=3074.336 node stellcad/pilot-drive.cjs
+```
+
+Hacmi ekranda gösterilen mm³ değeriyle belirtin. Test her sürümü temiz /stellcad adresinden açar. İkinci sürümde malzemeyi ve önceki kayıt bağlantısını kontrol eder. İki sürüm için de kural sürümü, S4 ve NEEDS_INPUT zorunludur. Kayıt başarılıysa ancak eşitleme bekliyorsa servis günlüklerini ve etkin kural sürümünü kontrol edin. Canlı veritabanına test kuralları eklemeyin.
