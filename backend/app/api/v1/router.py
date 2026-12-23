@@ -23,9 +23,11 @@ from app.api.v1.routes.quotes import router as quotes_router
 from app.api.v1.routes.stell import router as stell_router
 from app.api.v1.routes.stell_ai import router as stell_ai_router
 from app.api.v1.routes.internal_runtime import router as internal_runtime_router
+from app.api.v1.routes.stellcad import router as stellcad_router
 from app.api.v1.routes.ai import router as ai_router
 
 api_router = APIRouter()
+api_router.include_router(stellcad_router)
 api_router.include_router(health_router, tags=["health"])
 api_router.include_router(formats_router, tags=["formats"])
 api_router.include_router(auth_router, tags=["auth"])

@@ -1,5 +1,7 @@
 "use client";
 
+import { CadAccess } from "../shell/CadAccess";
+import { cadFile } from "../../../stellcad/drive";
 import { BatchConvert } from "../viewer/BatchConvert";
 import { targets } from "../viewer/batchTypes";
 import "./driveTheme.css";
@@ -887,6 +889,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
     )
       void change({ ids: f ? [f.id] : binIds, empty: !f });
   }
+  const showCad = React.useContext(CadAccess);
   function actions(f: Item) {
     const action = "rounded-md px-3 py-2 text-left text-sm hover:bg-blue-50";
     if (bin)
@@ -911,6 +914,12 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
       );
     return (
       <>
+        {showCad && cadFile(f) && (
+          <Link className={action + " text-blue-700 font-medium"} prefetch={false}
+            href={"/stellcad?drive=" + encodeURIComponent(f.id)}>
+            STELLCAD’de aç
+          </Link>
+        )}
         <button className={action} onClick={() => open(f)}>
           {f.kind === "folder"
             ? "Aç"

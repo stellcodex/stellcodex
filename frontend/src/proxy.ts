@@ -1,3 +1,4 @@
+import { cadOwner } from "../stellcad/owner";
 import { NextResponse, type NextRequest } from "next/server";
 
 import {
@@ -50,6 +51,13 @@ export async function proxy(request: NextRequest) {
     canonical.search = search;
     return NextResponse.redirect(canonical, 307);
   }
+  if (pathname === "/stellcad-engine" || pathname.startsWith("/stellcad-engine/")) {
+    const res = cadOwner(await resolveRequestSession(request))
+      ? NextResponse.next()
+      : new NextResponse(null, { status: 404 });
+    res.headers.set("Cache-Control", "private, no-store");
+    return res;
+  }
   const hasSessionCookie = Boolean(request.cookies.get(SESSION_COOKIE_NAME)?.value);
 
   if (!hasSessionCookie) {
@@ -80,5 +88,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/sign-in", "/sign-in/:path*", "/dashboard/:path*", "/projects/:path*", "/files/:path*", "/shares/:path*", "/admin/:path*", "/settings/:path*", "/viewer", "/viewer/:path*"],
+  matcher: ["/stellcad-engine/:path*", "/sign-in", "/sign-in/:path*", "/dashboard/:path*", "/projects/:path*", "/files/:path*", "/shares/:path*", "/admin/:path*", "/settings/:path*", "/viewer", "/viewer/:path*"],
 };

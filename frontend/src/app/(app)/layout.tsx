@@ -1,3 +1,4 @@
+import { cadOwner } from "../../../stellcad/owner";
 import { canOpenOwnerAdministration } from "@/lib/admin/owner-access";
 import { AppShell } from "@/components/shell/AppShell";
 import { RouteErrorState } from "@/components/states/RouteErrorState";
@@ -19,5 +20,5 @@ export default async function ProductLayout({ children }: { children: React.Reac
     );
   }
 
-  return <AppShell session={user} ownerAdmin={canOpenOwnerAdministration(session, process.env.STELLCODEX_PLATFORM_OWNER_EMAIL)}>{children}</AppShell>;
+  return <AppShell showCad={cadOwner(session)} session={user} ownerAdmin={canOpenOwnerAdministration(session, process.env.STELLCODEX_PLATFORM_OWNER_EMAIL)}>{children}</AppShell>;
 }

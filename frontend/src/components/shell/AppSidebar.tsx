@@ -7,9 +7,15 @@ import { cn } from "@/lib/utils";
 
 export const primaryNavItems = [
   { href: "/projects", label: "Diskim", shortLabel: "C:" },
+  { href: "/stellcad", label: "STELLCAD", shortLabel: "CAD" },
   { href: "/admin", label: "Admin", shortLabel: "AD" },
   { href: "/settings", label: "Settings", shortLabel: "SE" },
 ];
+
+export function visibleNavItems(showAdmin: boolean, showCad: boolean) {
+  return primaryNavItems.filter(({ href }) =>
+    (showAdmin || href !== "/admin") && (showCad || href !== "/stellcad"));
+}
 
 export const sidebarActiveItemClassName = "font-semibold text-[var(--foreground-strong)]";
 export const sidebarInactiveItemClassName =
@@ -22,12 +28,13 @@ export function getSidebarWidthClass(collapsed: boolean) {
 export interface AppSidebarProps {
   collapsed?: boolean;
   showAdmin?: boolean;
+  showCad?: boolean;
   onToggle?: () => void;
 }
 
-export function AppSidebar({ collapsed = false, showAdmin = false, onToggle }: AppSidebarProps) {
+export function AppSidebar({ collapsed = false, showAdmin = false, showCad = false, onToggle }: AppSidebarProps) {
   const pathname = usePathname();
-  const primaryItems = primaryNavItems.filter((item) => showAdmin || item.href !== "/admin");
+  const primaryItems = visibleNavItems(showAdmin, showCad);
 
   return (
     <aside
