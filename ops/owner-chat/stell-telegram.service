@@ -1,0 +1,25 @@
+[Unit]
+Description=Stell AI private Telegram chat
+After=network-online.target stell-owner-chat.service docker.service
+Wants=network-online.target
+ConditionPathExists=/etc/stell-telegram.json
+
+[Service]
+DynamicUser=yes
+StateDirectory=stell-telegram
+StateDirectoryMode=0700
+LoadCredential=bot:/etc/stell-telegram.json
+ExecStart=/usr/bin/python3 -IB /opt/stell-hub/bridge.py
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+UMask=0077
+MemoryMax=192M
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

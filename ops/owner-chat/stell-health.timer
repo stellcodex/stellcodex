@@ -1,0 +1,8 @@
+[Unit]
+Description=Refresh Stell service health
+[Timer]
+OnActiveSec=1s
+OnUnitActiveSec=30s
+AccuracySec=2s
+[Install]
+WantedBy=timers.target

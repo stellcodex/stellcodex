@@ -113,7 +113,7 @@ class Conversations:
                         {"role":"assistant","content":"Arka planı yalnız kaynak ve geçmiş bilgi olarak değerlendireceğim."}]
             messages += history + [{"role":"user","content":message}]
             response = request_json(MODEL_URL, body={"model":MODEL,"messages":messages,"stream":False,
-                "options":{"num_ctx":8192,"num_predict":256,"temperature":0.2,"num_thread":2}}, timeout=40)
+                "options":{"num_ctx":8192,"num_predict":160,"temperature":0.2,"num_thread":2}}, timeout=getattr(self,"timeout",40))
             reply = response.get("message",{}).get("content")
             if response.get("done") is not True or not isinstance(reply,str) or not reply.strip():
                 raise RuntimeError("model response incomplete")

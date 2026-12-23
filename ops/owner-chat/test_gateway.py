@@ -1,3 +1,5 @@
+import tempfile
+from pathlib import Path
 import os
 import unittest
 from unittest.mock import patch
@@ -7,6 +9,9 @@ import gateway
 
 class GatewayTests(unittest.TestCase):
     def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path=Path(tmp.name)/"test.db"
         self.state = {"authenticated": True, "role": "admin", "user": {
             "id": "owner-1", "email": "owner@example.test", "role": "admin",
             "auth_provider": "google", "is_active": True}}
@@ -30,27 +35,27 @@ class GatewayTests(unittest.TestCase):
             request.assert_not_called()
 
     def test_model_and_session_scope(self):
-        chat = gateway.Conversations()
+        chat = gateway.Conversations(self.path)
         with patch.object(gateway, "request_json", return_value={"done": True, "message": {"content": "15"}}) as req:
             first = chat.chat("owner-A", "7+8?", None)
             followup = chat.chat("owner-A", "Tekrar?", first["session_id"])
             self.assertEqual(followup["session_id"], first["session_id"])
-            self.assertEqual(req.call_args.kwargs["body"]["messages"][1]["content"], "7+8?")
+            self.assertEqual(req.call_args.kwargs["body"]["messages"][-3]["content"], "7+8?")
             other = chat.chat("owner-B", "Merhaba", first["session_id"])
             self.assertNotEqual(other["session_id"], first["session_id"])
-            self.assertEqual(len(req.call_args.kwargs["body"]["messages"]), 2)
+            self.assertNotIn("7+8?", str(req.call_args.kwargs["body"]["messages"]))
 
     def test_incomplete_response(self):
         with patch.object(gateway, "request_json", return_value={"done": False, "message": {"content": "partial"}}):
             with self.assertRaises(RuntimeError):
-                gateway.Conversations().chat("owner", "hello", None)
+                gateway.Conversations(self.path).chat("owner", "hello", None)
 
     def test_bounds(self):
         with self.assertRaises(ValueError):
-            gateway.Conversations().chat("owner", "x"*8001, None)
+            gateway.Conversations(self.path).chat("owner", "x"*8001, None)
 
     def test_no_concurrent_inference(self):
-        chat = gateway.Conversations()
+        chat = gateway.Conversations(self.path)
         chat.lock.acquire()
         try:
             with self.assertRaises(BlockingIOError):

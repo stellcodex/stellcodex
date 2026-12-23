@@ -1,0 +1,15 @@
+[Unit]
+Description=Verify local Stell memory snapshot
+After=stell-owner-chat.service
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -IB /opt/stell-hub/backup.py
+ExecStart=/usr/bin/python3 -IB /opt/stell-hub/seal.py
+UMask=0077
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/backups/stell-memory
+MemoryMax=128M
+CPUQuota=20%
