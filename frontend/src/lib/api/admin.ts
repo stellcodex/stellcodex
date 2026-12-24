@@ -84,3 +84,12 @@ export async function sendOwnerStellMessage(message: string, sessionId?: string)
   }
   return result;
 }
+
+export async function runStudioCommand(command: string, files: Record<string,string>):Promise<{output:string;code:number}> {
+  const response = await fetch("/studio-command", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({command,files}),
+  });
+  if (!response.ok) throw Error(response.status===503?"Vercel Sandbox başlatılamadı.":"Terminal hatası: "+response.status);
+  return response.json();
+}

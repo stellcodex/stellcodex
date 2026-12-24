@@ -7,7 +7,7 @@ import { DashboardWorkspace } from "@/components/product/DashboardWorkspace";
 export default async function DashboardPage() {
   const session = await requireWorkspaceSession("/dashboard");
   if (canOpenOwnerAdministration(session, process.env.STELLCODEX_PLATFORM_OWNER_EMAIL)) {
-    return <OwnerControlPanel ownerLabel={session.user!.full_name || session.user!.email} />;
+    return <OwnerControlPanel ownerId={session.user!.id} ownerLabel={session.user!.full_name || session.user!.email} />;
   }
   return <DashboardWorkspace />;
 }

@@ -468,3 +468,40 @@ def owner_chat(
     if not reply or not isinstance(session_id, str) or not session_id.strip() or len(session_id) > 64:
         raise HTTPException(status_code=503, detail="Stell AI returned no verified conversation response")
     return {"reply": reply, "session_id": session_id}
+
+
+class StudioCommand(BaseModel):
+    files: dict[str, str] = Field(max_length=100)
+    command: str = Field(min_length=1, max_length=4096)
+
+
+@router.post("/studio/run")
+def studio_run(
+    data: StudioCommand,
+    request: Request,
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(require_role("admin")),
+):
+    import requests
+
+    _require_platform_owner(db, principal)
+    if request.headers.get("sec-fetch-site") == "cross-site":
+        raise HTTPException(403)
+    url = os.getenv("STUDIO_RUNNER_URL", "")
+    token = os.getenv("STUDIO_TOKEN", "")
+    if not url.startswith(("https://", "http://127.0.0.1:")) or len(token) < 32:
+        raise HTTPException(503, "Studio runner unavailable")
+    for name in data.files:
+        if len(name) > 512 or "\x00" in name or set(name.split("/")) & {"", ".", ".."}:
+            raise HTTPException(422, "Invalid path")
+    body = data.model_dump_json().encode()
+    if len(body) > 4000000:
+        raise HTTPException(413)
+    try:
+        response = requests.post(url, data=body, timeout=(3, 22), allow_redirects=False,
+                                 headers={"Authorization": "Bearer " + token})
+        if response.status_code == 200:
+            return response.json()
+    except requests.RequestException:
+        pass
+    raise HTTPException(502, "Studio runner failed")
