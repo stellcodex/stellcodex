@@ -3,6 +3,8 @@ import { useState, useEffect, type ReactNode } from "react";
 import type { Service } from "@/lib/admin/connections";
 import type { PageInfo } from "@/server/connectionVault";
 type Summary = {
+  profile: string;
+  profiles: { id: string; label: string; count: number; meta: boolean }[];
   saved: Service[];
   appId?: string;
   pages?: PageInfo[];
@@ -77,8 +79,13 @@ export default function ConnectionVault({
     ? {
         info,
         call: async (data) => {
-          const result = await post({ ...data, password });
-          if (result.saved) set((old) => (old ? result : undefined));
+          const result = await post({
+            profile: info.profile,
+            ...data,
+            password,
+          });
+          if (result.saved)
+            set((old) => (old?.profile === info.profile ? result : old));
           return result;
         },
       }
@@ -158,10 +165,11 @@ export default function ConnectionVault({
         </p>
         {error && <p role="alert">{error}</p>}
       </div>
+      {client && <Profiles key={info.profile} client={client} />}
       <section className="rounded-xl border border-slate-200 bg-white p-4">
         <h2 className="font-bold">Facebook ve Instagram</h2>
         {client ? (
-          <Meta client={client} />
+          <Meta key={info.profile} client={client} />
         ) : (
           <p className="mt-1 text-slate-600">
             Facebook Sayfalarını ve bağlı profesyonel Instagram hesaplarını
@@ -169,7 +177,7 @@ export default function ConnectionVault({
           </p>
         )}
       </section>
-      <div key={info ? "open" : "closed"}>{children(client)}</div>
+      <div key={info?.profile ?? "closed"}>{children(client)}</div>
     </div>
   );
 }
@@ -313,6 +321,97 @@ function Meta({ client }: { client: VaultClient }) {
         </>
       )}
       {busy && <p role="status">İşlem sürüyor…</p>}
+      {error && <p role="alert">{error}</p>}
+    </fieldset>
+  );
+}
+
+function Profiles({ client }: { client: VaultClient }) {
+  const { profiles, profile, appId } = client.info;
+  const [name, edit] = useState("");
+  const [reuse, check] = useState(false);
+  const [error, warn] = useState("");
+  const [busy, wait] = useState(false);
+  async function run(action: string, extra = {}) {
+    wait(true);
+    warn("");
+    try {
+      await client.call({ action, ...extra });
+      edit("");
+    } catch (e) {
+      warn(e.message);
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <fieldset
+      disabled={busy}
+      className="space-y-3 rounded-xl border border-slate-200 bg-white p-4"
+    >
+      <label className="block font-bold">
+        Etkin hesap · {profiles.length}/25
+        <select
+          value={profile}
+          className={field + " mt-2 font-normal"}
+          onChange={(e) => run("selectProfile", { profile: e.target.value })}
+        >
+          {profiles.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.label} · {p.count} API anahtarı{p.meta ? " · Meta bağlı" : ""}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="text-xs text-slate-600">
+        Her hesap kendi anahtarlarını ve Meta oturumunu kullanır. Hesap
+        değiştirince açık sohbetler ve kaydedilmemiş metinler temizlenir.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <input
+          className={field + " max-w-xs"}
+          value={name}
+          maxLength={60}
+          aria-label="Hesap adı"
+          placeholder="Hesap adı"
+          onChange={(e) => edit(e.target.value)}
+        />
+        <button
+          className={primary}
+          disabled={!name.trim() || profiles.length >= 25}
+          onClick={() => run("addProfile", { label: name, reuseApp: reuse })}
+        >
+          Hesap ekle
+        </button>
+        <button
+          className={secondary}
+          disabled={!name.trim()}
+          onClick={() => run("renameProfile", { label: name })}
+        >
+          Etkin hesabı yeniden adlandır
+        </button>
+        {profiles.length > 1 && !client.info.saved.length && !appId && (
+          <button
+            className="text-red-700"
+            onClick={() => {
+              if (confirm("Etkin boş hesap silinsin mi?"))
+                void run("deleteProfile");
+            }}
+          >
+            Boş hesabı sil
+          </button>
+        )}
+      </div>
+      {appId && (
+        <label className="block">
+          <input
+            type="checkbox"
+            checked={reuse}
+            onChange={(e) => check(e.target.checked)}
+          />{" "}
+          Yeni hesapta aynı Meta uygulamasını kullan. Facebook izni ayrı alınır.
+        </label>
+      )}
       {error && <p role="alert">{error}</p>}
     </fieldset>
   );

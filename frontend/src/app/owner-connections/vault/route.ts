@@ -5,8 +5,9 @@ import { ids } from "@/lib/admin/connections";
 import { studioOwner } from "@/lib/server/studioOwner";
 import { connect, input } from "@/server/ownerConnections";
 import {
-  type Vault,
-  summary,
+  type Store,
+  addProfile,
+  overview,
   vaultPath,
   seal,
   unseal,
@@ -18,6 +19,10 @@ const schema = z
   .object({
     action: z.enum([
       "status",
+      "addProfile",
+      "renameProfile",
+      "selectProfile",
+      "deleteProfile",
       "create",
       "unlock",
       "save",
@@ -30,6 +35,12 @@ const schema = z
       "refresh",
       "disconnect",
     ]),
+    profile: z
+      .string()
+      .regex(/^[a-f0-9]{32}$/)
+      .optional(),
+    label: z.string().trim().min(1).max(60).optional(),
+    reuseApp: z.boolean().optional(),
     password: z.string().min(14).max(256).optional(),
     service: z.enum(ids).optional(),
     key: z.string().max(1024).optional(),
@@ -90,10 +101,10 @@ export async function POST(req: Request) {
     if (!password) return fail("Kasa parolası gerekiyor.");
     if (action === "create" && item) return fail("Kasa zaten var.", 409);
     if (!item && action !== "create") return fail("Önce kasa oluşturun.", 404);
-    let vault: Vault = { keys: {} };
+    let store: Store = { profiles: [] };
     if (item) {
       try {
-        vault = await unseal(
+        store = await unseal(
           path,
           password,
           await new Response(item.stream).text(),
@@ -103,21 +114,69 @@ export async function POST(req: Request) {
       }
     }
     const write = async () =>
-      put(path, await seal(path, password, vault), {
+      put(path, await seal(path, password, store), {
         access: "private",
         addRandomSuffix: false,
         contentType: "text/plain",
         ...(item ? { ifMatch: item.blob.etag } : { allowOverwrite: false }),
       });
+    const { profile, label, reuseApp } = parsed.data;
+    if (action === "create") addProfile(store, "Ana hesap");
+    const vault =
+      action === "create" || action === "unlock"
+        ? store.profiles[0]
+        : store.profiles.find((p) => p.id === profile);
+    if (!vault) return fail("Hesap bulunamadı. Kasayı yeniden açın.", 409);
     switch (action) {
+      case "addProfile": {
+        const created =
+          label && addProfile(store, label, reuseApp ? vault : undefined);
+        if (!created)
+          return fail(
+            "Benzersiz bir hesap adı girin. En fazla 25 hesap eklenebilir.",
+          );
+        await write();
+        return json(overview(store, created));
+      }
+      case "renameProfile":
+        if (
+          !label ||
+          store.profiles.some(
+            (p) =>
+              p !== vault &&
+              p.label.toLocaleLowerCase("tr") === label.toLocaleLowerCase("tr"),
+          )
+        )
+          return fail("Benzersiz bir ad girin.");
+        vault.label = label;
+        break;
+      case "deleteProfile":
+        if (
+          store.profiles.length <= 1 ||
+          Object.keys(vault.keys).length ||
+          vault.app ||
+          vault.meta
+        )
+          return fail(
+            "Yalnızca boş ek hesapları silebilirsiniz. Önce bağlantıları kaldırın.",
+          );
+        store.profiles = store.profiles.filter((p) => p.id !== profile);
+        await write();
+        return json(overview(store, store.profiles[0]));
+      case "selectProfile":
       case "unlock":
-        return json(summary(vault));
+        return json(overview(store, vault));
       case "create":
         break;
       case "save":
       case "models":
       case "chat": {
         if (!service) return fail("Servis seçin.");
+        if (action === "save" && vault.keys[service])
+          return fail(
+            "Bu hesapta zaten bir anahtar var. Başka hesap ekleyin.",
+            409,
+          );
         const credentials = action === "save" ? key : vault.keys[service];
         const payload = input.safeParse({
           service,
@@ -132,7 +191,7 @@ export async function POST(req: Request) {
         if (action !== "save" || result.error) return json(result);
         vault.keys[service] = credentials!;
         await write();
-        return json({ models: result.models, ...summary(vault) });
+        return json({ models: result.models, ...overview(store, vault) });
       }
       case "remove":
         if (!service) return fail("Servis seçin.");
@@ -183,7 +242,7 @@ export async function POST(req: Request) {
         break;
     }
     await write();
-    return json(summary(vault));
+    return json(overview(store, vault));
   } catch (e) {
     if (
       e instanceof BlobPreconditionFailedError ||

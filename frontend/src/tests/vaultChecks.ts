@@ -1,3 +1,4 @@
+import { addProfile, overview, type Store } from "../server/connectionVault";
 import assert from "node:assert/strict";
 import {
   seal,
@@ -9,6 +10,32 @@ import {
 import { exchange, loginUrl, callback } from "../server/metaConnections";
 export const vaultChecks: Array<[string, () => Promise<void>]> = [
   [
+    "multi-account-isolation",
+    async () => {
+      const store: Store = { profiles: [] };
+      for (let i = 0; i < 25; i++) {
+        const p = addProfile(store, "Hesap " + i)!;
+        p.keys.openai = "secret-" + i;
+        p.meta = { token: "token-" + i, expires: 100, pages: [] };
+        p.pending = { state: "state-" + i, expires: Date.now() + 10000 };
+      }
+      assert.equal(new Set(store.profiles.map((p) => p.id)).size, 25);
+      assert.equal(addProfile(store, "overflow"), undefined);
+      const v = await unseal(
+        vaultPath("owner"),
+        "multi-account-test",
+        await seal(vaultPath("owner"), "multi-account-test", store),
+      );
+      delete v.profiles[0].keys.openai;
+      assert.equal(v.profiles[9].keys.openai, "secret-9");
+      assert.equal(v.profiles[9].meta.token, "token-9");
+      assert.ok(!validState(v.profiles[9], "state-0"));
+      assert.ok(
+        !JSON.stringify(overview(v, v.profiles[9])).includes("secret-"),
+      );
+    },
+  ],
+  [
     "vault-owner-bound-round-trip",
     async () => {
       const password = "test-only-long-passphrase";
@@ -18,9 +45,10 @@ export const vaultChecks: Array<[string, () => Promise<void>]> = [
         app: { id: "12345", secret: "example-app-secret" },
         meta: { token: "example-access-token", pages: [], expires: 1 },
       };
-      const encrypted = await seal(path, password, value);
-      assert.notEqual(encrypted, await seal(path, password, value));
-      assert.deepEqual(await unseal(path, password, encrypted), value);
+      const store = { profiles: [{ ...value, id: "1", label: "first" }] };
+      const encrypted = await seal(path, password, store);
+      assert.notEqual(encrypted, await seal(path, password, store));
+      assert.deepEqual(await unseal(path, password, encrypted), store);
       const publicData = JSON.stringify(summary(value));
       for (const secret of [
         value.keys.openai,

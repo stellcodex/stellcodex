@@ -14,3 +14,7 @@ Sunucu, parola ve anahtarları HTTPS üzerinden alır. İstek gövdelerini kayde
 4. İlk sekmedeki hesap listesini kontrol edin. Yetki sona erdiğinde yenileyin. Meta kaydını silmek yerel uygulama bilgilerini ve saklanan belirteci kaldırır. İzni tamamen iptal etmek için Facebook işletme entegrasyonlarından da kaldırın.
 
 Bu sürüm hesap listesini okur. Yayınlama, yorumlar ve mesajlar için izin istemez.
+
+## Çoklu hesap
+
+Bir ürün sahibi kasasında 25 ayrı hesap profili kullanılabilir. Her profil sekiz sağlayıcının her biri için birer anahtar ve bağımsız bir Meta yetkilendirmesi taşır. Hesap eklerken Meta uygulaması kopyalanabilir. Erişim belirteçleri ve API anahtarları kopyalanmaz. Yeni profil için Facebook üzerinde doğru kimliği seçin. Yetkilendirme tamamlanana kadar profili değiştirmeyin. Farklı profilleri eş zamanlı kullanmak için ayrı sekmelerde açın. Bunlar ayrı yönetim kullanıcıları değildir.

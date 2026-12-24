@@ -14,6 +14,40 @@ export type Vault = {
   pending?: { state: string; expires: number };
   meta?: { token: string; expires: number; pages: PageInfo[] };
 };
+export type Profile = Vault & { id: string; label: string };
+export type Store = { profiles: Profile[] };
+export function addProfile(store: Store, label: string, source?: Profile) {
+  if (
+    store.profiles.length >= 25 ||
+    !label.trim() ||
+    store.profiles.some(
+      (p) =>
+        p.label.toLocaleLowerCase("tr") ===
+        label.trim().toLocaleLowerCase("tr"),
+    )
+  )
+    return;
+  const profile: Profile = {
+    id: randomBytes(16).toString("hex"),
+    label: label.trim(),
+    keys: {},
+    app: source?.app ? { ...source.app } : undefined,
+  };
+  store.profiles.push(profile);
+  return profile;
+}
+export function overview(store: Store, current: Profile) {
+  return {
+    ...summary(current),
+    profile: current.id,
+    profiles: store.profiles.map(({ id, label, keys, meta }) => ({
+      id,
+      label,
+      count: Object.keys(keys).length,
+      meta: !!meta,
+    })),
+  };
+}
 export function vaultPath(owner: string) {
   return (
     "owner-connections/v1/" +
@@ -32,7 +66,7 @@ function derive(password: string, salt: Buffer) {
     ),
   );
 }
-export async function seal(path: string, password: string, value: Vault) {
+export async function seal(path: string, password: string, value: Store) {
   const salt = randomBytes(16),
     iv = randomBytes(12);
   const cipher = createCipheriv(
@@ -53,7 +87,7 @@ export async function unseal(
   path: string,
   password: string,
   encoded: string,
-): Promise<Vault> {
+): Promise<Store> {
   const raw = Buffer.from(encoded, "base64");
   const cipher = createDecipheriv(
     "aes-256-gcm",
