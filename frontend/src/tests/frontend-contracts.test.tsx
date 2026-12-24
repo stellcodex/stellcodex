@@ -1,3 +1,5 @@
+import { connect, input as connectionInput } from "../server/ownerConnections";
+import { ids as providerIds } from "../lib/admin/connections";
 import { workspacePath } from "../lib/server/studioWorkspace";
 import { contents } from "../lib/server/studioArchive";
 import { zipSync, strToU8 } from "fflate";
@@ -130,6 +132,33 @@ function readWorkspaceSource() {
 }
 
 const checks: Array<[string, () => void | Promise<void>]> = [
+  ["owner-provider-allowlist", () => {
+    const base = { key: "dummy-key", action: "models" };
+    assert.equal(connectionInput.safeParse({ ...base, service: "https://example.org" }).success, false);
+    assert.equal(connectionInput.safeParse({ ...base, service: "openai", url: "https://example.org" }).success, false);
+    assert.equal(connectionInput.safeParse({ ...base, service: "gemini", key: "bad\nheader" }).success, false);
+  }],
+  ["owner-provider-adapters", async () => {
+    for (const service of providerIds) {
+      const key = "dummy-key";
+      const mock: typeof fetch = async (url, options) => {
+        assert.equal(options.redirect, "error");
+        assert.ok(!String(url).includes(key));
+        assert.ok(!String(options.body).includes(key));
+        const headers = new Headers(options.headers);
+        const google = service === "gemini", claude = service === "anthropic";
+        assert.equal(headers.get(google ? "x-goog-api-key" : claude ? "x-api-key" : "authorization"), google || claude ? key : "Bearer " + key);
+        if (!options.body) return Response.json(google ? { models: [{name: "models/test", supportedGenerationMethods: ["generateContent"]}] } : {data: [{id: "test"}]});
+        const body = JSON.parse(String(options.body));
+        assert.equal(google ? body.contents[0].parts[0].text : body.messages[0].content, "hello");
+        return Response.json(google ? {candidates: [{content: {parts: [{text:"ok"}]}}]} : claude ? {content:[{text:"ok"}]} : {choices:[{message:{content:"ok"}}]});
+      };
+      assert.deepEqual(await connect({service,key,action:"models"},mock),{models:service==="openrouter"?[]:["test"]});
+      assert.deepEqual(await connect({service,key,action:"chat",model:"test",messages:[{role:"user",content:"hello"}]},mock),{reply:"ok"});
+      const failure = await connect({service,key,action:"models"},async()=>new Response(key,{status:401}));
+      assert.ok(failure.error && !failure.error.includes(key));
+    }
+  }],
   ["studio-test-storage-isolated", () => {
     const main = workspacePath(42, "main");
     assert.match(main, /^studio\/[a-f0-9]{64}\.json$/);
