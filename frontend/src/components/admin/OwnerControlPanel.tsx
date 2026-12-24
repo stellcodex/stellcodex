@@ -6,8 +6,9 @@ import Link from "next/link";
 import { ApiError, apiFetch } from "@/lib/api/fetch";
 import { getAdminHealth, getAdminQueues, getAdminFailedJobs, getAdminUsers, getAdminFiles, getAdminAudit, getOwnerApprovals, sendOwnerStellMessage, decideOwnerApproval } from "@/lib/api/admin";
 
+import Connections from "./Connections";
 const Studio = dynamic(() => import("./Studio"), { ssr: false });
-const sections = ["Ana sayfa", "Stell AI", "Onaylar ve görevler", "Servisler ve kaynaklar", "Stell Studio", "Sürüm geçişi", "CAD operasyonları", "Kullanıcılar ve erişim", "Hesaplar ve maliyet", "Raporlar ve geçmiş"] as const;
+const sections = ["Ana sayfa", "Stell AI", "Bağlantılar", "Onaylar ve görevler", "Servisler ve kaynaklar", "Stell Studio", "Sürüm geçişi", "CAD operasyonları", "Kullanıcılar ve erişim", "Hesaplar ve maliyet", "Raporlar ve geçmiş"] as const;
 type Section = typeof sections[number];
 type Data = {
   health?: Awaited<ReturnType<typeof getAdminHealth>>;
@@ -154,6 +155,7 @@ export function OwnerControlPanel({ ownerLabel,ownerId }: { ownerLabel: string;o
         <Panel title="İşlemci · RAM · depolama · API kotası"><Unknown text="Sağlayıcı ölçüm API'leri bağlanmadı. Canlı değerler gösterilemiyor."/></Panel>
         <Panel title="Son işlemler"><Entries rows={auditRows?.slice(0,5)}/></Panel>
       </div>}
+      <div hidden={active!=="Bağlantılar"}><Connections key={ownerId}/></div>
       {active==="Onaylar ve görevler" && <Panel title="Bekleyen onaylar (son 200 kayıt)">
         {data.approvals===undefined?<Unknown/>:data.approvals.length===0?<p>Bekleyen onay bulunmadı.</p>:<ul className="divide-y">{data.approvals.map(a=><li key={a.id} className="space-y-2 py-3"><p className="break-words font-semibold">{a.filename||a.id}</p><p className="text-sm">{a.state_label} · {(a.risk_flags||[]).join(", ")||"Risk bayrağı bildirilmedi"}</p><div className="flex flex-wrap gap-2"><button className={button} onClick={()=>{setDecision({id:a.id,label:a.filename||a.id,action:"approve"});setReason("");}} type="button">Onayı incele</button><button className={linkStyle} type="button" onClick={()=>{setDecision({id:a.id,label:a.filename||a.id,action:"reject"});setReason("");}}>Reddetmeyi incele</button></div></li>)}</ul>}
         {decision&&<form className="mt-4 grid gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4" onSubmit={applyDecision}><p className="font-semibold">{decision.label} — {decision.action==="approve"?"Onayla":"Reddet"}</p><label htmlFor="owner-reason">İşlem gerekçesi</label><textarea className="rounded border p-2" id="owner-reason" maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} required/><div className="flex flex-wrap gap-2"><button className={button} disabled={deciding||!reason.trim()} type="submit">Kararı gönder</button><button type="button" className={linkStyle} disabled={deciding} onClick={()=>{setDecision(null);setDecisionError("");}}>Vazgeç</button></div>{decisionError&&<p role="alert">{decisionError}</p>}</form>}
