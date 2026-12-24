@@ -1,3 +1,4 @@
+import { machine, shellInput } from "../server/stellShell";
 import {vaultChecks} from "./vaultChecks";
 import { connect, input as connectionInput } from "../server/ownerConnections";
 import { ids as providerIds } from "../lib/admin/connections";
@@ -134,6 +135,16 @@ function readWorkspaceSource() {
 
 const checks: Array<[string, () => void | Promise<void>]> = [
   ...vaultChecks,
+  ["shell-session-isolation", () => {
+    const session = "a".repeat(48);
+    assert.notEqual(machine("1", session), machine("2", session));
+    assert.notEqual(machine("1", session), machine("1", "b".repeat(48)));
+    for(const action of ["list","stop"]) assert.ok(shellInput.safeParse({action,session}).success);
+    assert.ok(shellInput.safeParse({action:"run",session,command:"pwd"}).success);
+    assert.ok(!shellInput.safeParse({action:"run",session,command:"pwd",name:"other"}).success);
+    for(const name of ["../x","/tmp/x","a/../x"]) assert.ok(!shellInput.safeParse({action:"download",session,name}).success);
+    assert.ok(!shellInput.safeParse({action:"upload",session,name:"../a",data:""}).success);
+  }],
   ["owner-provider-allowlist", () => {
     const base = { key: "dummy-key", action: "models" };
     assert.equal(connectionInput.safeParse({ ...base, service: "https://example.org" }).success, false);

@@ -6,9 +6,10 @@ import Link from "next/link";
 import { ApiError, apiFetch } from "@/lib/api/fetch";
 import { getAdminHealth, getAdminQueues, getAdminFailedJobs, getAdminUsers, getAdminFiles, getAdminAudit, getOwnerApprovals, sendOwnerStellMessage, decideOwnerApproval } from "@/lib/api/admin";
 
+const StellShell = dynamic(() => import("./StellShell"), { ssr: false });
 import Connections from "./Connections";
 const Studio = dynamic(() => import("./Studio"), { ssr: false });
-const sections = ["Ana sayfa", "Stell AI", "Bağlantılar", "Onaylar ve görevler", "Servisler ve kaynaklar", "Stell Studio", "Sürüm geçişi", "CAD operasyonları", "Kullanıcılar ve erişim", "Hesaplar ve maliyet", "Raporlar ve geçmiş"] as const;
+const sections = ["Ana sayfa", "Stell AI", "Bağlantılar", "Onaylar ve görevler", "Servisler ve kaynaklar", "Stell Studio", "StellShell", "Sürüm geçişi", "CAD operasyonları", "Kullanıcılar ve erişim", "Hesaplar ve maliyet", "Raporlar ve geçmiş"] as const;
 type Section = typeof sections[number];
 type Data = {
   health?: Awaited<ReturnType<typeof getAdminHealth>>;
@@ -163,6 +164,7 @@ export function OwnerControlPanel({ ownerLabel,ownerId }: { ownerLabel: string;o
       </Panel>}
       {active==="Servisler ve kaynaklar" && <div className="grid gap-4 xl:grid-cols-2"><Panel title="Servis sağlığı"><Entries rows={healthRows}/></Panel><Panel title="Kuyruklar"><Entries rows={queueRows}/></Panel><Panel title="Kapasite ve limitler"><Unknown text="CPU, RAM, disk ve sağlayıcı kotaları henüz canlı ölçümle bağlı değil."/></Panel></div>}
       {visited && <div hidden={active!=="Stell Studio"}><Studio ownerId={ownerId} /></div>}
+      <div hidden={active!=="StellShell"}><StellShell key={ownerId}/></div>
       {active==="Sürüm geçişi" && <Panel title="Sürüm ve dağıtım"><Unknown text="Canlı sürüm ve CI doğrulamaları bu panelde henüz ölçülmüyor. Sağlayıcı yayın kayıtlarını açın."/><div className="mt-3 flex flex-wrap gap-2"><a className={linkStyle} href="https://github.com/stellcodex/stellcodex/pulls">PR ve testler</a><a className={linkStyle} href="https://vercel.com/dashboard">Vercel</a><a className={linkStyle} href="https://dashboard.render.com/">Render</a></div></Panel>}
       {active==="CAD operasyonları" && <div className="grid gap-4 xl:grid-cols-2"><Panel title="CAD kuyrukları"><Entries rows={queueRows}/></Panel><Panel title="Son hata kayıtları"><Entries rows={failRows}/></Panel><Panel title="Dosyalar"><Entries rows={data.files?.slice(0,25).map(f=>({key:f.file_id,title:f.original_filename,detail:f.status}))}/><div className="mt-3 flex flex-wrap gap-2"><Link href="/projects" className={linkStyle}>Diskim ve projeler</Link><Link href="/admin/files" className={linkStyle}>Dosya yönetimi</Link></div></Panel></div>}
       {active==="Kullanıcılar ve erişim" && <Panel title="Son kullanıcı kayıtları (en fazla 200)"><Entries rows={data.users?.map(u=>({key:u.id,title:u.email||u.id,detail:u.role+" · "+(u.is_suspended?"Askıda":"Aktif")}))}/><Link className={linkStyle+" mt-3"} href="/admin/users">Kullanıcı yönetimi</Link></Panel>}
