@@ -1,4 +1,5 @@
 "use client";
+import ConnectionVault, { type VaultClient } from "./ConnectionVault";
 import { useState } from "react";
 import {
   ids,
@@ -25,6 +26,13 @@ const channels = [
 ];
 
 export default function Connections() {
+  return (
+    <ConnectionVault>
+      {(client) => <Providers client={client} />}
+    </ConnectionVault>
+  );
+}
+function Providers({ client }: { client?: VaultClient }) {
   const [selected, select] = useState<Provider>("stell");
   const [connected, set] = useState<Partial<Record<Provider, boolean>>>({});
   const all: Provider[] = ["stell", ...ids];
@@ -59,12 +67,14 @@ export default function Connections() {
                 <span
                   className={
                     "block text-xs font-normal " +
-                    (connected[id] ? "text-emerald-700" : "text-slate-500")
+                    (connected[id] || client?.info.saved.some((x) => x === id)
+                      ? "text-emerald-700"
+                      : "text-slate-500")
                   }
                 >
                   {id === "stell"
                     ? "Yerleşik"
-                    : connected[id]
+                    : connected[id] || client?.info.saved.some((x) => x === id)
                       ? "Bağlı"
                       : "Bağla"}
                 </span>
@@ -77,8 +87,11 @@ export default function Connections() {
         {all.map((id) => (
           <div key={id} hidden={selected !== id}>
             <ProviderPanel
+              client={client}
               id={id}
-              ready={!!connected[id]}
+              ready={
+                !!(connected[id] || client?.info.saved.some((x) => x === id))
+              }
               change={(value) => set((old) => ({ ...old, [id]: value }))}
             />
           </div>
@@ -88,14 +101,17 @@ export default function Connections() {
   );
 }
 function ProviderPanel({
+  client,
   id,
   ready,
   change,
 }: {
+  client?: VaultClient;
   id: Provider;
   ready: boolean;
   change: (v: boolean) => void;
 }) {
+  const persisted = client?.info.saved.some((x) => x === id);
   const config = id === "stell" ? null : services[id];
   const [key, setKey] = useState("");
   const [models, list] = useState<string[]>([]);
@@ -135,27 +151,32 @@ function ProviderPanel({
         edit("");
         return;
       }
-      const res = await fetch("/owner-connections", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          service: id,
-          key: key.trim(),
-          ...(test
-            ? { action: "models" }
-            : { action: "chat", model: model.trim(), messages }),
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (data.error || !res.ok)
-        throw new Error(
-          data.error ||
-            (res.status === 403
-              ? "Ürün sahibi oturumunu kontrol edin."
-              : res.status === 413
-                ? "Yeni sohbet başlatın."
-                : "Anahtarı veya model adını kontrol edin."),
+      const request = {
+        service: id,
+        ...(test
+          ? { action: "models" }
+          : { action: "chat", model: model.trim(), messages }),
+      };
+      let data;
+      if (client) {
+        data = await client.call(
+          test && !persisted
+            ? { service: id, action: "save", key: key.trim() }
+            : request,
         );
+        setKey("");
+      } else {
+        const res = await fetch("/owner-connections", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...request, key: key.trim() }),
+        });
+        data = await res.json().catch(() => ({}));
+        if (!res.ok || data.error)
+          throw Error(
+            data.error || "Anahtarı, modeli ve oturumu kontrol edin.",
+          );
+      }
       if (test) {
         list(data.models);
         change(true);
@@ -192,19 +213,41 @@ function ProviderPanel({
         {config ? (
           <>
             <p className="text-slate-600">
-              Anahtar bu sekmenin belleğinde tutulur. İstekler StellCodex
-              sunucusu üzerinden {label(id)} servisine iletilir. Sayfa
-              yenilenince bağlantı silinir.
+              {client
+                ? "Anahtar doğrulandıktan sonra özel depoda şifreli saklanır."
+                : "Geçici bağlantı. Kalıcı kayıt için önce kasayı açın."}{" "}
+              İstekler StellCodex sunucusu üzerinden {label(id)} servisine
+              gider.
             </p>
             {ready ? (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-semibold text-emerald-700">
-                    Anahtar doğrulandı
+                    {persisted ? "Şifreli kayıt" : "Anahtar doğrulandı"}
                   </span>
+                  {persisted && (
+                    <button className="text-blue-700" onClick={() => run(true)}>
+                      Modelleri yenile
+                    </button>
+                  )}
                   <button
                     className="text-red-700"
-                    onClick={() => {
+                    onClick={async () => {
+                      if (persisted) {
+                        if (
+                          !confirm(label(id) + " anahtarı kasadan silinsin mi?")
+                        )
+                          return;
+                        wait(true);
+                        try {
+                          await client.call({ action: "remove", service: id });
+                        } catch (e) {
+                          warn(e.message);
+                          return;
+                        } finally {
+                          wait(false);
+                        }
+                      }
                       setKey("");
                       change(false);
                       list([]);
@@ -213,7 +256,7 @@ function ProviderPanel({
                       reset();
                     }}
                   >
-                    Bağlantıyı kes
+                    {persisted ? "Kasadan sil" : "Bağlantıyı kes"}
                   </button>
                 </div>
                 <label className="block font-semibold">
@@ -258,7 +301,7 @@ function ProviderPanel({
                   disabled={key.trim().length < 8}
                   onClick={() => run(true)}
                 >
-                  Bağlantıyı test et
+                  {client ? "Doğrula ve şifreli kaydet" : "Bağlantıyı test et"}
                 </button>
               </>
             )}

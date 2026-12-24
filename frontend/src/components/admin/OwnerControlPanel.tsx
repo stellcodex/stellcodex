@@ -83,6 +83,7 @@ function StellConversation() {
 
 export function OwnerControlPanel({ ownerLabel,ownerId }: { ownerLabel: string;ownerId:string }) {
   const [logoutError,setLogoutError]=React.useState("");
+  const [showConnections,visitConnections]=React.useState(false);
   const [active,setActive]=React.useState<Section>("Ana sayfa");
   const [data,setData]=React.useState<Data>({});
   const [failed,setFailed]=React.useState<string[]>([]);
@@ -133,7 +134,7 @@ export function OwnerControlPanel({ ownerLabel,ownerId }: { ownerLabel: string;o
   const menu = <aside className="h-dvh w-[min(84vw,230px)] overflow-auto bg-[#172a43] p-4 text-white">
       <button aria-label="Menüyü kapat" className="float-right h-9 w-9 rounded hover:bg-slate-700" onClick={()=>drawer?openDrawer(false):collapse(true)}>✕</button>
       <div className="mb-5 flex items-center gap-3"><span className="grid h-9 w-9 place-items-center rounded-lg bg-blue-100 font-bold text-[#172a43]">S</span><div><div className="font-bold">StellCodex</div><div className="text-xs text-slate-300">Yönetim Masası</div></div></div>
-      <nav aria-label="Yönetim bölümleri" className="grid grid-cols-1 gap-1">{sections.map(s=><button key={s} type="button" aria-pressed={active===s} onClick={()=>{setActive(s);openDrawer(false);if(s==="Stell Studio")visit(true)}} className={`min-h-11 rounded-md px-3 py-2 text-left text-sm ${active===s?"bg-[#29486f] font-bold":"hover:bg-slate-700"}`}>{s}</button>)}</nav>
+      <nav aria-label="Yönetim bölümleri" className="grid grid-cols-1 gap-1">{sections.map(s=><button key={s} type="button" aria-pressed={active===s} onClick={()=>{setActive(s);if(s==="Bağlantılar")visitConnections(true);openDrawer(false);if(s==="Stell Studio")visit(true)}} className={`min-h-11 rounded-md px-3 py-2 text-left text-sm ${active===s?"bg-[#29486f] font-bold":"hover:bg-slate-700"}`}>{s}</button>)}</nav>
       <div className="mt-6 border-t border-slate-600 pt-4 text-sm text-slate-200 break-words">{ownerLabel}<div className="text-xs text-slate-300">Doğrulanmış ürün sahibi</div></div>
       <button type="button" className="mt-4 min-h-11 w-full rounded border border-slate-500 text-sm" onClick={async()=>{setLogoutError("");try{const response=await apiFetch("/auth/logout",{method:"POST"});if(!response.ok)throw new Error("logout");window.location.assign("/sign-in");}catch{setLogoutError("Oturum kapatma doğrulanamadı. Yeniden deneyin.");}}}>Oturumu kapat</button>{logoutError&&<p className="mt-3 text-sm text-amber-100" role="alert">{logoutError}</p>}
     </aside>;
@@ -155,7 +156,7 @@ export function OwnerControlPanel({ ownerLabel,ownerId }: { ownerLabel: string;o
         <Panel title="İşlemci · RAM · depolama · API kotası"><Unknown text="Sağlayıcı ölçüm API'leri bağlanmadı. Canlı değerler gösterilemiyor."/></Panel>
         <Panel title="Son işlemler"><Entries rows={auditRows?.slice(0,5)}/></Panel>
       </div>}
-      <div hidden={active!=="Bağlantılar"}><Connections key={ownerId}/></div>
+      <div hidden={active!=="Bağlantılar"}>{showConnections&&<Connections key={ownerId}/>}</div>
       {active==="Onaylar ve görevler" && <Panel title="Bekleyen onaylar (son 200 kayıt)">
         {data.approvals===undefined?<Unknown/>:data.approvals.length===0?<p>Bekleyen onay bulunmadı.</p>:<ul className="divide-y">{data.approvals.map(a=><li key={a.id} className="space-y-2 py-3"><p className="break-words font-semibold">{a.filename||a.id}</p><p className="text-sm">{a.state_label} · {(a.risk_flags||[]).join(", ")||"Risk bayrağı bildirilmedi"}</p><div className="flex flex-wrap gap-2"><button className={button} onClick={()=>{setDecision({id:a.id,label:a.filename||a.id,action:"approve"});setReason("");}} type="button">Onayı incele</button><button className={linkStyle} type="button" onClick={()=>{setDecision({id:a.id,label:a.filename||a.id,action:"reject"});setReason("");}}>Reddetmeyi incele</button></div></li>)}</ul>}
         {decision&&<form className="mt-4 grid gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4" onSubmit={applyDecision}><p className="font-semibold">{decision.label} — {decision.action==="approve"?"Onayla":"Reddet"}</p><label htmlFor="owner-reason">İşlem gerekçesi</label><textarea className="rounded border p-2" id="owner-reason" maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} required/><div className="flex flex-wrap gap-2"><button className={button} disabled={deciding||!reason.trim()} type="submit">Kararı gönder</button><button type="button" className={linkStyle} disabled={deciding} onClick={()=>{setDecision(null);setDecisionError("");}}>Vazgeç</button></div>{decisionError&&<p role="alert">{decisionError}</p>}</form>}
