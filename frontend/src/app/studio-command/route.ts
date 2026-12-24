@@ -1,7 +1,6 @@
 import { Sandbox } from "@vercel/sandbox";
 import { z } from "zod";
-import { fetchSessionState, resolveApiBase } from "@/lib/auth/session";
-import { canOpenOwnerAdministration } from "@/lib/admin/owner-access";
+import { studioOwner } from "@/lib/server/studioOwner";
 export const maxDuration = 60;
 const schema = z.object({
   command: z.string().trim().min(1).max(4096),
@@ -21,23 +20,7 @@ const schema = z.object({
     .refine((f) => Object.keys(f).length <= 100),
 });
 export async function POST(req: Request) {
-  const origin = new URL(req.url).origin;
-  if (
-    req.headers.get("origin") !== origin ||
-    !req.headers.get("content-type")?.startsWith("application/json")
-  )
-    return new Response(null, { status: 403 });
-  const session = await fetchSessionState(
-    resolveApiBase("https://stellcodex.com"),
-    req.headers.get("cookie"),
-  );
-  if (
-    !canOpenOwnerAdministration(
-      session,
-      process.env.STELLCODEX_PLATFORM_OWNER_EMAIL,
-    )
-  )
-    return new Response(null, { status: 403 });
+  if (!(await studioOwner(req))) return new Response(null, { status: 403 });
   const body = await req.text();
   if (Buffer.byteLength(body) > 4000000)
     return new Response(null, { status: 413 });

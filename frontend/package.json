@@ -31,6 +31,7 @@
     "node": ">=20.18.0 <23"
   },
   "dependencies": {
+    "@ai-sdk/gateway": "^4.0.180",
     "@codemirror/lang-javascript": "^6.2.5",
     "@codemirror/lang-json": "^6.0.2",
     "@codemirror/lang-python": "^6.2.1",
@@ -43,6 +44,7 @@
     "@react-three/fiber": "^9.5.0",
     "@uiw/react-codemirror": "^4.25.15",
     "@vercel/sandbox": "^5.4.1",
+    "ai": "^7.1.20",
     "clsx": "^2.1.1",
     "diff": "^10.0.1",
     "dxf": "^5.3.1",
