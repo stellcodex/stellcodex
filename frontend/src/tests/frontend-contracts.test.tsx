@@ -1,3 +1,4 @@
+import { workspacePath } from "../lib/server/studioWorkspace";
 import { contents } from "../lib/server/studioArchive";
 import { zipSync, strToU8 } from "fflate";
 import { canOpenOwnerAdministration } from "../lib/admin/owner-access";
@@ -129,6 +130,12 @@ function readWorkspaceSource() {
 }
 
 const checks: Array<[string, () => void | Promise<void>]> = [
+  ["studio-test-storage-isolated", () => {
+    const main = workspacePath(42, "main");
+    assert.match(main, /^studio\/[a-f0-9]{64}\.json$/);
+    assert.equal(workspacePath("42", "test"), main.replace("studio/", "studio-test/"));
+    assert.notEqual(workspacePath(42, "test"), workspacePath(43, "test"));
+  }],
   ["studio-repo-archive", () => {
     const files = contents(zipSync({
       "repo-sha/src/module.py": strToU8("print(42)"),
