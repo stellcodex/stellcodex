@@ -1,3 +1,4 @@
+import {vaultChecks} from "./vaultChecks";
 import { connect, input as connectionInput } from "../server/ownerConnections";
 import { ids as providerIds } from "../lib/admin/connections";
 import { workspacePath } from "../lib/server/studioWorkspace";
@@ -132,6 +133,7 @@ function readWorkspaceSource() {
 }
 
 const checks: Array<[string, () => void | Promise<void>]> = [
+  ...vaultChecks,
   ["owner-provider-allowlist", () => {
     const base = { key: "dummy-key", action: "models" };
     assert.equal(connectionInput.safeParse({ ...base, service: "https://example.org" }).success, false);
