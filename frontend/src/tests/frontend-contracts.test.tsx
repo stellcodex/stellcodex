@@ -1,3 +1,5 @@
+import { contents } from "../lib/server/studioArchive";
+import { zipSync, strToU8 } from "fflate";
 import { canOpenOwnerAdministration } from "../lib/admin/owner-access";
 import { sendOwnerStellMessage } from "../lib/api/admin";
 import { targets,validHeader,entryName } from "../components/viewer/batchTypes";
@@ -127,6 +129,16 @@ function readWorkspaceSource() {
 }
 
 const checks: Array<[string, () => void | Promise<void>]> = [
+  ["studio-repo-archive", () => {
+    const files = contents(zipSync({
+      "repo-sha/src/module.py": strToU8("print(42)"),
+      "repo-sha/tests/assets.bin": new Uint8Array([0, 255])
+    }));
+    assert.equal(files.get("src/module.py")?.toString(), "print(42)");
+    assert.deepEqual([...files.get("tests/assets.bin")!], [0, 255]);
+    assert.throws(() => contents(zipSync({"repo-sha/../bad": strToU8("bad")})));
+  }],
+
   ["owner-dashboard-gate", () => {
     const active = { authenticated: true, role: "admin" as const, user: {
       id: "owner", email: "owner@example.test", full_name: "Owner", role: "admin" as const,
