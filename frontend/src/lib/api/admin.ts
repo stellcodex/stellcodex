@@ -84,3 +84,11 @@ export async function sendOwnerStellMessage(message: string, sessionId?: string)
   }
   return result;
 }
+
+export async function runStudioCommand(command: string, files: Record<string,string>) {
+  return apiJson<{output:string;code:number}>("/stell-ai/studio/run", {
+    method: "POST",
+    headers: await getAuthHeaders({ headers: { "Content-Type": "application/json" } }),
+    body: JSON.stringify({command,files}),
+  });
+}
