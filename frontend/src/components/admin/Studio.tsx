@@ -62,8 +62,7 @@ export default function Studio({ ownerId }: { ownerId: string }) {
   const [ready, finish] = useState(false);
   const [stored, status] = useState("Açılıyor…");
   const [test, check] = useState("");
-  const [external, choose] = useState(false);
-  const [session, remember] = useState<string>();
+
   const [docs, set] = useState<Record<string, Doc>>({});
   const [name, select] = useState("");
   const [tree, list] = useState<string[]>([]);
@@ -147,7 +146,7 @@ export default function Studio({ ownerId }: { ownerId: string }) {
     } catch (e) {
       warn(
         e instanceof ApiError && e.status === 503
-          ? "Stell AI sohbet servisi yanıt vermiyor (503). Model seçicisinden Vercel AI Gateway kullanılabilir."
+          ? "Stell AI yanıt vermiyor (503). Daha kısa bir istekle tekrar deneyin."
           : e instanceof ApiError
             ? "İstek başarısız (" + e.status + ")"
             : e instanceof Error
@@ -230,34 +229,13 @@ export default function Studio({ ownerId }: { ownerId: string }) {
     );
     cmd("");
   }
-  async function model(prompt: string, sessionId?: string) {
-    if (!external) return sendOwnerStellMessage(prompt, sessionId);
-    const response = await fetch("/studio-ai", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prompt }),
-    });
-    if (!response.ok)
-      throw Error(
-        "Vercel AI Gateway isteği başarısız (" + response.status + ").",
-      );
-    return {
-      reply: String((await response.json()).reply),
-      session_id: undefined,
-    };
-  }
   async function ai() {
     const prompt =
-      question +
-      "\nDosya: " +
-      name +
-      "\n" +
-      doc.text +
-      "\nDeğişiklik öneriyorsan dosyanın tamamını tek bir Markdown kod bloğunda ver.";
+      "STUDIO_V1\n" +
+      JSON.stringify({ file: name, source: doc.text, task: question });
     if (prompt.length > 8000)
-      throw Error("Dosya ve istek birlikte 8000 karakteri aşıyor.");
-    const result = await model(prompt, session);
-    remember(result.session_id);
+      throw Error("Görev bağlamı 8000 karakteri aşıyor.");
+    const result = await sendOwnerStellMessage(prompt);
     reply(result.reply);
     ask("");
     const blocks = [
@@ -272,7 +250,7 @@ export default function Studio({ ownerId }: { ownerId: string }) {
   async function agent() {
     if (
       !confirm(
-        "Etkin dosya ve test çıktısı seçilen model sağlayıcısına gönderilecek. Belirttiğiniz komut en fazla üç kez açık dosyaların izole kopyasında çalışacak. Devam edilsin mi?",
+        "Etkin dosya ve test çıktısı Stell AI’a gönderilecek. Belirttiğiniz komut en fazla üç kez açık dosyaların izole kopyasında çalışacak. Devam edilsin mi?",
       )
     )
       return;
@@ -282,19 +260,17 @@ export default function Studio({ ownerId }: { ownerId: string }) {
       feedback = "";
     for (let attempt = 1; attempt <= 3; attempt++) {
       const prompt =
-        "Görev: " +
-        question +
-        "\n" +
-        name +
-        " dosyasının düzeltilmiş tam içeriğini tek Markdown kod bloğunda ver. Test: " +
-        test +
-        "\n" +
-        candidate +
-        "\n" +
-        feedback;
+        "STUDIO_V1\n" +
+        JSON.stringify({
+          file: name,
+          source: candidate,
+          task: question,
+          agent: true,
+          test: test + "\n" + feedback,
+        });
       if (prompt.length > 8000)
         throw Error("Görev bağlamı 8000 karakteri aşıyor.");
-      const result = await model(prompt);
+      const result = await sendOwnerStellMessage(prompt);
       const match = [
         ...result.reply.matchAll(/^`{3}[^\n]*\n([\s\S]*?)^`{3}\s*$/gm),
       ];
@@ -384,7 +360,7 @@ export default function Studio({ ownerId }: { ownerId: string }) {
               write("");
               suggest(undefined);
               reply("");
-              remember(undefined);
+
               cmd("");
               ask("");
               check("");
@@ -578,33 +554,8 @@ export default function Studio({ ownerId }: { ownerId: string }) {
             ) : tab === "Stell AI" ? (
               <>
                 <p>
-                  <label>
-                    Model{" "}
-                    <select
-                      className={input}
-                      disabled={busy}
-                      value={external ? "gateway" : "aws"}
-                      onChange={(e) => {
-                        choose(e.target.value === "gateway");
-                        remember(undefined);
-                        reply("");
-                        suggest(undefined);
-                        warn("");
-                      }}
-                    >
-                      <option value="aws">Stell AI · AWS Qwen</option>
-                      <option value="gateway">
-                        Vercel AI Gateway · OpenAI GPT-4.1 mini
-                      </option>
-                    </select>
-                  </label>
-                  <br />
-                  İstek, etkin dosyanın tamamı ve ajan test çıktısı seçilen
-                  sağlayıcıya gönderilir.{" "}
-                  {external
-                    ? "Her istek bağımsızdır ve Vercel AI kotanızı kullanır."
-                    : ""}
-                  Gizli bilgi paylaşmayın.
+                  Etkin dosya ve ajan test çıktısı AWS Qwen’e gönderilir. Her
+                  istek bağımsızdır. Gizli bilgi paylaşmayın.
                 </p>
                 <form
                   className="flex gap-2"
