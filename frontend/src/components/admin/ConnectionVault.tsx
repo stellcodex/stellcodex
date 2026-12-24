@@ -23,9 +23,10 @@ const primary =
   "rounded-lg bg-blue-700 px-4 py-2 text-white disabled:opacity-50";
 const secondary =
   "rounded-lg border border-slate-300 bg-white px-3 py-2 text-blue-800";
-async function post(body: Record<string, unknown>) {
+async function post(body: Record<string, unknown>, signal?: AbortSignal) {
   const res = await fetch("/owner-connections/vault", {
     method: "POST",
+    signal,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
@@ -47,11 +48,27 @@ export default function ConnectionVault({
   const [info, set] = useState<Summary>();
   const [error, warn] = useState("");
   const [busy, wait] = useState(false);
+  const [attempt, retry] = useState(0);
+  const [unavailable, setUnavailable] = useState(false);
   useEffect(() => {
-    post({ action: "status" })
-      .then((r) => status(r.exists))
-      .catch(() => warn("Kasa durumuna erişilemedi. Sayfayı yenileyin."));
-  }, []);
+    let active = true;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12000);
+    post({ action: "status" }, controller.signal)
+      .then((result) => {
+        if (typeof result.exists !== "boolean") throw Error();
+        if (active) status(result.exists);
+      })
+      .catch(() => {
+        if (active) setUnavailable(true);
+      })
+      .finally(() => clearTimeout(timer));
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [attempt]);
   function lock() {
     set(undefined);
     setPassword("");
@@ -96,7 +113,15 @@ export default function ConnectionVault({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-bold text-blue-950">
             Bağlantı kasası ·{" "}
-            {info ? "Açık" : exists === false ? "Kurulum" : "Kilitli"}
+            {info
+              ? "Açık"
+              : exists === false
+                ? "Kurulum"
+                : exists
+                  ? "Kilitli"
+                  : unavailable
+                    ? "Durum alınamadı"
+                    : "Kontrol ediliyor…"}
           </h2>
           {info && (
             <button className={secondary} onClick={lock}>
@@ -104,6 +129,31 @@ export default function ConnectionVault({
             </button>
           )}
         </div>
+        {exists === undefined && unavailable && (
+          <div className="mt-3 space-y-2">
+            <p role="alert">
+              Kasa durumu doğrulanamadı. Yeniden deneyin veya mevcut kasanızı
+              parolanızla açın.
+            </p>
+            <button
+              type="button"
+              className={secondary}
+              onClick={() => {
+                setUnavailable(false);
+                retry((n) => n + 1);
+              }}
+            >
+              Yeniden dene
+            </button>
+            <button
+              type="button"
+              className={secondary}
+              onClick={() => status(true)}
+            >
+              Mevcut kasayı aç
+            </button>
+          </div>
+        )}
         {!info && exists !== undefined && (
           <form
             className="mt-3 space-y-3"
@@ -165,7 +215,7 @@ export default function ConnectionVault({
         </p>
         {error && <p role="alert">{error}</p>}
       </div>
-      {client && <Profiles key={info.profile} client={client} />}
+      {client && <Profiles key={"profiles:" + info.profile} client={client} />}
       <section className="rounded-xl border border-slate-200 bg-white p-4">
         <h2 className="font-bold">Facebook ve Instagram</h2>
         {client ? (
@@ -177,7 +227,9 @@ export default function ConnectionVault({
           </p>
         )}
       </section>
-      <div key={info?.profile ?? "closed"}>{children(client)}</div>
+      <div key={info ? "providers:" + info.profile : "closed"}>
+        {children(client)}
+      </div>
     </div>
   );
 }
@@ -243,6 +295,8 @@ function Meta({ client }: { client: VaultClient }) {
           <div className="flex flex-wrap gap-2">
             <input
               aria-label="Meta App ID"
+              inputMode="numeric"
+              autoComplete="off"
               className={field + " max-w-xs"}
               placeholder="Meta App ID"
               value={id}
@@ -251,7 +305,7 @@ function Meta({ client }: { client: VaultClient }) {
             <input
               aria-label="Meta App Secret"
               type="password"
-              autoComplete="off"
+              autoComplete="new-password"
               className={field + " max-w-xs"}
               placeholder="Meta App Secret"
               value={secret}
@@ -259,7 +313,10 @@ function Meta({ client }: { client: VaultClient }) {
             />
             <button
               className={primary}
-              disabled={!id || !secret}
+              disabled={
+                !/^\d{5,30}$/.test(id.trim()) ||
+                !/^[a-zA-Z0-9_-]{16,256}$/.test(secret.trim())
+              }
               onClick={() =>
                 act("configure", { appId: id.trim(), secret: secret.trim() })
               }
