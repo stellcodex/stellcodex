@@ -13,7 +13,9 @@ const repo = "stellcodex/stellcodex";
 const button =
   "rounded-md border border-slate-600 px-3 py-2 hover:bg-slate-700 disabled:opacity-50";
 const input = "min-w-0 flex-1 rounded-md bg-slate-800 p-2 text-white";
-type Doc = { base: string | null; text: string };
+import { get, set as save } from "idb-keyval";
+import type { Doc } from "./studioGit";
+import { StudioPublish } from "./StudioPublish";
 function valid(path: string) {
   return (
     path.length <= 512 &&
@@ -55,7 +57,12 @@ function download(name: string, bytes: Uint8Array) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-export default function Studio() {
+export default function Studio({ ownerId }: { ownerId: string }) {
+  const storage = "studio:v1:" + ownerId;
+  const [ready, finish] = useState(false);
+  const [stored, status] = useState("Açılıyor…");
+  const [test, check] = useState("");
+  const [session, remember] = useState<string>();
   const [docs, set] = useState<Record<string, Doc>>({});
   const [name, select] = useState("");
   const [tree, list] = useState<string[]>([]);
@@ -74,12 +81,53 @@ export default function Studio() {
   }>();
   const [tab, show] = useState("Terminal");
   const [explorer, toggle] = useState(true);
+  useEffect(() => {
+    let active = true;
+    get<{
+      docs: Record<string, Doc>;
+      name: string;
+      sha: string;
+      tree: string[];
+    }>(storage)
+      .then((saved) => {
+        if (!active) return;
+        if (saved) {
+          set(saved.docs);
+          select(saved.name);
+          pin(saved.sha);
+          list(saved.tree);
+        }
+        finish(true);
+      })
+      .catch(() => {
+        if (active) {
+          status("Yerel kayıt kullanılamıyor");
+          finish(true);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [storage]);
+  useEffect(() => {
+    if (!ready) return;
+    let active = true;
+    save(storage, { docs, name, sha, tree })
+      .then(() => {
+        if (active) status("Bu tarayıcıda kayıtlı");
+      })
+      .catch(() => {
+        if (active) status("Kayıt başarısız · ZIP indirin");
+      });
+    return () => {
+      active = false;
+    };
+  }, [ready, storage, docs, name, sha, tree]);
   const keys = Object.keys(docs);
   const doc = docs[name];
   const changes = keys.filter((k) => docs[k].base !== docs[k].text);
-  const diff = () => changes
-    .map((k) => patch(k, docs[k].base, docs[k].text))
-    .join("");
+  const diff = () =>
+    changes.map((k) => patch(k, docs[k].base, docs[k].text)).join("");
   const files = Object.fromEntries(keys.map((k) => [k, docs[k].text]));
   useEffect(() => {
     if (!changes.length) return;
@@ -109,7 +157,12 @@ export default function Studio() {
       wait(false);
     }
   }
-  function add(path: string, base: string | null, text: string) {
+  function add(
+    path: string,
+    base: string | null,
+    text: string,
+    remote = false,
+  ) {
     if (
       !valid(path) ||
       Object.hasOwn(docs, path) ||
@@ -117,7 +170,7 @@ export default function Studio() {
       text.length > 500000
     )
       throw Error("Dosya yolu geçersiz, zaten açık veya boyut sınırı aşıldı.");
-    set((d) => ({ ...d, [path]: { base, text } }));
+    set((d) => ({ ...d, [path]: { base, text, remote } }));
     select(path);
     filter("");
     if (innerWidth < 768) toggle(false);
@@ -158,7 +211,7 @@ export default function Studio() {
     );
     if (text.includes("\0"))
       throw Error("Yalnızca metin dosyaları açılabilir.");
-    add(path, text, text);
+    add(path, text, text, true);
   }
   async function run() {
     const result = await runStudioCommand(command, files);
@@ -186,7 +239,8 @@ export default function Studio() {
       "\nDeğişiklik öneriyorsan dosyanın tamamını tek bir Markdown kod bloğunda ver.";
     if (prompt.length > 8000)
       throw Error("Dosya ve istek birlikte 8000 karakteri aşıyor.");
-    const result = await sendOwnerStellMessage(prompt);
+    const result = await sendOwnerStellMessage(prompt, session);
+    remember(result.session_id);
     reply(result.reply);
     ask("");
     const blocks = [
@@ -198,6 +252,55 @@ export default function Studio() {
         : undefined,
     );
   }
+  async function agent() {
+    if (
+      !confirm(
+        "Etkin dosya ve test çıktısı Stell AI’a gönderilecek. Belirttiğiniz komut en fazla üç kez açık dosyaların izole kopyasında çalışacak. Devam edilsin mi?",
+      )
+    )
+      return;
+    suggest(undefined);
+    reply("");
+    let candidate = doc.text,
+      feedback = "";
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const prompt =
+        "Görev: " +
+        question +
+        "\n" +
+        name +
+        " dosyasının düzeltilmiş tam içeriğini tek Markdown kod bloğunda ver. Test: " +
+        test +
+        "\n" +
+        candidate +
+        "\n" +
+        feedback;
+      if (prompt.length > 8000)
+        throw Error("Görev bağlamı 8000 karakteri aşıyor.");
+      const result = await sendOwnerStellMessage(prompt);
+      const match = [
+        ...result.reply.matchAll(/^`{3}[^\n]*\n([\s\S]*?)^`{3}\s*$/gm),
+      ];
+      if (match.length !== 1) {
+        reply(result.reply);
+        throw Error("Tek bir tam kod bloğu alınamadı. Dosya değiştirilmedi.");
+      }
+      candidate = match[0][1];
+      reply("Deneme " + attempt + " · Test çalışıyor…");
+      const run = await runStudioCommand(test, { ...files, [name]: candidate });
+      feedback = "Çıkış " + run.code + "\n" + run.output.slice(-1200);
+      write((old) =>
+        (old + "\nAjan · " + attempt + " · " + feedback + "\n").slice(-100000),
+      );
+      reply(feedback);
+      if (run.code === 0) {
+        suggest({ name, old: doc.text, text: candidate });
+        return;
+      }
+    }
+    throw Error("Üç denemede test geçmedi. Dosya değiştirilmedi.");
+  }
+  if (!ready) return <p>{stored}</p>;
   return (
     <section className="overflow-hidden rounded-xl bg-[#101927] text-sm text-slate-100 shadow-lg">
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-700 p-3">
@@ -243,6 +346,36 @@ export default function Studio() {
           }
         >
           ZIP kaydet
+        </button>
+      </div>
+      <div className="flex flex-wrap justify-between gap-2 px-3 py-2 text-xs text-slate-300">
+        <span role="status">
+          {stored} · {keys.length} dosya
+        </span>
+        <button
+          disabled={busy}
+          onClick={() => {
+            if (
+              confirm(
+                "Bu tarayıcıdaki çalışma dosyaları ve değişiklikler silinsin mi?",
+              )
+            ) {
+              set({});
+              select("");
+              pin("");
+              list([]);
+              write("");
+              suggest(undefined);
+              reply("");
+              remember(undefined);
+              cmd("");
+              ask("");
+              check("");
+              show("Terminal");
+            }
+          }}
+        >
+          Çalışmayı temizle
         </button>
       </div>
       {busy && (
@@ -370,12 +503,13 @@ export default function Studio() {
                 GitHub’dan bir dosya aç veya dosya yolunu yazıp + düğmesine bas.
               </p>
               <p className="mt-2 text-slate-300">
-                Düzenlemeler bu sekmede kalır. Kapatmadan önce indir.
+                Dosyalar bu cihazda saklanır. Gizli bilgi içeren dosyaları
+                açmayın.
               </p>
             </div>
           )}
           <div className="flex flex-wrap border-y border-slate-700">
-            {["Terminal", "Stell AI", "Değişiklikler"].map((t) => (
+            {["Terminal", "Stell AI", "Değişiklikler", "GitHub PR"].map((t) => (
               <button
                 key={t}
                 aria-pressed={tab === t}
@@ -391,12 +525,17 @@ export default function Studio() {
             ))}
           </div>
           <div className="space-y-3 p-3">
-            {tab === "Terminal" ? (
+            {tab === "GitHub PR" ? (
+              <StudioPublish
+                sha={sha}
+                docs={Object.fromEntries(changes.map((k) => [k, docs[k]]))}
+              />
+            ) : tab === "Terminal" ? (
               <>
                 <p className="text-xs text-slate-300">
                   Her komut açık dosyaların kopyasıyla yeni bir çevrimdışı
-                  Python / sh ortamında çalışır. Süre 15 sn. Çıktı dosyaları
-                  saklanmaz.
+                  Python / Node.js / Bash ortamında çalışır. Süre 15 sn. Çıktı
+                  dosyaları saklanmaz.
                 </p>
                 <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all text-emerald-300">
                   {log}
@@ -445,6 +584,21 @@ export default function Studio() {
                     Gönder
                   </button>
                 </form>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    className={input}
+                    value={test}
+                    onChange={(e) => check(e.target.value)}
+                    placeholder="Test komutu · ör. python3 -m unittest"
+                  />
+                  <button
+                    className={button}
+                    disabled={busy || !doc || !question.trim() || !test.trim()}
+                    onClick={() => task(agent)}
+                  >
+                    Ajanla düzelt ve test et
+                  </button>
+                </div>
                 <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all">
                   {answer}
                 </pre>
