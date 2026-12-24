@@ -6,7 +6,7 @@ Stell AI etkin dosyayı ve isteği mevcut ürün sahibi sohbet servisine yollar.
 
 ## Canlı terminal ve ajan
 
-Studio, /studio-command üzerinden Vercel Sandbox kullanır. Dağıtımın OIDC ve Sandbox erişimi gerekir. Her komut ağ erişimi ve kalıcılık kapalı ayrı bir makinede çalışır. Yalnız açık dosyalar kopyalanır. Çalışma süresi 15 saniye, yanıt sınırı 64 KiB. Makine kullanımı Vercel kotasına dahildir. Ajan etkin dosya için en fazla üç model ve test turu yapar. Yalnız kullanıcının belirttiği test komutu çalışır. Başarılı öneri inceleme için sunulur.
+Studio, /studio-command üzerinden Vercel Sandbox kullanır. Dağıtımın OIDC ve Sandbox erişimi gerekir. Her komut ağ erişimi ve kalıcılık kapalı ayrı bir makinede çalışır. Yanıt sınırı 64 KiB. Makine kullanımı Vercel kotasına dahildir. Ajan etkin dosya için en fazla üç model ve test turu yapar. Yalnız kullanıcının belirttiği test komutu çalışır. Başarılı öneri inceleme için sunulur.
 
 GitHub PR sekmesi değişiklikleri yeni bir dala gönderir. Anahtar sadece GitHub istemcisine verilir. Ana dal ilerlediyse yamayı indirin, çalışma alanını temizleyin ve güncel dosyalarla karşılaştırın.
 
@@ -22,3 +22,9 @@ Aşağıdaki alternatif API ayrı bir dağıtım içindir. Vercel arayüzü bu s
 5. Doğrulanmış ürün sahibi hesabıyla bir dosya oluşturup `ls -la` çalıştırın. Yetkisiz hesapların /api/v1/stell-ai/studio/run isteğinin reddedildiğini doğrulayın.
 
 Komutlar ayrı, geçici kapsayıcılarda çalışır. Ağ erişimi kapalıdır. Her komut 15 saniye, 64 KiB çıktı ve 32 MiB çalışma alanıyla sınırlıdır. Oturumlar arası disk, etkileşimli TTY desteği yoktur.
+
+## Depo çalışma alanı
+
+GitHub ana dalını açarak bir sürüm sabitleyin. Depo ajanında Depoyu tara ile o sürümün metin dosyalarını arayın. Seçilen dosyalar ve ilgili bölümler sırayla Qwen'e gönderilir. Ajan tüm önerileri aynı izole makinede tek komutla sınar. Başarılı farklar birlikte uygulanır. Sunucuya kaydet, açık dosyaları, tabanlarını, sürümü ve yolları özel Vercel Blob alanına yazar (en fazla 4 MB). Sunucudan aç aynı hesabın kaydını başka cihazda da geri getirir. Eski sürüm üzerinden yazma reddedilir. Çalışmayı temizle yalnızca yerel taslağı temizler.
+
+Sabitlenmiş sürüm varsa terminal tüm arşivi alır ve açık dosyalarla günceller. 15 saniyelik komut kesmesi kaldırıldı. Vercel işlevi 300 saniye, geçici makine en fazla 275 saniye çalışır. Terminalde üretilen dosyalar otomatik olarak kaydedilmez.

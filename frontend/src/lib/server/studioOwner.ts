@@ -18,5 +18,5 @@ export async function studioOwner(req: Request) {
     )
   )
     return false;
-  return true;
+  return session.user!.id;
 }
