@@ -1,16 +1,18 @@
 import { useState, useRef, useEffect } from "react";
 import type { Doc } from "./studioGit";
-type Draft = {
+export type Draft = {
   name: string;
   docs: Record<string, Doc>;
   tree: string[];
   sha: string;
 };
 export function CloudDraft({
+  testArea = false,
   draft,
   restore,
   disabled,
 }: {
+  testArea?: boolean;
   draft: Draft;
   restore: (d: Draft) => void;
   disabled: boolean;
@@ -31,6 +33,7 @@ export function CloudDraft({
   const [status, report] = useState("");
   async function sync(action: "load" | "save") {
     if (
+      !testArea &&
       action === "load" &&
       Object.keys(draft.docs).length &&
       !confirm(
@@ -47,14 +50,19 @@ export function CloudDraft({
       });
       if (new Blob([body]).size > 4000000)
         throw Error("Kayıt 4 MB sınırını aşıyor. Bazı dosyaları kapatın.");
-      const res = await fetch("/studio-workspace", {
+      const endpoint = testArea
+        ? "/studio-test-workspace"
+        : "/studio-workspace";
+      const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body,
       });
       if (res.status === 409)
         throw Error(
-          "Sunucuda başka bir sürüm var. Önce yerel ZIP indirin, sonra sunucudan açın.",
+          testArea
+            ? "Sürüm çakışması (409). Test kaydı değişmedi."
+            : "Sunucuda başka bir sürüm var. Önce yerel ZIP indirin, sonra sunucudan açın.",
         );
       if (!res.ok) throw Error("Sunucu işlemi başarısız · " + res.status);
       const result = await res.json();
@@ -78,13 +86,15 @@ export function CloudDraft({
     <div className="flex flex-wrap items-center gap-3 border-b border-slate-700 p-3">
       <button
         className="rounded bg-blue-700 px-3 py-2"
-        disabled={busy || disabled}
+        disabled={
+          busy || disabled || (testArea && !draft.docs["test.txt"]?.text)
+        }
         onClick={() => sync("save")}
       >
-        Sunucuya kaydet
+        {testArea ? "Test kaydını sakla" : "Sunucuya kaydet"}
       </button>
       <button disabled={busy || disabled} onClick={() => sync("load")}>
-        Sunucudan aç
+        {testArea ? "Test kaydını aç" : "Sunucudan aç"}
       </button>
       <span role="status">
         {busy

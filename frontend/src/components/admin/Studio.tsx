@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { RepoAgent } from "./RepoAgent";
+import { TestDraft } from "./TestDraft";
 import { CloudDraft } from "./CloudDraft";
 import CodeMirror from "@uiw/react-codemirror";
 import { javascript } from "@codemirror/lang-javascript";
@@ -377,6 +378,7 @@ export default function Studio({ ownerId }: { ownerId: string }) {
           Çalışmayı temizle
         </button>
       </div>
+      <TestDraft />
       <CloudDraft
         draft={{ docs, name, sha, tree }}
         disabled={busy}
