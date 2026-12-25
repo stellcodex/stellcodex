@@ -1,5 +1,6 @@
 import {
   head,
+  list,
   BlobNotFoundError,
   get,
   put,
@@ -26,6 +27,8 @@ const schema = z
   .object({
     action: z.enum([
       "status",
+      "resetVault",
+      "versions",
       "socialStart",
       "socialFinish",
       "socialCheck",
@@ -47,6 +50,10 @@ const schema = z
       "disconnect",
     ]),
     network: z.enum(networks).optional(),
+    generation: z
+      .string()
+      .regex(/^\d{13}-[a-f0-9]{24}$/)
+      .optional(),
     profile: z
       .string()
       .regex(/^[a-f0-9]{32}$/)
@@ -152,8 +159,45 @@ export async function POST(req: Request) {
     !["https://stellcodex.com", "https://www.stellcodex.com"].includes(origin)
   )
     return fail("Yetkilendirme için StellCodex alan adını kullanın.", 403);
-  const path = vaultPath(String(owner));
+  const original = vaultPath(String(owner));
+  const prefix = original + ".versions/";
+  const generation = parsed.data.generation;
+  const path = generation ? prefix + generation + ".json" : original;
   try {
+    if (action === "versions") {
+      const versions = await bounded(5000, async (abortSignal) => {
+        const ids: string[] = [];
+        let cursor: string | undefined;
+        do {
+          const page = await list({ prefix, cursor, abortSignal });
+          for (const blob of page.blobs) {
+            const id = blob.pathname
+              .slice(prefix.length)
+              .match(/^(\d{13}-[a-f0-9]{24})\.json$/)?.[1];
+            if (id) ids.push(id);
+          }
+          cursor = page.hasMore ? page.cursor : undefined;
+        } while (cursor);
+        return ids.sort().reverse();
+      });
+      return json({ versions });
+    }
+    if (action === "resetVault") {
+      if (!password || generation) return fail("Yeni kasa parolası gerekiyor.");
+      // Never read, move or overwrite a previous vault during recovery.
+      const id = Date.now() + "-" + randomBytes(12).toString("hex");
+      const destination = prefix + id + ".json";
+      const fresh: Store = { profiles: [] };
+      addProfile(fresh, "Ana hesap");
+      await put(destination, await seal(destination, password, fresh), {
+        access: "private",
+        addRandomSuffix: false,
+        allowOverwrite: false,
+        contentType: "text/plain",
+      });
+      return json({ ...overview(fresh, fresh.profiles[0]), generation: id });
+    }
+    if (action === "create" && generation) return fail("Geçersiz kasa.");
     if (action === "status") {
       try {
         await bounded(5000, (abortSignal) => head(path, { abortSignal }));
