@@ -26,6 +26,14 @@ export const listenInput = z.discriminatedUnion("kind", [
     text: z.string().trim().min(1).max(2000),
     approved: z.literal(true),
   }),
+  z
+    .object({
+      kind: z.literal("mark"),
+      id: z.string().min(1).max(600),
+      flag: z.enum(["read", "priority", "archived"]),
+      value: z.boolean(),
+    })
+    .strict(),
   z.object({ kind: z.literal("clear") }),
 ]);
 const graph = "https://graph.facebook.com/v24.0/";
@@ -253,7 +261,17 @@ async function collect(
     }
   }
   const old = p.interactions ?? [];
-  for (const e of entries) e.answer = old.find((x) => x.id === e.id)?.answer;
+  for (const e of entries) {
+    const previous = old.find((x) => x.id === e.id);
+    if (!previous) continue;
+    e.answer = previous.answer;
+    e.answeredAt = previous.answeredAt;
+    e.priority = previous.priority;
+    if (previous.text === e.text) {
+      e.read = previous.read;
+      e.archived = previous.archived;
+    }
+  }
   p.interactions = [
     ...entries,
     ...old.filter((x) => !entries.some((y) => y.id === x.id)),
@@ -307,7 +325,13 @@ export async function listenAction(
   if (input.kind === "collect")
     return collect(s, p, input.feed, input.page, input.private, write);
   const item = p.interactions?.find((x) => x.id === input.id);
-  if (!item || item.private || item.answer)
+  if (input.kind === "mark") {
+    if (!item) return { error: "Etkileşim bulunamadı." };
+    item[input.flag] = input.value;
+    await write();
+    return { notice: "Kutu güncellendi. Platforma bildirim gönderilmedi." };
+  }
+  if (!item || item.private || item.answer || input.approved !== true)
     return { error: "Yanıtlanabilir bir yorum seçin." };
   const n = feeds.parse(item.source),
     id = item.id.split(":").at(-1);
@@ -342,6 +366,8 @@ export async function listenAction(
         { message: input.text },
       );
     item.answer = "Yanıt gönderildi";
+    item.answeredAt = Date.now();
+    item.read = true;
   } catch {
     item.answer = "Sonuç belirsiz. Platformu kontrol edin.";
   }
