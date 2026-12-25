@@ -18,7 +18,7 @@ const field = "mt-1 w-full rounded-lg border border-slate-300 bg-white p-2";
 const card = "rounded-xl border border-slate-200 bg-white p-4";
 const names = {
   draft: "Onay bekliyor",
-  blocked: "Gönderilemedi · izinleri kontrol edin",
+  blocked: "Gönderim durduruldu · geçmişi kontrol edin",
   scheduled: "Onaylandı · zamanlandı",
   sending: "Gönderim başladı · sonucu kontrol edin",
   published: "Yayınlandı",
@@ -49,9 +49,10 @@ const tabs = [
 ];
 const date = (n: number) =>
   new Date(n).toLocaleString("tr-TR", {
+    timeZone: "Europe/Istanbul",
     dateStyle: "medium",
     timeStyle: "short",
-  });
+  }) + " TSİ";
 function encoded(blob: Blob) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -77,6 +78,8 @@ export default function SocialCenter({
     [media, attach] = useState(""),
     [title, name] = useState(""),
     [privacy, visibility] = useState("private"),
+    [query, search] = useState(""),
+    [status, setStatus] = useState(""),
     [plan, when] = useState(""),
     [review, select] = useState(""),
     [target, dest] = useState(""),
@@ -243,6 +246,19 @@ export default function SocialCenter({
         channelNames[active.channel] +
           " · " +
           destination.label +
+          " (" +
+          target +
+          ")\n" +
+          [
+            active.title,
+            active.text,
+            active.media,
+            video && file.name,
+            active.visibility,
+          ]
+            .filter(Boolean)
+            .join("\n") +
+          "\n" +
           " · " +
           (schedule
             ? "Planlanan saatte gönderim onaylansın mı? " + date(active.planned)
@@ -257,11 +273,28 @@ export default function SocialCenter({
     wait(true);
     show("Onay kaydediliyor…");
     try {
+      const chunks: string[] = [];
+      if (video) {
+        show("Video doğrulanıyor…");
+        for (let i = 0; i < file.size; i += chunkSize) {
+          const digest = await crypto.subtle.digest(
+            "SHA-256",
+            await file.slice(i, i + chunkSize).arrayBuffer(),
+          );
+          chunks.push(
+            Array.from(new Uint8Array(digest), (b) =>
+              b.toString(16).padStart(2, "0"),
+            ).join(""),
+          );
+        }
+      }
       let result = await client.call({
         action: "socialPost",
         post: {
           kind: "publish",
           approved: true,
+          revision: active.revision ?? active.id,
+          chunks: video ? chunks : undefined,
           schedule,
           id: active.id,
           destination: target,
@@ -301,6 +334,12 @@ export default function SocialCenter({
   const rows = posts
     .filter(
       (p) =>
+        (!query.trim() ||
+          [p.title, p.text, p.destination, p.remote]
+            .join(" ")
+            .toLocaleLowerCase("tr")
+            .includes(query.trim().toLocaleLowerCase("tr"))) &&
+        (tab !== 4 || !status || p.status === status) &&
         (!filter || filter === p.channel) &&
         (tab === 2
           ? !!p.planned
@@ -541,7 +580,7 @@ export default function SocialCenter({
                   kind: "save",
                   channel,
                   text,
-                  planned: plan ? new Date(plan).getTime() : undefined,
+                  planned: plan ? Date.parse(plan + "+03:00") : undefined,
                   media: ["instagram", "tiktok"].includes(channel)
                     ? media
                     : undefined,
@@ -578,7 +617,7 @@ export default function SocialCenter({
               </select>
             </label>
             <label>
-              Planlanan zaman · isteğe bağlı
+              Planlanan zaman · Türkiye saati · isteğe bağlı
               <input
                 type="datetime-local"
                 className={field}
@@ -676,14 +715,44 @@ export default function SocialCenter({
               </option>
             ))}
           </select>
+          <input
+            type="search"
+            className={field}
+            aria-label="İçerik ara"
+            placeholder="Metin, başlık, hesap veya kayıt numarası ara"
+            value={query}
+            onChange={(e) => {
+              search(e.target.value);
+              close();
+            }}
+          />
+          {tab === 4 && (
+            <select
+              className={field}
+              aria-label="Gönderim durumu"
+              value={status}
+              onChange={(e) => setStatus(e.target.value)}
+            >
+              <option value="">Tüm gönderim durumları</option>
+              {Object.entries(names)
+                .filter(([key]) => key !== "draft")
+                .map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+            </select>
+          )}
           {tab === 2 && <SocialCalendar rows={rows} />}
           {!rows.length && (
             <p className={card}>
-              {tab === 2
-                ? "Zaman belirlediğiniz taslaklar burada listelenir."
-                : tab === 3
-                  ? "Onay bekleyen taslak yok."
-                  : "Bu profilde henüz gönderim yok."}
+              {query || filter || (tab === 4 && status)
+                ? "Filtrelere uyan kayıt yok."
+                : tab === 2
+                  ? "Zaman belirlediğiniz taslaklar burada listelenir."
+                  : tab === 3
+                    ? "Onay bekleyen taslak yok."
+                    : "Bu profilde henüz gönderim yok."}
             </p>
           )}
           {rows.map((p) => (
@@ -720,9 +789,22 @@ export default function SocialCenter({
                   Medyayı incele · {p.media}
                 </a>
               )}
+              {!!p.history?.length && (
+                <details>
+                  <summary className="cursor-pointer">
+                    Onay ve işlem geçmişi ({p.history.length})
+                  </summary>
+                  {p.history.map((event, i) => (
+                    <p key={i}>
+                      {date(event.at)} · {event.action} {event.target}
+                      {event.planned && " · Plan " + date(event.planned)}
+                    </p>
+                  ))}
+                </details>
+              )}
               {p.remote && <p>Platform kayıt numarası · {p.remote}</p>}
               <div className="flex flex-wrap gap-2">
-                {p.status === "scheduled" && (
+                {(p.status === "scheduled" || p.status === "blocked") && (
                   <>
                     <button
                       className={secondary}
@@ -733,12 +815,14 @@ export default function SocialCenter({
                         })
                       }
                     >
-                      Planı iptal et
+                      Onayı geri çek ve taslağa dön
                     </button>
                     <span>
-                      {p.planned + 900000 < Date.now()
-                        ? "Süre geçti. İptal edip yeni zaman seçin."
-                        : "Sunucuda planlandı · tarayıcı kapatılabilir."}
+                      {p.status === "blocked"
+                        ? "Yeniden onay gerekiyor."
+                        : p.planned + 900000 < Date.now()
+                          ? "Süre geçti. İptal edip yeni zaman seçin."
+                          : "Sunucuda planlandı · tarayıcı kapatılabilir."}
                     </span>
                   </>
                 )}

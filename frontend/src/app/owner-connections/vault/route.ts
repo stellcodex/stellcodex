@@ -8,7 +8,7 @@ import {
 import { register, unregister, queue } from "@/server/socialQueue";
 import { listenInput, listenAction } from "@/server/socialListening";
 import { readInbox } from "@/server/socialInbox";
-import { postInput, processPost } from "@/server/socialPublish";
+import { postInput, processPost, revoke } from "@/server/socialPublish";
 import { vendors } from "@/lib/admin/infrastructure";
 import { inspectAccount } from "@/server/infrastructure";
 import { archive } from "@/server/chatArchive";
@@ -691,12 +691,7 @@ export async function POST(req: Request) {
         store.paused = true;
         for (const p of store.profiles)
           for (const post of p.posts ?? [])
-            if (post.status === "scheduled") {
-              post.status = "draft";
-              delete post.approved;
-              delete post.scheduledFor;
-              delete post.destination;
-            }
+            if (post.status === "scheduled") revoke(post);
         await write();
         await unregister(runtimeId).catch(() => {});
         return json({

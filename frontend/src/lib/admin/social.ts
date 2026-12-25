@@ -40,6 +40,16 @@ export type Post = Draft & {
   nativeSchedule?: boolean;
   destination?: string;
   approved?: number;
+  revision?: string;
+  approvalHash?: string;
+  chunks?: string[];
+  history?: {
+    at: number;
+    action: string;
+    target?: string;
+    planned?: number;
+    hash?: string;
+  }[];
   remote?: string;
   upload?: { url: string; size: number; offset: number };
 };

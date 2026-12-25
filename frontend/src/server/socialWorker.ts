@@ -17,8 +17,7 @@ export async function tick(id: string) {
             x.status === "scheduled" &&
             x.approved &&
             x.scheduledFor &&
-            x.planned &&
-            x.planned >= now - 900000,
+            x.planned,
         )
         .map((post) => ({ p, post })),
     )
@@ -42,6 +41,7 @@ export async function tick(id: string) {
     );
     if (result.error && next.post.status === "scheduled") {
       next.post.status = "blocked";
+      (next.post.history ??= []).push({ at: now, action: result.error });
       await write();
     }
     return;
