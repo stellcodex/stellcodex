@@ -12,6 +12,8 @@ let mode,
   writes = 0,
   checks = 0;
 const copies = new Map();
+const latest = new Map();
+
 const hang = () => new Promise(() => {});
 require.cache[pkg].exports = {
   ...sdk,
@@ -43,14 +45,30 @@ require.cache[pkg].exports = {
     return { stream, blob: { etag: mode === "no-etag" ? "" : "v1" } };
   },
   put: async (key, body, opts) => {
-    if (mode === "race" || mode === "occupied") {
-      const current = await vault.unseal(key, password, data);
-      current.profiles[0].label = "Concurrent edit";
-      if (mode === "occupied")
-        current.profiles[0].keys.mistral = "other-existing-key";
-      data = await vault.seal(key, password, current);
-      mode = "updated";
-      throw new sdk.BlobPreconditionFailedError();
+    if (key.startsWith("owner-revisions/")) {
+      assert.equal(opts.access, "private");
+      assert.equal(opts.allowOverwrite, false);
+      assert.equal(opts.addRandomSuffix, false);
+      if (copies.has(key)) throw new sdk.BlobPreconditionFailedError();
+      const prefix = key.split("/").slice(0, -1).join("/");
+      const previous = latest.get(prefix);
+      latest.set(prefix, key);
+      writes++;
+      if (mode === "race" || mode === "occupied") {
+        const current = await vault.unseal(
+          previous,
+          password,
+          copies.get(previous),
+        );
+        current.profiles[0].label = "Concurrent edit";
+        if (mode === "occupied")
+          current.profiles[0].keys.mistral = "other-existing-key";
+        copies.set(key, await vault.seal(key, password, current));
+        mode = "updated";
+        throw new sdk.BlobPreconditionFailedError();
+      }
+      copies.set(key, body);
+      return;
     }
     if (key.includes(".versions/") || key.startsWith("owner-devices/")) {
       assert.equal(opts.access, "private");
@@ -60,10 +78,7 @@ require.cache[pkg].exports = {
       copies.set(key, body);
       return;
     }
-    writes++;
-    assert.equal(opts.ifMatch, "v1");
-    data = body;
-    return { etag: "v1" };
+    throw new Error("Original must remain immutable");
   },
 };
 process.env.STELLCODEX_PLATFORM_OWNER_EMAIL = "demo@example.org";
@@ -176,15 +191,14 @@ async function call(scenario, action, code, fields = {}, cookie = true) {
     2,
   );
   const rename = { password, profile: profile.id, label: "Demo 2" };
-  await call("no-etag", "renameProfile", 503, rename);
-  assert.equal(writes, 0);
-  assert.equal(data, initial);
-  await call("revision", "renameProfile", 200, rename);
   assert.equal(writes, 1);
-  assert.deepEqual(
-    (await vault.unseal(path, password, data)).profiles[0].keys,
-    profile.keys,
-  );
+  await call("no-etag", "renameProfile", 200, rename);
+  assert.equal(data, initial);
+  const currentStore = async () => {
+    const key = [...latest.values()].at(-1);
+    return vault.unseal(key, password, copies.get(key));
+  };
+  assert.deepEqual((await currentStore()).profiles[0].keys, profile.keys);
   const opened = await call("device", "unlock", 200, {
     password,
     remember: true,
@@ -348,7 +362,8 @@ async function call(scenario, action, code, fields = {}, cookie = true) {
   const save = { ...fields, key: "example-synthetic-key", service: "qwen" };
   await call("race", "save", 200, save);
   await call("occupied", "save", 409, { ...save, service: "mistral" });
-  const updated = (await vault.unseal(path, password, data)).profiles[0];
+  const updated = (await currentStore()).profiles[0];
+  assert.equal(data, initial);
   assert.equal(updated.keys.qwen, save.key);
   assert.equal(updated.keys.mistral, "other-existing-key");
   assert.equal(updated.keys.openai, "synthetic-openai");
