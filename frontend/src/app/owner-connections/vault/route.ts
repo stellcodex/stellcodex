@@ -1,4 +1,5 @@
 import {
+  del,
   head,
   list,
   BlobNotFoundError,
@@ -12,7 +13,7 @@ import {
   checkIdentity,
   networks,
 } from "@/server/socialAccounts";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { ids } from "@/lib/admin/connections";
 import { studioOwner } from "@/lib/server/studioOwner";
@@ -303,18 +304,37 @@ export async function POST(req: Request) {
       }
     }
     if (!password) return fail("Kasa parolası gerekiyor.");
+    // Each vault generation has an independent sequence outside .versions/.
+    // Two writers starting from the same revision must claim the same slot.
+    const log =
+      "owner-revisions/v1/" +
+      createHash("sha256").update(path).digest("hex") +
+      "/";
+    const slot = (n: number) =>
+      n === 0 ? path : log + String(n).padStart(12, "0") + ".bin";
     const read = () =>
       bounded(10000, async (abortSignal) => {
-        const blob = await get(path, {
+        let cursor: string | undefined,
+          version = 0;
+        do {
+          const page = await list({ prefix: log, cursor, abortSignal });
+          for (const b of page.blobs) {
+            const match = b.pathname.slice(log.length).match(/^(\d{12})\.bin$/);
+            if (match) version = Math.max(version, Number(match[1]));
+          }
+          cursor = page.hasMore ? page.cursor : undefined;
+        } while (cursor);
+        const file = slot(version);
+        const blob = await get(file, {
           access: "private",
           useCache: false,
           abortSignal,
         });
-        if (!blob) return null;
-        if (!blob.stream) throw Error("Missing vault stream");
+        if (!blob && !version) return null;
+        if (!blob?.stream) throw Error("Missing vault stream");
         const encrypted = await new Response(blob.stream).text();
         if (!encrypted) throw Error("Empty vault");
-        return { encrypted, etag: blob.blob.etag };
+        return { encrypted, version, file };
       });
     let item;
     try {
@@ -327,22 +347,40 @@ export async function POST(req: Request) {
     let store: Store = { profiles: [] };
     if (item) {
       try {
-        store = await unseal(path, password, item.encrypted);
+        store = await unseal(item.file, password, item.encrypted);
       } catch {
         return fail("Kasa açılamadı. Parolayı kontrol edin.", 403);
       }
     }
     const write = async () => {
-      if (item && !item.etag) throw Error("Missing vault revision");
-      const saved = await put(path, await seal(path, password, store), {
+      const version = item ? item.version + 1 : 0;
+      const file = slot(version);
+      const encrypted = await seal(file, password, store);
+      await put(file, encrypted, {
         access: "private",
         addRandomSuffix: false,
         contentType: "text/plain",
-        ...(item
-          ? { allowOverwrite: true, ifMatch: item.etag }
-          : { allowOverwrite: false }),
+        allowOverwrite: false,
       });
-      if (item) item.etag = saved?.etag;
+      let confirmed = await read();
+      for (const delay of [150, 450]) {
+        if (confirmed && confirmed.version >= version) break;
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        confirmed = await read();
+      }
+      if (
+        !confirmed ||
+        confirmed.file !== file ||
+        confirmed.encrypted !== encrypted
+      )
+        throw new BlobPreconditionFailedError();
+      item = confirmed;
+      // Retain the original and two newest snapshots. A stale writer
+      // cannot displace a higher revision, even if a pruned slot is recreated.
+      if (version > 2) {
+        const old = slot(version - 2);
+        await del(old).catch(() => {});
+      }
     };
     const { profile, label, reuseApp } = parsed.data;
     if (action === "create") addProfile(store, "Ana hesap");
@@ -611,16 +649,9 @@ export async function POST(req: Request) {
             } catch (error) {
               if (!conflict(error) || attempt === 2) throw error;
               const fresh = await read();
-              if (!fresh?.etag) throw error;
-              // GET may return an HTTP quoted ETag. Only use the storage
-              // representation when it identifies that exact same version.
-              const revision = await bounded(3000, (abortSignal) =>
-                head(path, { abortSignal }),
-              ).catch(() => null);
-              if (revision?.etag && fresh.etag === '"' + revision.etag + '"')
-                fresh.etag = revision.etag;
+              if (!fresh) throw error;
               item = fresh;
-              store = await unseal(path, password, fresh.encrypted);
+              store = await unseal(fresh.file, password, fresh.encrypted);
               continue;
             }
           }
@@ -687,7 +718,7 @@ export async function POST(req: Request) {
     if (conflict(e))
       return fail(
         action === "save"
-          ? "Kayıt doğrulanamadı. Anahtarı silmeden Doğrula ve bağla düğmesine tekrar basın."
+          ? "Yeni sürüm doğrulanamadı. Bağlantı durumunu kontrol edin."
           : "Kayıt güncellenemedi. İşlemi tekrar deneyin.",
         409,
       );
