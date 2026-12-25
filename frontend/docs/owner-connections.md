@@ -27,3 +27,9 @@ Yapay zekâ sağlayıcısını seçip o sağlayıcının API anahtarını doğru
 ## Yerel doğrulama
 
 frontend dizininde npm test ve node scripts/test-vault-status.cjs çalıştırın. İkinci komut örnek oturum, depo ve sağlayıcı yanıtları kullanır.
+
+## Kasa parolası kaybolduğunda
+
+Kilitli kasada **Kasa parolamı unuttum** seçeneğini açın. En az 14 karakterlik yeni bir parola belirleyin, parola yöneticinize kaydedin ve iki kez girin. **Eski kasayı koru ve yeni kasa oluştur** ile boş bir kasa açılır. Önceki anahtarlar ve izinler aktarılmaz. Sağlayıcılarda artık kullanılmayan izinleri ayrıca gözden geçirin.
+
+En yeni kasa sonraki girişte varsayılan olarak seçilir. Eski parolayı bulursanız kasayı kilitleyin ve **Kasa seçin** listesinden ilk kasayı veya tarihli bir önceki kasayı seçin. Her kasa yalnızca kendi parolasıyla açılır.

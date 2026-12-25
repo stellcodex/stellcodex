@@ -11,9 +11,16 @@ let mode,
   reads = 0,
   writes = 0,
   checks = 0;
+const copies = new Map();
 const hang = () => new Promise(() => {});
 require.cache[pkg].exports = {
   ...sdk,
+  list: async ({ prefix }) => ({
+    hasMore: false,
+    blobs: [...copies.keys()]
+      .filter((k) => k.startsWith(prefix))
+      .map((pathname) => ({ pathname })),
+  }),
   head: async () => {
     checks++;
     if (mode === "absent") throw new sdk.BlobNotFoundError();
@@ -21,7 +28,12 @@ require.cache[pkg].exports = {
     if (mode === "error" || mode === "fallback") throw Error("offline");
     return {};
   },
-  get: async () => {
+  get: async (key) => {
+    if (copies.has(key))
+      return {
+        stream: new Response(copies.get(key)).body,
+        blob: { etag: "v2" },
+      };
     reads++;
     if (mode === "error" || mode === "timeout") throw Error("offline");
     if (mode === "read-error") throw Error("offline");
@@ -29,7 +41,15 @@ require.cache[pkg].exports = {
       mode === "stall" ? new ReadableStream({}) : new Response(data).body;
     return { stream, blob: { etag: mode === "no-etag" ? "" : "v1" } };
   },
-  put: async (_, body, opts) => {
+  put: async (key, body, opts) => {
+    if (key.includes(".versions/")) {
+      assert.equal(opts.access, "private");
+      assert.equal(opts.addRandomSuffix, false);
+      if (copies.has(key)) assert.equal(opts.ifMatch, "v2");
+      else assert.equal(opts.allowOverwrite, false);
+      copies.set(key, body);
+      return;
+    }
     writes++;
     assert.equal(opts.ifMatch, "v1");
     data = body;
@@ -104,6 +124,44 @@ async function call(scenario, action, code, fields = {}, cookie = true) {
   ).json();
   assert.equal(summary.profiles[0].count, 2);
   assert(!JSON.stringify(summary).includes("synthetic-"));
+  const freshPassword = "second-unique-passphrase";
+  await call(
+    "anonymous",
+    "resetVault",
+    403,
+    { password: freshPassword },
+    false,
+  );
+  await call("short", "resetVault", 422, { password: "short" });
+  const fresh = await (
+    await call("reset", "resetVault", 200, { password: freshPassword })
+  ).json();
+  assert.deepEqual(fresh.saved, []);
+  assert.deepEqual(
+    (await (await call("listing", "versions", 200)).json()).versions,
+    [fresh.generation],
+  );
+  const target = { password: freshPassword, generation: fresh.generation };
+  await call("bad-path", "unlock", 422, {
+    ...target,
+    generation: "../original",
+  });
+  await call("old-password", "unlock", 403, { ...target, password });
+  await call("rename-new", "renameProfile", 200, {
+    ...target,
+    profile: fresh.profile,
+    label: "New",
+  });
+  assert.equal(
+    (await (await call("new", "unlock", 200, target)).json()).profiles[0].label,
+    "New",
+  );
+  assert.equal(data, initial);
+  assert.equal(
+    (await (await call("old", "unlock", 200, { password })).json()).saved
+      .length,
+    2,
+  );
   const rename = { password, profile: profile.id, label: "Demo 2" };
   await call("no-etag", "renameProfile", 503, rename);
   assert.equal(writes, 0);

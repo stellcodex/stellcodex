@@ -43,6 +43,10 @@ export default function ConnectionVault({
 }: {
   children: (client?: VaultClient) => ReactNode;
 }) {
+  const [versions, setVersions] = useState<string[]>([]);
+  const [generation, select] = useState("");
+  const [reset, resetting] = useState(false);
+  const [listError, setListError] = useState(false);
   const [exists, status] = useState<boolean>();
   const [password, setPassword] = useState("");
   const [repeat, confirmPassword] = useState("");
@@ -55,7 +59,22 @@ export default function ConnectionVault({
     let active = true;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 17000);
-    post({ action: "status" }, controller.signal)
+    Promise.all([
+      post({ action: "status" }, controller.signal).catch(
+        (error: Error) => error,
+      ),
+      post({ action: "versions" }, controller.signal).catch(() => null),
+    ])
+      .then(([original, listing]) => {
+        if (!active) return {};
+        const ids: string[] = listing?.versions ?? [];
+        setListError(!listing);
+        setVersions(ids);
+        select(ids[0] ?? "");
+        if (ids.length) return { exists: true };
+        if (original instanceof Error) throw original;
+        return original;
+      })
       .then((result) => {
         if (typeof result.exists !== "boolean") throw Error();
         if (active) status(result.exists);
@@ -88,9 +107,15 @@ export default function ConnectionVault({
     warn("");
     try {
       const data = await post({
-        action: exists ? "unlock" : "create",
+        action: reset ? "resetVault" : exists ? "unlock" : "create",
+        generation: reset ? undefined : generation || undefined,
         password,
       });
+      if (reset) {
+        select(data.generation);
+        setVersions((old) => [data.generation, ...old]);
+        resetting(false);
+      }
       set(data);
       status(true);
       confirmPassword("");
@@ -107,6 +132,7 @@ export default function ConnectionVault({
           const result = await post({
             profile: info.profile,
             ...data,
+            generation: generation || undefined,
             password,
           });
           if (result.saved)
@@ -166,8 +192,58 @@ export default function ConnectionVault({
             </button>
           </div>
         )}
+        {listError && (
+          <p role="alert">
+            Ek kasalar listelenemedi. İlk kasa gösteriliyor. Ek kasalar için
+            sayfayı yenileyin.
+          </p>
+        )}
+        {!info && exists && !reset && versions.length > 0 && (
+          <label>
+            Kasa seçin{" "}
+            <select
+              disabled={busy}
+              value={generation}
+              onChange={(e) => {
+                lock();
+                select(e.target.value);
+              }}
+              className={field}
+            >
+              {versions.map((id, i) => (
+                <option key={id} value={id}>
+                  {i === 0 ? "En yeni kasa" : "Önceki kasa"} ·{" "}
+                  {new Date(Number(id.slice(0, 13))).toLocaleString("tr-TR")} ·{" "}
+                  {id.slice(-4)}
+                </option>
+              ))}
+              <option value="">İlk kasa · Eski parola gerekir</option>
+            </select>
+          </label>
+        )}
+        {!info && exists && (
+          <button
+            type="button"
+            disabled={busy}
+            className={secondary + " mt-3"}
+            onClick={() => {
+              lock();
+              resetting(!reset);
+            }}
+          >
+            {reset ? "Vazgeç ve mevcut kasaya dön" : "Kasa parolamı unuttum"}
+          </button>
+        )}
+        {reset && (
+          <p className="mt-3 font-medium">
+            Eski kasa korunur ve eski parolayla açılabilir. Yeni kasa boş
+            başlar. API anahtarlarını ve sosyal medya hesaplarını yeniden
+            bağlamanız gerekir.
+          </p>
+        )}
         {!info && exists !== undefined && (
           <form
+            key={reset ? "reset" : "regular"}
             className="mt-3 space-y-3"
             onSubmit={(e) => {
               e.preventDefault();
@@ -175,14 +251,16 @@ export default function ConnectionVault({
             }}
           >
             <p>
-              {exists
+              {exists && !reset
                 ? "Kaydedilmiş anahtarları ve Meta hesaplarını kullanmak için kasayı açın."
                 : "En az 14 karakterlik benzersiz bir parola seçin. Parolanızı kaybederseniz kayıtlar kurtarılamaz. Parolayı parola yöneticinizde saklayın."}
             </p>
             <div className="flex flex-wrap gap-2">
               <input
                 type="password"
-                autoComplete={exists ? "current-password" : "new-password"}
+                autoComplete={
+                  exists && !reset ? "current-password" : "new-password"
+                }
                 aria-label="Kasa parolası"
                 placeholder="Kasa parolası"
                 className={field + " max-w-xs"}
@@ -191,7 +269,7 @@ export default function ConnectionVault({
                 maxLength={256}
                 onChange={(e) => setPassword(e.target.value)}
               />
-              {!exists && (
+              {!(exists && !reset) && (
                 <input
                   type="password"
                   autoComplete="new-password"
@@ -208,14 +286,16 @@ export default function ConnectionVault({
                 disabled={
                   busy ||
                   password.length < 14 ||
-                  (!exists && password !== repeat)
+                  (!(exists && !reset) && password !== repeat)
                 }
               >
                 {busy
                   ? "Bekleyin…"
-                  : exists
+                  : exists && !reset
                     ? "Kasayı aç"
-                    : "Şifreli kasa oluştur"}
+                    : reset
+                      ? "Eski kasayı koru ve yeni kasa oluştur"
+                      : "Şifreli kasa oluştur"}
               </button>
             </div>
           </form>
