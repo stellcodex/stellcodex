@@ -15,7 +15,14 @@ import {
   type Account,
   type Pending,
 } from "./socialAccounts";
+import { periodCounters, type Policy, type Meter } from "../lib/admin/routing";
+import { entries } from "./usageRouting";
+type Platform = "meta" | Pending["network"];
 export type Vault = {
+  readUsage?: Partial<Record<Platform, Meter>>;
+  readLimits?: Partial<Record<Platform, number>>;
+  rules?: Partial<Record<Service, Policy>>;
+  usage?: Partial<Record<Service, Meter>>;
   social?: Partial<Record<Pending["network"], Account>>;
   authorization?: Pending;
   keys: Partial<Record<Service, string>>;
@@ -51,6 +58,24 @@ export function addProfile(store: Store, label: string, source?: Profile) {
 export function overview(store: Store, current: Profile) {
   return {
     ...summary(current),
+    routes: entries(store),
+    identities: store.profiles.map((p) => ({
+      id: p.id,
+      label: p.label,
+      accounts: (["meta", ...networks] as const).flatMap((platform) => {
+        const account = platform === "meta" ? p.meta : p.social?.[platform];
+        return account
+          ? [
+              {
+                platform,
+                expires: account.expires,
+                used: periodCounters(p.readUsage?.[platform]).day.requests,
+                limit: p.readLimits?.[platform] ?? 0,
+              },
+            ]
+          : [];
+      }),
+    })),
     available: networks.filter((n) => store.apps?.[n] || configured(n)),
     customApps: Object.keys(store.apps ?? {}),
     profile: current.id,
@@ -120,10 +145,12 @@ export function summary(v: Vault) {
   return {
     saved: Object.keys(v.keys),
     social: Object.fromEntries(
-      Object.entries(v.social ?? {}).map(([name, { label, expires }]) => [
-        name,
-        { label, expires },
-      ]),
+      Object.entries(v.social ?? {}).map(
+        ([name, { label, expires, refresh }]) => [
+          name,
+          { label, expires, renewable: !!refresh },
+        ],
+      ),
     ),
     appId: v.app?.id,
     pages: v.meta?.pages,

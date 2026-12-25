@@ -1,7 +1,13 @@
 import { randomBytes, createHash } from "node:crypto";
 export const networks = ["linkedin", "x", "youtube", "tiktok"] as const;
 type Network = (typeof networks)[number];
-export type Account = { token: string; label: string; expires: number };
+export type Account = {
+  refresh?: string;
+  client?: string;
+  token: string;
+  label: string;
+  expires: number;
+};
 export type Pending = {
   network: Network;
   state: string;
@@ -20,7 +26,7 @@ const providers = {
     "https://x.com/i/oauth2/authorize",
     "https://api.x.com/2/oauth2/token",
     "https://api.x.com/2/users/me",
-    "users.read tweet.read",
+    "users.read tweet.read offline.access",
   ],
   youtube: [
     "https://accounts.google.com/o/oauth2/v2/auth",
@@ -69,7 +75,10 @@ export function begin(network: Network, redirect: string, app?: OAuthApp) {
       createHash("sha256").update(verifier).digest("base64url"),
     );
   }
-  if (network === "youtube") query.set("prompt", "select_account");
+  if (network === "youtube") {
+    query.set("access_type", "offline");
+    query.set("prompt", "consent select_account");
+  }
   return {
     url: authorize + "?" + query,
     pending: {
@@ -126,6 +135,17 @@ export async function finish(
     code,
     redirect_uri: redirect,
   });
+  if (network === "x" || network === "youtube")
+    body.set("code_verifier", verifier);
+  const grant = await exchangeToken(network, body, { id, secret }, request);
+  return { ...grant, label: await identity(network, grant.token, request) };
+}
+async function exchangeToken(
+  network: Network,
+  body: URLSearchParams,
+  { id, secret }: OAuthApp,
+  request: typeof fetch,
+) {
   const headers: Record<string, string> = {
     "Content-Type": "application/x-www-form-urlencoded",
   };
@@ -136,8 +156,7 @@ export async function finish(
     body.set(network === "tiktok" ? "client_key" : "client_id", id);
     body.set("client_secret", secret);
   }
-  if (network === "x" || network === "youtube")
-    body.set("code_verifier", verifier);
+
   const result = await read(
     providers[network][1],
     { method: "POST", body, headers },
@@ -150,6 +169,38 @@ export async function finish(
   return {
     token,
     expires: Date.now() + ttl * 1000,
-    label: await identity(network, token, request),
+    client: id,
+    refresh:
+      typeof result.refresh_token === "string"
+        ? result.refresh_token
+        : undefined,
   };
+}
+export async function checkIdentity(
+  network: Network,
+  account: Account,
+  app: OAuthApp | undefined,
+  persist: () => Promise<void>,
+  request = fetch,
+) {
+  if (account.expires <= Date.now() + 60000 && account.refresh) {
+    const client = app ?? credentials(network);
+    if (account.client !== client.id) throw Error("Client changed");
+    const grant = await exchangeToken(
+      network,
+      new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: account.refresh,
+      }),
+      client,
+      request,
+    );
+    Object.assign(account, {
+      ...grant,
+      refresh: grant.refresh || account.refresh,
+    });
+    await persist();
+  }
+  if (account.expires <= Date.now()) throw Error("Expired");
+  return identity(network, account.token, request);
 }

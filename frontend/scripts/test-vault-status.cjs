@@ -53,6 +53,7 @@ require.cache[pkg].exports = {
     writes++;
     assert.equal(opts.ifMatch, "v1");
     data = body;
+    return { etag: "v1" };
   },
 };
 process.env.STELLCODEX_PLATFORM_OWNER_EMAIL = "demo@example.org";
@@ -174,6 +175,47 @@ async function call(scenario, action, code, fields = {}, cookie = true) {
   );
   const authFetch = global.fetch;
   const fields = { password, profile: profile.id };
+  const prepared = await (
+    await call("ten", "prepareProfiles", 200, fields)
+  ).json();
+  assert.equal(prepared.profiles.length, 10);
+  assert.equal(prepared.routes.length, 2);
+  assert(!JSON.stringify(prepared).includes("synthetic-"));
+  const policy = {
+    daily: 1,
+    monthly: 3,
+    model: "demo",
+    rate: 2,
+    preferred: ["code"],
+    enabled: true,
+  };
+  await call("policy", "setPolicy", 200, {
+    ...fields,
+    policy,
+    target: profile.id,
+    service: "openai",
+  });
+  const auto = {
+    ...fields,
+    task: "code",
+    messages: [{ role: "user", content: "test" }],
+  };
+  let calls = 0;
+  global.fetch = async (url, opts) => {
+    if (String(url).endsWith("/auth/me")) return authFetch();
+    calls++;
+    return Response.json({
+      usage: { total_tokens: 42 },
+      choices: [{ message: { content: "answer" } }],
+    });
+  };
+  const reply = await (await call("auto", "automatic", 200, auto)).json();
+  assert.equal(reply.reply, "answer");
+  assert.equal(reply.routes[0].meter.day.tokens, 42);
+  assert(!JSON.stringify(reply).includes("synthetic-"));
+  assert((await (await call("limit", "automatic", 200, auto)).json()).error);
+  assert.equal(calls, 1);
+  global.fetch = authFetch;
   for (const [network, identity] of Object.entries({
     x: { data: { username: "demo" } },
     youtube: { items: [{ snippet: { title: "demo" } }] },
@@ -234,6 +276,14 @@ async function call(scenario, action, code, fields = {}, cookie = true) {
     assert(!JSON.stringify(result).includes("synthetic-"));
     await call(network, "socialFinish", 409, grant);
     await call(network, "socialCheck", 200, args);
+    const control = { ...fields, platform: network };
+    await call(network, "socialLimit", 200, {
+      ...control,
+      limit: 2,
+      target: profile.id,
+    });
+    await call(network, "checkNext", 200, control);
+    await call(network, "checkNext", 400, control);
     await call(network, "socialRemove", 200, args);
     global.fetch = authFetch;
   }
