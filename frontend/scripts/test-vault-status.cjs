@@ -18,11 +18,12 @@ require.cache[pkg].exports = {
     checks++;
     if (mode === "absent") throw new sdk.BlobNotFoundError();
     if (mode === "timeout") return hang();
-    if (mode === "error") throw Error("offline");
+    if (mode === "error" || mode === "fallback") throw Error("offline");
     return {};
   },
   get: async () => {
     reads++;
+    if (mode === "error" || mode === "timeout") throw Error("offline");
     if (mode === "read-error") throw Error("offline");
     const stream =
       mode === "stall" ? new ReadableStream({}) : new Response(data).body;
@@ -55,11 +56,11 @@ async function call(scenario, action, code, fields = {}, cookie = true) {
   mode = scenario;
   const headers = {
     "content-type": "application/json",
-    origin: "https://example.org",
+    origin: "https://stellcodex.com",
   };
   if (cookie) headers.cookie = "test=1";
   const res = await POST(
-    new Request("https://example.org/owner-connections/vault", {
+    new Request("https://stellcodex.com/owner-connections/vault", {
       method: "POST",
       headers,
       body: JSON.stringify({ action, ...fields }),
@@ -92,7 +93,8 @@ async function call(scenario, action, code, fields = {}, cookie = true) {
     );
     assert.equal((await result.json()).exists, expected);
   }
-  assert.equal(reads, 0);
+  assert.equal(reads, 2);
+  await call("fallback", "status", 200);
   await call("stall", "unlock", 503, { password });
   await call("read-error", "unlock", 503, { password });
   await call("existing", "create", 409, { password });
@@ -112,6 +114,58 @@ async function call(scenario, action, code, fields = {}, cookie = true) {
     (await vault.unseal(path, password, data)).profiles[0].keys,
     profile.keys,
   );
+  const authFetch = global.fetch;
+  const fields = { password, profile: profile.id };
+  for (const [network, identity] of Object.entries({
+    x: { data: { username: "demo" } },
+    youtube: { items: [{ snippet: { title: "demo" } }] },
+    linkedin: { name: "demo" },
+    tiktok: { data: { user: { display_name: "demo" } } },
+  })) {
+    const prefix = "STELL_" + network.toUpperCase();
+    process.env[prefix + "_CLIENT_ID"] = "test-id";
+    process.env[prefix + "_CLIENT_SECRET"] = "test-secret";
+    const args = { ...fields, network };
+    const start = await (await call(network, "socialStart", 200, args)).json();
+    assert.equal(
+      new URL(start.url).searchParams.get("redirect_uri"),
+      "https://stellcodex.com/owner-connections/callback",
+    );
+    const grant = { ...args, state: start.state, code: "test-code" };
+    await call(network, "socialFinish", 409, {
+      ...grant,
+      state: "0".repeat(64),
+    });
+    global.fetch = async (url, opts) =>
+      String(url).endsWith("/auth/me")
+        ? authFetch()
+        : Response.json(
+            opts.method === "POST"
+              ? { access_token: "synthetic-token", expires_in: 3600 }
+              : identity,
+          );
+    const result = await (
+      await call(network, "socialFinish", 200, grant)
+    ).json();
+    assert.equal(result.social[network].label, "demo");
+    assert(!JSON.stringify(result).includes("synthetic-"));
+    await call(network, "socialFinish", 409, grant);
+    await call(network, "socialCheck", 200, args);
+    await call(network, "socialRemove", 200, args);
+    global.fetch = authFetch;
+  }
+  const { connect } = require("../src/server/ownerConnections");
+  const result = await connect(
+    { action: "models", service: "qwen", key: "synthetic-key" },
+    async (url) => {
+      assert.equal(
+        url,
+        "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models",
+      );
+      return Response.json({ data: [{ id: "qwen-plus" }] });
+    },
+  );
+  assert.deepEqual(result.models, ["qwen-plus"]);
   console.log("OK: isolated storage, both synthetic keys preserved");
 })().catch((e) => {
   console.error(e);

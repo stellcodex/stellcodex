@@ -22,6 +22,11 @@ export const services = {
     "https://openrouter.ai/settings/keys",
     "openai/gpt-4.1-mini",
   ],
+  qwen: [
+    "Alibaba Qwen (Singapur)",
+    "https://modelstudio.console.alibabacloud.com/",
+    "qwen-plus",
+  ],
   xai: ["xAI", "https://console.x.ai/", "grok-4"],
 } as const;
 export type Service = keyof typeof services;

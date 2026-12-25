@@ -3,14 +3,14 @@ import { z } from "zod";
 const version = "v24.0";
 const graph = "https://graph.facebook.com/" + version;
 export const callback = "https://www.stellcodex.com/owner-connections/callback";
-export function loginUrl(id: string, state: string) {
+export function loginUrl(id: string, state: string, redirect = callback) {
   return (
     "https://www.facebook.com/" +
     version +
     "/dialog/oauth?" +
     new URLSearchParams({
       client_id: id,
-      redirect_uri: callback,
+      redirect_uri: redirect,
       state,
       response_type: "code",
       scope: "pages_show_list,pages_read_engagement,instagram_basic",
@@ -63,6 +63,7 @@ export async function exchange(
   app: NonNullable<Vault["app"]>,
   code: string,
   request = fetch,
+  redirect = callback,
 ) {
   const grant = async (extra: Record<string, string>) =>
     z
@@ -84,7 +85,7 @@ export async function exchange(
           request,
         ),
       );
-  const short = await grant({ code, redirect_uri: callback });
+  const short = await grant({ code, redirect_uri: redirect });
   const long = await grant({
     grant_type: "fb_exchange_token",
     fb_exchange_token: short.access_token,

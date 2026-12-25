@@ -8,7 +8,10 @@ import {
 import type { Service } from "../lib/admin/connections";
 
 export type PageInfo = { id: string; name: string; instagram?: string };
+import type { Account, Pending } from "./socialAccounts";
 export type Vault = {
+  social?: Partial<Record<Pending["network"], Account>>;
+  authorization?: Pending;
   keys: Partial<Record<Service, string>>;
   app?: { id: string; secret: string };
   pending?: { state: string; expires: number };
@@ -105,6 +108,12 @@ export async function unseal(
 export function summary(v: Vault) {
   return {
     saved: Object.keys(v.keys),
+    social: Object.fromEntries(
+      Object.entries(v.social ?? {}).map(([name, { label, expires }]) => [
+        name,
+        { label, expires },
+      ]),
+    ),
     appId: v.app?.id,
     pages: v.meta?.pages,
     expires: v.meta?.expires,

@@ -3,6 +3,7 @@ import { useState, useEffect, type ReactNode } from "react";
 import type { Service } from "@/lib/admin/connections";
 import type { PageInfo } from "@/server/connectionVault";
 type Summary = {
+  social?: Record<string, { label: string; expires: number }>;
   profile: string;
   profiles: { id: string; label: string; count: number; meta: boolean }[];
   saved: Service[];
@@ -53,14 +54,21 @@ export default function ConnectionVault({
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 12000);
+    const timer = setTimeout(() => controller.abort(), 17000);
     post({ action: "status" }, controller.signal)
       .then((result) => {
         if (typeof result.exists !== "boolean") throw Error();
         if (active) status(result.exists);
       })
-      .catch(() => {
-        if (active) setUnavailable(true);
+      .catch((e) => {
+        if (active) {
+          setUnavailable(true);
+          warn(
+            e.name === "AbortError"
+              ? "Kasa yanıt vermedi."
+              : e.message || "Kasa yanıtı geçersiz.",
+          );
+        }
       })
       .finally(() => clearTimeout(timer));
     return () => {
@@ -139,6 +147,7 @@ export default function ConnectionVault({
               type="button"
               className={secondary}
               onClick={() => {
+                warn("");
                 setUnavailable(false);
                 retry((n) => n + 1);
               }}
@@ -148,7 +157,10 @@ export default function ConnectionVault({
             <button
               type="button"
               className={secondary}
-              onClick={() => status(true)}
+              onClick={() => {
+                warn("");
+                status(true);
+              }}
             >
               Mevcut kasayı aç
             </button>
@@ -227,6 +239,7 @@ export default function ConnectionVault({
           </p>
         )}
       </section>
+      {client && <Social key={"social:" + info.profile} client={client} />}
       <div key={info ? "providers:" + info.profile : "closed"}>
         {children(client)}
       </div>
@@ -290,7 +303,7 @@ function Meta({ client }: { client: VaultClient }) {
             geçerli OAuth yönlendirme adreslerine bu adresi ekleyin.
           </p>
           <code className="block break-all">
-            https://www.stellcodex.com/owner-connections/callback
+            {window.location.origin + "/owner-connections/callback"}
           </code>
           <div className="flex flex-wrap gap-2">
             <input
@@ -470,6 +483,122 @@ function Profiles({ client }: { client: VaultClient }) {
         </label>
       )}
       {error && <p role="alert">{error}</p>}
+    </fieldset>
+  );
+}
+function Social({ client }: { client: VaultClient }) {
+  const [login, setLogin] = useState<{
+    network: string;
+    url: string;
+    state: string;
+  }>();
+  const [busy, setBusy] = useState(false);
+  const [message, show] = useState("");
+  async function act(action: string, network: string, fields = {}) {
+    setBusy(true);
+    show("");
+    try {
+      const result = await client.call({ action, network, ...fields });
+      if (action === "socialStart")
+        setLogin({ network, url: result.url, state: result.state });
+      else
+        show(
+          action === "socialRemove"
+            ? "Hesap kasadan kaldırıldı."
+            : "Hesap doğrulandı.",
+        );
+    } catch (e) {
+      show(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  useEffect(() => {
+    if (!login) return;
+    const channel = new BroadcastChannel("stell-meta-" + login.state);
+    channel.onmessage = ({ data }) => {
+      if (data?.state !== login.state) return;
+      channel.close();
+      setLogin(undefined);
+      if (data.code)
+        void act("socialFinish", login.network, {
+          state: login.state,
+          code: data.code,
+        });
+      else show("Yetkilendirme iptal edildi.");
+    };
+    return () => channel.close();
+  }, [login]);
+  return (
+    <fieldset
+      disabled={busy}
+      className="space-y-3 rounded-xl border bg-white p-4"
+    >
+      <h2 className="font-bold">Sosyal medya hesapları</h2>
+      <p>
+        Profil bilgilerini doğrular. İkinci hesap için yeni bir kasa profili
+        ekleyin. Süresi dolan izinleri yeniden bağlayın.
+      </p>
+      {Object.entries({
+        linkedin: "LinkedIn",
+        x: "X",
+        youtube: "YouTube",
+        tiktok: "TikTok",
+      }).map(([network, name]) => {
+        const account = client.info.social?.[network];
+        return (
+          <div key={network} className="flex flex-wrap items-center gap-2">
+            <strong>{name}</strong>
+            {account && (
+              <>
+                {account.label} ·{" "}
+                {account.expires <= Date.now()
+                  ? "Süresi doldu"
+                  : new Date(account.expires).toLocaleString("tr-TR") +
+                    " tarihine kadar"}
+                <button
+                  className={secondary}
+                  onClick={() => act("socialCheck", network)}
+                >
+                  Test et
+                </button>
+                <button
+                  className={secondary}
+                  onClick={() => {
+                    if (confirm(name + " bağlantısı kasadan kaldırılsın mı?"))
+                      void act("socialRemove", network);
+                  }}
+                >
+                  Kasadan kaldır
+                </button>
+              </>
+            )}
+            <button
+              disabled={!!login}
+              className={secondary}
+              onClick={() => act("socialStart", network)}
+            >
+              {account ? "Yeniden bağla" : "Bağla"}
+            </button>
+          </div>
+        );
+      })}
+      {login && (
+        <p>
+          <a
+            className={primary}
+            target="_blank"
+            rel="noreferrer"
+            href={login.url}
+          >
+            {login.network} izin ekranını aç
+          </a>{" "}
+          <button className={secondary} onClick={() => setLogin(undefined)}>
+            İptal
+          </button>
+        </p>
+      )}
+      <p role="status">{busy ? "Kontrol ediliyor…" : message}</p>
     </fieldset>
   );
 }
