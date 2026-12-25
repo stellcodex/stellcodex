@@ -68,6 +68,8 @@ function Workspace({ fileId }: { fileId: string }) {
 function Inspector({ viewer }: { viewer: ViewerModel }) {
   const { fileId, originalName } = viewer.file;
   const step = /\.ste?p$/i.test(originalName) && viewer.state === "ready";
+  const [loadParts, setLoadParts] = React.useState(false);
+  const readOriginal = step && (loadParts || !viewer.modelUrl);
   const [assembly, setAssembly] = React.useState<ReturnType<
     typeof buildAssembly
   > | null>();
@@ -89,7 +91,7 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
   const row = React.useRef<HTMLButtonElement>(null);
   const three = viewer.file.kind === "3d";
   React.useEffect(() => {
-    if (!step) return;
+    if (!readOriginal) return;
     const controller = new AbortController();
     let data: ReturnType<typeof buildAssembly> | undefined;
     loadAssembly(fileId, controller.signal, (parts) => {
@@ -106,7 +108,7 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
         }
       });
     };
-  }, [fileId, step]);
+  }, [fileId, readOriginal]);
   React.useEffect(() => {
     const change = () => setFull(document.fullscreenElement === root.current);
     document.addEventListener("fullscreenchange", change);
@@ -147,7 +149,7 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
   const nodes = assembly?.nodes ?? viewer.nodes;
   const parts = React.useMemo(() => leaves(nodes), [nodes]);
   const active = parts.find((n) => n.occurrenceId === selected);
-  const waiting = step && assembly === undefined;
+  const waiting = readOriginal && assembly === undefined;
   const multi = parts.length > 1;
   const filtered = parts
     .map((n, i) => ({ n, i }))
@@ -321,20 +323,29 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
         {three && (
           <aside className="flex h-[35%] min-h-0 flex-col border-r border-slate-200 md:h-full md:w-[260px]">
             <div className="flex items-center justify-between gap-1 px-4 py-3 text-sm font-semibold">
-              <h2>Montaj {waiting ? "" : "· " + parts.length + " parça"}</h2>
+              <h2>{step && !assembly ? "Birleşik önizleme" : "Montaj · " + parts.length + " parça"}</h2>
               {(hidden.length > 0 || solo) && (
                 <button onClick={restore} className="text-xs text-blue-700">
                   Tümünü göster
                 </button>
               )}
             </div>
+            {step && !readOriginal && (
+              <div className="px-4 pb-2">
+                <button className={button} onClick={() => { restore(); setLoadParts(true); }}>
+                  Montaj parçalarını yükle
+                </button>
+                <p className="mt-1 text-xs text-slate-600">Ayrıntılar için orijinal STEP dosyası bu cihazda işlenir.</p>
+              </div>
+            )}
             {waiting ? (
               <p className="px-4 text-sm text-slate-600" role="status">
                 Önizleme açık. STEP parçaları okunuyor…
+                {viewer.modelUrl && <button type="button" className={button} onClick={() => setLoadParts(false)}>İptal</button>}
               </p>
             ) : (
               <>
-                {step && !assembly && (
+                {readOriginal && assembly === null && (
                   <p className="px-4 text-sm text-amber-800">
                     Parçalar okunamadı. Birleşik önizleme gösteriliyor.
                   </p>
