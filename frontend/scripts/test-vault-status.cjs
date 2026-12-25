@@ -308,6 +308,8 @@ async function call(scenario, action, code, fields = {}, cookie = true) {
   await call("remove", "infraRemove", 200, infra);
   global.fetch = authFetch;
   for (const [network, identity] of Object.entries({
+    business: { accounts: [{ accountName: "demo", name: "accounts/123" }] },
+    pinterest: { id: "987", username: "demo" },
     x: { data: { username: "demo" } },
     youtube: { items: [{ snippet: { title: "demo" } }] },
     linkedin: { name: "demo" },
