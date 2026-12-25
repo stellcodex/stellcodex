@@ -24,11 +24,16 @@ import { periodCounters, type Policy, type Meter } from "../lib/admin/routing";
 import { entries } from "./usageRouting";
 type Platform = "meta" | Pending["network"];
 export type Vault = {
-  studioCalls?: {id:string;expires:number}[];
+  studioCalls?: { id: string; expires: number }[];
   monitor?: import("../lib/admin/listening").Monitor;
-  syncing?: { last: number; failed?: boolean; cursor: number };
+  syncing?: {
+    approvedAt?: number;
+    last: number;
+    failed?: boolean;
+    cursor: number;
+  };
   interactions?: import("../lib/admin/listening").Interaction[];
-  recovery?:import("../lib/admin/social").Recovery[];
+  recovery?: import("../lib/admin/social").Recovery[];
   posts?: import("../lib/admin/social").Post[];
   readUsage?: Partial<Record<Platform, Meter>>;
   readLimits?: Partial<Record<Platform, number>>;
@@ -129,6 +134,17 @@ export function overview(store: Store, current: Profile) {
           ? [
               {
                 platform,
+                targets:
+                  platform === "meta"
+                    ? {
+                        facebook: p.meta.pages.length,
+                        instagram: p.meta.pages.filter(
+                          (page) => page.instagramId,
+                        ).length,
+                      }
+                    : platform === "drive"
+                      ? {}
+                      : { [platform]: p.social[platform]?.subject ? 1 : 0 },
                 checked: account.checked,
                 failed: account.failed,
                 renewable:
@@ -232,7 +248,7 @@ export async function unseal<T = Store>(
 }
 export function summary(v: Vault) {
   return {
-    recovery:v.recovery,
+    recovery: v.recovery,
     posts: (v.posts ?? []).map(({ upload, ...post }) => post),
     interactions: v.interactions,
     syncing: v.syncing,

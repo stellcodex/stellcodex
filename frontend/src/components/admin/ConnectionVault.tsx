@@ -2,15 +2,21 @@
 import { useRef, useState, useEffect, type ReactNode } from "react";
 import type { Service } from "@/lib/admin/connections";
 import type { PageInfo } from "@/server/connectionVault";
+import { readNotice } from "@/lib/admin/socialHealth";
 import SocialCenter from "./SocialCenter";
 import ServiceAccounts from "./ServiceAccounts";
 import AccountRouting from "./AccountRouting";
 import type { Entry } from "@/lib/admin/routing";
 type Summary = {
-  recovery?:import("@/lib/admin/social").Recovery[];
+  recovery?: import("@/lib/admin/social").Recovery[];
   posts?: Omit<import("@/lib/admin/social").Post, "upload">[];
   inbox?: { author: string; text: string; time: string }[];
-  syncing?: { last: number; failed?: boolean; cursor: number };
+  syncing?: {
+    approvedAt?: number;
+    last: number;
+    failed?: boolean;
+    cursor: number;
+  };
   interactions?: import("@/lib/admin/listening").Interaction[];
   background?: import("@/lib/admin/social").WorkerLog;
   monitor?: import("@/lib/admin/listening").Monitor;
@@ -42,6 +48,7 @@ type Summary = {
     label: string;
     accounts: {
       platform: string;
+      targets?: Partial<Record<import("@/lib/admin/social").Channel, number>>;
       name?: string;
       instagram?: string;
       checked?: number;
@@ -241,10 +248,20 @@ export default function ConnectionVault({
     ? {
         info,
         call: async (data) => {
+          const notice = readNotice(data);
+          if (
+            notice &&
+            !confirm(
+              notice +
+                " için API kotası kullanılabilir ve ücret oluşabilir. Bu işlemi onaylıyor musunuz?",
+            )
+          )
+            throw Error("İşlem iptal edildi.");
           const work = queue.current.then(() =>
             post({
               profile: info.profile,
               ...data,
+              readApproved: notice ? true : undefined,
               generation: generation || undefined,
               password: password || undefined,
             }),
@@ -1042,10 +1059,18 @@ function Social({ client }: { client: VaultClient }) {
             )}
             {setup === network && (
               <form
+                autoComplete="off"
                 className="mt-3 space-y-3 rounded-lg bg-slate-50 p-4"
                 onSubmit={(e) => {
                   e.preventDefault();
                   const data = new FormData(e.currentTarget);
+                  if (
+                    !confirm(
+                      name +
+                        " geliştirici uygulamasına ait kimlik ve gizli anahtarı kontrol ettiniz mi? StellCodex parolanızı bu alana girmeyin.",
+                    )
+                  )
+                    return;
                   void act("socialStart", network, {
                     application: {
                       id: String(data.get("id")).trim(),
@@ -1071,11 +1096,20 @@ function Social({ client }: { client: VaultClient }) {
                   {window.location.origin + "/owner-connections/callback"}
                 </code>
                 <p>Gerekli izinler · {scope}</p>
+                <p className="text-sm font-medium text-amber-900">
+                  Yalnızca {name} geliştirici panelindeki uygulama bilgilerini
+                  kullanın. Tarayıcının doldurduğu oturum parolasını
+                  kaydetmeyin.
+                </p>
                 <label className="block">
                   {network === "tiktok" ? "Client Key" : "Client ID"}
                   <input
                     required
                     name="id"
+                    minLength={3}
+                    maxLength={256}
+                    pattern="[a-zA-Z0-9_.\-]{3,256}"
+                    title="Geliştirici panelindeki uygulama kimliğini girin."
                     autoComplete="off"
                     className={field}
                   />
@@ -1086,7 +1120,9 @@ function Social({ client }: { client: VaultClient }) {
                     required
                     type="password"
                     name="secret"
-                    autoComplete="off"
+                    minLength={8}
+                    maxLength={512}
+                    autoComplete="new-password"
                     className={field}
                   />
                 </label>

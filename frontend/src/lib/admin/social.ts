@@ -74,6 +74,7 @@ export const chunkSize = 2 * 1024 * 1024;
 
 export type WorkerLog = {
   since: number;
+  slots?: import("./socialHealth").RunSlot[];
   last?: number;
   success?: number;
   next?: number;

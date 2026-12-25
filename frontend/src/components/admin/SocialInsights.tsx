@@ -1,4 +1,5 @@
 "use client";
+import { coverage } from "@/lib/admin/socialHealth";
 import { useState } from "react";
 import type { VaultClient } from "./ConnectionVault";
 import {
@@ -19,9 +20,72 @@ export function WorkerPanel({ info }: { info: VaultClient["info"] }) {
   const log = info.background,
     events = log?.events ?? [];
   const [errors, filter] = useState(false);
+  const [copyNote, message] = useState("");
+  const report = log ? coverage(log) : undefined;
   const stale = log && Date.now() - (log.last || log.since) > 3600000;
   const accounts =
     info.identities.find((p) => p.id === info.profile)?.accounts ?? [];
+  const targets = channels.map((n) => {
+    const meta = n === "facebook" || n === "instagram";
+    const entry = accounts.find((a) => a.platform === (meta ? "meta" : n));
+    const count = meta
+      ? (info.pages ?? []).filter((p) => n === "facebook" || p.instagramId)
+          .length
+      : info.social?.[n]?.subject
+        ? 1
+        : 0;
+    const state =
+      !entry || !count
+        ? "Hedef kaydı yok"
+        : entry.failed
+          ? "Kontrol başarısız"
+          : entry.expires <= Date.now()
+            ? "Erişim süresi doldu"
+            : !entry.checked
+              ? "Kontrol bekliyor"
+              : Date.now() - entry.checked > 86400000
+                ? "Kontrol 24 saatten eski"
+                : "Son 24 saatte kontrol edildi";
+    return [
+      channelNames[n],
+      count,
+      state,
+      entry?.checked ? date(entry.checked) : "—",
+    ].join(" · ");
+  });
+  const summary = [
+    "StellCodex · kayıtlı hesap durumu · TSİ",
+    "Tüm profiller · " +
+      info.identities.length +
+      " profil, aynı hedef birden fazla sayılabilir",
+    ...channels.map(
+      (n) =>
+        channelNames[n] +
+        " · " +
+        info.identities.reduce(
+          (sum, p) =>
+            sum +
+            p.accounts.reduce((total, a) => total + (a.targets?.[n] ?? 0), 0),
+          0,
+        ) +
+        " kayıt",
+    ),
+    "Etkin profil",
+    ...targets,
+    log ? "Son sunucu denemesi · " + date(log.last) : "Kuyruk kapalı",
+    log ? "Son başarılı işlem · " + date(log.success) : "",
+    report
+      ? "Son 48 tam dilim · " +
+        report.observed +
+        " kayıtlı · " +
+        report.missing +
+        " ölçüm eksik · " +
+        report.failures +
+        " görev hatası"
+      : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
   return (
     <section className="rounded-xl border bg-white p-4 space-y-3">
       <h3 className="font-bold">Sunucu ve bildirimler · tüm profiller</h3>
@@ -42,6 +106,51 @@ export function WorkerPanel({ info }: { info: VaultClient["info"] }) {
             Son başarılı işlem · {date(log.success)}
             <br />
             Sonraki kuyruk çağrısı için hedef · {date(log.next)} TSİ
+          </p>
+          <h4 className="font-semibold">
+            Son 24 saat · tamamlanan yarım saatler
+          </h4>
+          <div className="grid grid-cols-8 gap-1 sm:grid-cols-12">
+            {report.windows.map((w) => (
+              <span
+                key={w.start}
+                title={date(w.start)}
+                aria-label={
+                  date(w.start) +
+                  " · " +
+                  (w.slot
+                    ? w.slot.runs + " çalışma, " + w.slot.failures + " hata"
+                    : "Kayıt yok")
+                }
+                className={
+                  "rounded py-2 text-center text-xs " +
+                  (w.state === "ok"
+                    ? "bg-emerald-100 text-emerald-900"
+                    : w.state === "error"
+                      ? "bg-red-100 text-red-900"
+                      : w.state === "before"
+                        ? "bg-slate-100"
+                        : "bg-amber-100 text-amber-900")
+                }
+              >
+                {w.state === "before"
+                  ? "—"
+                  : w.state === "missing"
+                    ? "?"
+                    : w.state === "error"
+                      ? "!"
+                      : "✓"}
+              </span>
+            ))}
+          </div>
+          <p>
+            {report.observed}/48 dilimde kayıt · {report.missing} eksik ölçüm ·{" "}
+            {report.failures} görev hatası
+          </p>
+          <p className="text-xs">
+            ✓ Çalıştı · ! Hata kaydedildi · ? Ölçüm yok · — Etkinleştirme
+            öncesi. Soldan sağa en eskiden yeniye. Ölçüm eksikliği tek başına
+            kesinti kanıtı değildir.
           </p>
           <button
             className={btn}
@@ -69,6 +178,34 @@ export function WorkerPanel({ info }: { info: VaultClient["info"] }) {
           </small>
         </>
       )}
+      <details className="rounded-lg border p-3">
+        <summary className="cursor-pointer font-semibold">
+          Kimlik bilgisi içermeyen durum özeti
+        </summary>
+        <p>Yalnızca kayıtlı durum okunur. Sağlayıcılara istek gönderilmez.</p>
+        <textarea
+          aria-label="Durum özeti"
+          readOnly
+          rows={11}
+          className="w-full text-xs mt-2"
+          value={summary}
+        />
+        <button
+          type="button"
+          className={btn}
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(summary);
+              message("Özet kopyalandı.");
+            } catch {
+              message("Metni seçerek kopyalayın.");
+            }
+          }}
+        >
+          Özeti kopyala
+        </button>
+        <span role="status">{copyNote}</span>
+      </details>
       <h3 className="font-bold">Bu profilin izin ve kullanım özeti</h3>
       {channels.map((n) => {
         const meta = n === "facebook" || n === "instagram";
