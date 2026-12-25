@@ -79,6 +79,7 @@ export async function routeChat(
   options: {
     task?: Task;
     economy?: boolean;
+    balanceFallback?: boolean;
     service?: Service;
     model?: string;
     messages?: unknown[];
@@ -95,6 +96,18 @@ export async function routeChat(
           e.service === options.service &&
           eligible(e, now),
       );
+  const fallback = !options.task && options.service === "deepseek" &&
+    options.balanceFallback && current.keys.deepseek;
+  const deepBalance = current.usage?.deepseek?.balance;
+  if (fallback && (choices.length || (deepBalance?.empty && now-deepBalance.at < 300000))) {
+    const backups = rank(store, "general", now)
+      .filter(e => e.profile === current.id && e.service !== "deepseek")
+      .sort((a,b) => {
+        const priority = (e: Entry) => e.policy.preferred.includes("general") ? 0 : e.service === "qwen" ? 1 : 2;
+        return priority(a) - priority(b);
+      });
+    choices.push(...backups);
+  }
   const attempts: string[] = [];
   const skipped = new Set<Service>();
   const deadline = Date.now() + 38000;
@@ -102,7 +115,7 @@ export async function routeChat(
     if (skipped.has(e.service)) continue;
     if (attempts.length >= 3 || Date.now() > deadline) break;
     const p = store.profiles.find((p) => p.id === e.profile)!;
-    const model = options.task ? e.policy.model : options.model;
+    const model = options.task || e.service !== options.service ? e.policy.model : options.model;
     const payload = input.safeParse({
       action: "chat",
       service: e.service,
@@ -157,6 +170,12 @@ export async function routeChat(
     }
     if (![402, 429, 503].includes(result.status))
       return { error: result.error, attempts };
+    if (e.service === "deepseek" && result.status === 402) {
+      meter.balance = { at: Date.now(), empty: true, text: "DeepSeek bakiye yetersiz (402)" };
+      await commit();
+      if (options.task || fallback) continue;
+      return { error: result.error, attempts };
+    }
     // Respect provider-wide throttling. Never rotate keys to evade a rejection.
     skipped.add(e.service);
     const until = Date.now() + result.waitMs;
@@ -167,7 +186,7 @@ export async function routeChat(
       (account.usage ??= {})[e.service] = m;
     }
     await commit();
-    if (!options.task) return { error: result.error, attempts };
+    if (!options.task && !(fallback && e.service !== "deepseek")) return { error: result.error, attempts };
   }
   return {
     error: attempts.length

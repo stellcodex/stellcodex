@@ -131,6 +131,8 @@ function ProviderPanel({
   const [model, choose] = useState<string>(config?.[2] ?? "");
   const [channel, target] = useState(channels[0]);
   const [prompt, edit] = useState("");
+  const [balanceFallback, allowBackup] = useState(true);
+  const [sources, setSources] = useState<Record<number,string>>({});
   const [history, save] = useState<Message[]>([]);
   const [session, remember] = useState<string>();
   const [busy, wait] = useState(false);
@@ -139,6 +141,7 @@ function ProviderPanel({
   const [copied, copy] = useState(false);
   function reset() {
     save([]);
+    setSources({});
     remember(undefined);
     verify(false);
     warn("");
@@ -171,7 +174,7 @@ function ProviderPanel({
         service: id,
         ...(test
           ? { action: "models" }
-          : { action: "chat", model: model.trim(), messages }),
+          : { action: "chat", model: model.trim(), messages, ...(client && id==="deepseek" ? {balanceFallback} : {}) }),
       };
       let data;
       if (client) {
@@ -198,6 +201,14 @@ function ProviderPanel({
         verify(true);
         change(true);
       } else {
+        const answerSource = data.attempts?.at(-1) || label(id);
+        setSources(old => {
+          const next: Record<number,string> = {};
+          const offset = Math.max(0,history.length-10);
+          messages.forEach((_,i)=>{if(old[i+offset]) next[i]=old[i+offset]});
+          next[messages.length] = answerSource;
+          return next;
+        });
         save([...messages, { role: "assistant", content: data.reply }]);
         edit("");
       }
@@ -374,7 +385,7 @@ function ProviderPanel({
               }
             >
               <strong className="mb-1 block">
-                {m.role === "user" ? "Siz" : label(id)}
+                {m.role === "user" ? "Siz" : sources[i] || label(id)}
               </strong>
               {m.content}
             </div>
@@ -405,6 +416,10 @@ function ProviderPanel({
               onChange={(e) => edit(e.target.value)}
             />
           </label>
+          {client && id==="deepseek" && <label className="flex items-center gap-2 rounded-lg bg-blue-50 p-3">
+            <input type="checkbox" checked={balanceFallback} onChange={e=>allowBackup(e.target.checked)}/>
+            Bakiye yetersizse aynı profilde otomatik seçime açık diğer API’lere geç. Mesaj ve son 5 konuşma turu toplam en fazla 3 servise iletilebilir. Ücret oluşabilir.
+          </label>}
           <p className="text-xs text-slate-600">
             Mesaj ve sohbet bağlamı seçilen servise gider. Sosyal medya
             taslakları otomatik paylaşılmaz.

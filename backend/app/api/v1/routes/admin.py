@@ -146,7 +146,7 @@ def admin_health(db: Session = Depends(get_db)):
     if redis_ok:
         try:
             queue_depth = sum(get_queue(name).count for name in QUEUE_NAMES)
-            worker_ok = bool(Worker.all(connection=redis_conn))
+            worker_ok = any("cad" in w.queue_names() for w in Worker.all(connection=redis_conn))
         except Exception:
             worker_ok = False
 

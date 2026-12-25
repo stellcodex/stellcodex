@@ -162,6 +162,7 @@ const schema = z
     before: z.number().int().positive().optional(),
     revision: z.number().int().nonnegative().optional(),
     economy: z.boolean().optional(),
+    balanceFallback: z.boolean().optional(),
     task: z.enum(Object.keys(tasks) as Task[]).optional(),
     policy: z
       .object({
@@ -793,6 +794,7 @@ export async function POST(req: Request) {
           vault,
           {
             economy: parsed.data.economy,
+            balanceFallback: parsed.data.balanceFallback,
             task: action === "automatic" ? parsed.data.task : undefined,
             service,
             model,
