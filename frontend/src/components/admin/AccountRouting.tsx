@@ -72,6 +72,69 @@ export default function AccountRouting({ client }: { client: VaultClient }) {
     if (JSON.stringify([...pair, ...messages]).length > 108000) break;
     messages.unshift(...pair);
   }
+  async function refreshAccounts() {
+    wait(true);
+    const failed: string[] = [];
+    let updated = 0;
+    try {
+      for (const e of routes) {
+        if (e.service !== "deepseek" && e.service !== "openrouter") continue;
+        show(e.label + " · " + services[e.service][0] + " sorgulanıyor…");
+        try {
+          await client.call({
+            action: "balance",
+            target: e.profile,
+            service: e.service,
+          });
+          updated++;
+        } catch {
+          failed.push(services[e.service][0] + " · " + e.label);
+        }
+      }
+      show(
+        updated +
+          " ölçüm güncellendi." +
+          (failed.length ? " Okunamadı: " + failed.join(", ") : ""),
+      );
+    } finally {
+      wait(false);
+    }
+  }
+  function report() {
+    const rows = routes.map(({ label, service, policy, meter }) => ({
+      label,
+      service,
+      model: policy.model,
+      usdPerMillion: policy.rate || null,
+      dayLimit: policy.daily || null,
+      monthLimit: policy.monthly || null,
+      today: meter.day,
+      month: meter.month,
+      lastReportedWindow: meter.quota ?? null,
+      lastBalanceOrKeyLimit: meter.balance ?? null,
+    }));
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(
+      new Blob(
+        [
+          JSON.stringify(
+            {
+              exportedAt: new Date().toISOString(),
+              scope:
+                "StellCodex UTC, tahmini USD, boş alanlar bilinmiyor veya sınırsız",
+              rows,
+            },
+            null,
+            2,
+          ),
+        ],
+        { type: "application/json" },
+      ),
+    );
+    a.download = "stell-kullanim.json";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
   async function run(data: Record<string, unknown>) {
     wait(true);
     show("");
@@ -138,6 +201,24 @@ export default function AccountRouting({ client }: { client: VaultClient }) {
         <summary className="cursor-pointer font-semibold text-blue-700">
           Hesaplar, kalan haklar ve maliyetler ({routes.length})
         </summary>
+        <div className="my-3 flex flex-wrap gap-3">
+          <button type="button" className={primary} onClick={refreshAccounts}>
+            DeepSeek ve OpenRouter ölçümlerini yenile
+          </button>
+          <button
+            type="button"
+            className="font-semibold text-blue-700"
+            onClick={report}
+          >
+            Kullanım raporunu indir
+          </button>
+        </div>
+        <p className="mb-3 text-xs">
+          Raporda hesap adları ve son ölçümler bulunur. Anahtar ve sohbet
+          içeriği eklenmez. Diğer sağlayıcıların faturaları kendi panellerinde
+          görünür.
+        </p>
+        <p role="status">{note}</p>
         <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
           {routes.map((e) => {
             const { day, month, balance } = e.meter;
