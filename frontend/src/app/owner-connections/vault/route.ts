@@ -127,6 +127,12 @@ function json(data: unknown, status = 200) {
     headers: { "Cache-Control": "private, no-store" },
   });
 }
+function conflict(e: unknown) {
+  return (
+    e instanceof BlobPreconditionFailedError ||
+    /already exists/i.test(String(e))
+  );
+}
 const fail = (error: string, status = 400) => json({ error }, status);
 // Bound read-only work even if an SDK ignores cancellation. Never retry writes.
 async function bounded<T>(
@@ -297,9 +303,8 @@ export async function POST(req: Request) {
       }
     }
     if (!password) return fail("Kasa parolası gerekiyor.");
-    let item;
-    try {
-      item = await bounded(10000, async (abortSignal) => {
+    const read = () =>
+      bounded(10000, async (abortSignal) => {
         const blob = await get(path, {
           access: "private",
           useCache: false,
@@ -311,6 +316,9 @@ export async function POST(req: Request) {
         if (!encrypted) throw Error("Empty vault");
         return { encrypted, etag: blob.blob.etag };
       });
+    let item;
+    try {
+      item = await read();
     } catch (error) {
       return unavailable("read", error);
     }
@@ -330,7 +338,9 @@ export async function POST(req: Request) {
         access: "private",
         addRandomSuffix: false,
         contentType: "text/plain",
-        ...(item ? { ifMatch: item.etag } : { allowOverwrite: false }),
+        ...(item
+          ? { allowOverwrite: true, ifMatch: item.etag }
+          : { allowOverwrite: false }),
       });
       if (item) item.etag = saved?.etag;
     };
@@ -584,9 +594,39 @@ export async function POST(req: Request) {
           return fail("Anahtar, model veya mesaj geçersiz.", 422);
         const result = await connect(payload.data);
         if (action !== "save" || result.error) return json(result);
-        vault.keys[service] = credentials!;
-        await write();
-        return json({ models: result.models, ...overview(store, vault) });
+        // Retry only this additive change, never the external request or stale store.
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const target = store.profiles.find((p) => p.id === profile);
+          if (!target)
+            return fail("Seçili hesap kaldırıldı. Başka bir hesap seçin.", 409);
+          if (target.keys[service] && target.keys[service] !== credentials)
+            return fail(
+              "Bu profilde farklı bir anahtar kayıtlı. Başka bir profil seçin.",
+              409,
+            );
+          if (!target.keys[service]) {
+            target.keys[service] = credentials!;
+            try {
+              await write();
+            } catch (error) {
+              if (!conflict(error) || attempt === 2) throw error;
+              const fresh = await read();
+              if (!fresh?.etag) throw error;
+              // GET may return an HTTP quoted ETag. Only use the storage
+              // representation when it identifies that exact same version.
+              const revision = await bounded(3000, (abortSignal) =>
+                head(path, { abortSignal }),
+              ).catch(() => null);
+              if (revision?.etag && fresh.etag === '"' + revision.etag + '"')
+                fresh.etag = revision.etag;
+              item = fresh;
+              store = await unseal(path, password, fresh.encrypted);
+              continue;
+            }
+          }
+          return json({ models: result.models, ...overview(store, target) });
+        }
+        return fail("Anahtar kaydedilemedi.", 409);
       }
       case "remove":
         if (!service) return fail("Servis seçin.");
@@ -644,11 +684,13 @@ export async function POST(req: Request) {
     if (action === "create") return opened(overview(store, vault));
     return json(overview(store, vault));
   } catch (e) {
-    if (
-      e instanceof BlobPreconditionFailedError ||
-      /already exists/i.test(String(e))
-    )
-      return fail("Kasa başka bir sekmede değişti. Tekrar açın.", 409);
+    if (conflict(e))
+      return fail(
+        action === "save"
+          ? "Kayıt doğrulanamadı. Anahtarı silmeden Doğrula ve bağla düğmesine tekrar basın."
+          : "Kayıt güncellenemedi. İşlemi tekrar deneyin.",
+        409,
+      );
     return fail("Depoya veya sağlayıcıya erişilemedi.", 503);
   }
 }
