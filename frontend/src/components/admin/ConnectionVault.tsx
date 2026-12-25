@@ -142,6 +142,7 @@ export default function ConnectionVault({
   manage: () => void;
   children: (client?: VaultClient) => ReactNode;
 }) {
+  const [services, showServices] = useState(false);
   const [socialKeys, setSocialKeys] = useState(false);
   const [versions, setVersions] = useState<string[]>([]);
   const [generation, select] = useState("");
@@ -292,7 +293,7 @@ export default function ConnectionVault({
     : undefined;
   return (
     <div className="space-y-4 text-sm">
-      <div className="rounded-xl border border-blue-200 bg-blue-50 p-4">
+      <div hidden={!!info && (aiMode||socialMode||accounts) && !error} className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-bold text-blue-950">
             Bağlantılar ·{" "}
@@ -478,13 +479,17 @@ export default function ConnectionVault({
         {error && <p role="alert">{error}</p>}
       </div>
 
-      {client && <Profiles key={"profiles:" + info.profile} client={client} />}
+      {client && accounts && <nav className="flex gap-2">
+        <button className={services?secondary:primary} aria-pressed={!services} onClick={()=>showServices(false)}>Kota ve maliyet</button>
+        <button className={services?primary:secondary} aria-pressed={services} onClick={()=>showServices(true)}>Hizmet hesapları</button>
+      </nav>}
+      {client && !socialMode && !aiMode && !accounts && <Profiles key={"profiles:" + info.profile} client={client} />}
       {client && !accounts && !aiMode && !socialMode && <nav className="flex flex-wrap gap-2">
         <button className={!socialKeys?primary:secondary} aria-pressed={!socialKeys} onClick={()=>setSocialKeys(false)}>Yapay zekâ API’leri</button>
         <button className={socialKeys?primary:secondary} aria-pressed={socialKeys} onClick={()=>setSocialKeys(true)}>Sosyal hesaplar ve Drive</button>
       </nav>}
       {client && (
-        <div hidden={!aiMode && !accounts}>
+        <div hidden={!aiMode && (!accounts || services)}>
           <AccountRouting
             accounts={accounts}
             key={"routing:" + info.profile}
@@ -504,7 +509,7 @@ export default function ConnectionVault({
           }}
         />
       )}
-      {client && accounts && <ServiceAccounts client={client} />}
+      {client && accounts && <div hidden={!services}><ServiceAccounts client={client} /></div>}
       {client && (
         <section hidden={accounts || aiMode || socialMode || !socialKeys}
           key={info.profile}
@@ -789,13 +794,13 @@ function Profiles({ client }: { client: VaultClient }) {
   return (
     <fieldset
       disabled={busy}
-      className="space-y-3 rounded-xl border border-slate-200 bg-white p-4"
+      className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-slate-200 bg-white px-3 py-2"
     >
-      <label className="block font-bold">
+      <label className="flex flex-wrap items-center gap-3 font-bold">
         Etkin hesap · {profiles.length}/25
         <select
           value={profile}
-          className={field + " mt-2 font-normal"}
+          className="min-w-0 rounded-lg border px-3 font-normal"
           onChange={(e) => run("selectProfile", { profile: e.target.value })}
         >
           {profiles.map((p) => (
@@ -805,6 +810,8 @@ function Profiles({ client }: { client: VaultClient }) {
           ))}
         </select>
       </label>
+      <details>
+        <summary className="cursor-pointer py-2 font-semibold text-blue-700">Profil yönetimi</summary>
       {profiles.length < 10 && (
         <button
           className={secondary}
@@ -813,10 +820,7 @@ function Profiles({ client }: { client: VaultClient }) {
           Profil sayısını 10’a tamamla
         </button>
       )}
-      <details>
-        <summary className="cursor-pointer font-semibold text-blue-700">
-          Başka hesap ekle veya düzenle
-        </summary>
+
         <p className="text-xs text-slate-600">
           Her hesap kendi anahtarlarını ve Meta oturumunu kullanır. Hesap
           değiştirince açık sohbetler ve kaydedilmemiş metinler temizlenir.

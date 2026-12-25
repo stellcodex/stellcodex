@@ -151,8 +151,7 @@ export default function ServiceAccounts({ client }: { client: VaultClient }) {
         })}
       </div>
       <p>
-        Google Drive, Meta ve LinkedIn için aşağıdaki izin bağlantılarını
-        kullanın. Profil seçimi her hesabın izinlerini ayrı tutar.
+        Google Drive, Meta ve LinkedIn izinleri için API ve bağlantılar bölümünü açın. Profil seçimi her hesabın izinlerini ayrı tutar.
       </p>
     </fieldset>
   );
