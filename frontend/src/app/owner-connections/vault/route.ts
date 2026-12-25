@@ -16,6 +16,7 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { ids } from "@/lib/admin/connections";
 import { studioOwner } from "@/lib/server/studioOwner";
+import { device, remember, restore, forget } from "@/server/deviceSession";
 import { routeChat } from "@/server/usageRouting";
 import { tasks, type Task, periodCounters } from "@/lib/admin/routing";
 import { connect, input, model as modelId } from "@/server/ownerConnections";
@@ -34,6 +35,8 @@ const schema = z
   .object({
     action: z.enum([
       "status",
+      "resume",
+      "forget",
       "prepareProfiles",
       "setPolicy",
       "automatic",
@@ -79,6 +82,7 @@ const schema = z
       .optional(),
     label: z.string().trim().min(1).max(60).optional(),
     reuseApp: z.boolean().optional(),
+    remember: z.boolean().optional(),
     password: z.string().min(14).max(256).optional(),
     service: z.enum(ids).optional(),
     target: z
@@ -179,7 +183,7 @@ export async function POST(req: Request) {
   if (!parsed.success) return fail("Alanları kontrol edin.", 422);
   const {
     action,
-    password,
+    password: supplied,
     service,
     key,
     model,
@@ -198,7 +202,42 @@ export async function POST(req: Request) {
     return fail("Yetkilendirme için StellCodex alan adını kullanın.", 403);
   const original = vaultPath(String(owner));
   const prefix = original + ".versions/";
-  const generation = parsed.data.generation;
+  const keyId = device(req);
+  if (action === "forget") return forget(json({ ok: true }), original, keyId);
+  const session =
+    !supplied &&
+    keyId &&
+    !["status", "versions", "resetVault", "create", "unlock"].includes(action)
+      ? await bounded(5000, (signal) => restore(original, keyId, signal)).catch(
+          () => undefined,
+        )
+      : undefined;
+  if (action === "resume" && !session) return json({ active: false });
+  const generation =
+    action === "resume"
+      ? session?.generation || undefined
+      : parsed.data.generation;
+  const password =
+    supplied ||
+    (session && session.generation === (generation ?? "")
+      ? session.password
+      : undefined);
+  async function opened(data: object, id = generation) {
+    if (parsed.data.remember && supplied) {
+      try {
+        return await remember(
+          json({ ...data, remembered: true }),
+          original,
+          supplied,
+          id,
+          keyId,
+        );
+      } catch {
+        return json({ ...data, remembered: false });
+      }
+    }
+    return forget(json(data), original, keyId);
+  }
   const path = generation ? prefix + generation + ".json" : original;
   try {
     if (action === "versions") {
@@ -232,7 +271,10 @@ export async function POST(req: Request) {
         allowOverwrite: false,
         contentType: "text/plain",
       });
-      return json({ ...overview(fresh, fresh.profiles[0]), generation: id });
+      return opened(
+        { ...overview(fresh, fresh.profiles[0]), generation: id },
+        id,
+      );
     }
     if (action === "create" && generation) return fail("Geçersiz kasa.");
     if (action === "status") {
@@ -295,7 +337,7 @@ export async function POST(req: Request) {
     const { profile, label, reuseApp } = parsed.data;
     if (action === "create") addProfile(store, "Ana hesap");
     const vault =
-      action === "create" || action === "unlock"
+      action === "create" || action === "unlock" || action === "resume"
         ? store.profiles[0]
         : store.profiles.find((p) => p.id === profile);
     if (!vault) return fail("Hesap bulunamadı. Kasayı yeniden açın.", 409);
@@ -517,8 +559,11 @@ export async function POST(req: Request) {
         await write();
         return json(overview(store, store.profiles[0]));
       case "selectProfile":
-      case "unlock":
         return json(overview(store, vault));
+      case "resume":
+        return json({ ...overview(store, vault), active: true, generation });
+      case "unlock":
+        return opened(overview(store, vault));
       case "create":
         break;
       case "save":
@@ -596,6 +641,7 @@ export async function POST(req: Request) {
         break;
     }
     await write();
+    if (action === "create") return opened(overview(store, vault));
     return json(overview(store, vault));
   } catch (e) {
     if (

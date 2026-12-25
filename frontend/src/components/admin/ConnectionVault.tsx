@@ -56,6 +56,19 @@ async function post(body: Record<string, unknown>, signal?: AbortSignal) {
     throw Error(
       result?.error || "Kasa isteği başarısız. Oturumunuzu kontrol edin.",
     );
+  if (
+    [
+      "unlock",
+      "resetVault",
+      "create",
+      "forget",
+      "setPolicy",
+      "save",
+      "remove",
+      "deleteProfile",
+    ].includes(String(body.action))
+  )
+    window.dispatchEvent(new Event("stell-device-change"));
   return result;
 }
 export default function ConnectionVault({
@@ -68,6 +81,7 @@ export default function ConnectionVault({
   const [reset, resetting] = useState(false);
   const [listError, setListError] = useState(false);
   const [exists, status] = useState<boolean>();
+  const [remember, setRemember] = useState(true);
   const [password, setPassword] = useState("");
   const [repeat, confirmPassword] = useState("");
   const [info, set] = useState<Summary>();
@@ -79,18 +93,27 @@ export default function ConnectionVault({
     let active = true;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 17000);
-    Promise.all([
-      post({ action: "status" }, controller.signal).catch(
-        (error: Error) => error,
-      ),
-      post({ action: "versions" }, controller.signal).catch(() => null),
-    ])
+    post({ action: "resume" }, controller.signal)
+      .catch(() => null)
+      .then((data) => {
+        if (active && data?.active) {
+          select(data.generation ?? "");
+          set(data);
+          return [{ exists: true }, null] as [object, null];
+        }
+        return Promise.all([
+          post({ action: "status" }, controller.signal).catch(
+            (error: Error) => error,
+          ),
+          post({ action: "versions" }, controller.signal).catch(() => null),
+        ]);
+      })
       .then(([original, listing]) => {
         if (!active) return {};
         const ids: string[] = listing?.versions ?? [];
         setListError(!listing);
         setVersions(ids);
-        select(ids[0] ?? "");
+        if (listing) select(ids[0] ?? "");
         if (ids.length) return { exists: true };
         if (original instanceof Error) throw original;
         return original;
@@ -116,6 +139,19 @@ export default function ConnectionVault({
       controller.abort();
     };
   }, [attempt]);
+  async function disconnectDevice() {
+    wait(true);
+    try {
+      await post({ action: "forget" });
+      lock();
+      status(undefined);
+      retry((x) => x + 1);
+    } catch {
+      warn("Cihaz kaldırılamadı. Tekrar deneyin.");
+    } finally {
+      wait(false);
+    }
+  }
   function lock() {
     set(undefined);
     setPassword("");
@@ -130,7 +166,11 @@ export default function ConnectionVault({
         action: reset ? "resetVault" : exists ? "unlock" : "create",
         generation: reset ? undefined : generation || undefined,
         password,
+        remember,
       });
+      if (data.remembered) setPassword("");
+      else if (remember)
+        warn("Tarayıcı hatırlanamadı. Bağlantılar yalnızca bu sekmede açık.");
       if (reset) {
         select(data.generation);
         setVersions((old) => [data.generation, ...old]);
@@ -153,7 +193,7 @@ export default function ConnectionVault({
             profile: info.profile,
             ...data,
             generation: generation || undefined,
-            password,
+            password: password || undefined,
           });
           if (result.saved)
             set((old) => (old?.profile === info.profile ? result : old));
@@ -170,7 +210,7 @@ export default function ConnectionVault({
       <div className="rounded-xl border border-blue-200 bg-blue-50 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-bold text-blue-950">
-            Bağlantı kasası ·{" "}
+            Bağlantılar ·{" "}
             {info
               ? "Açık"
               : exists === false
@@ -182,8 +222,12 @@ export default function ConnectionVault({
                     : "Kontrol ediliyor…"}
           </h2>
           {info && (
-            <button className={secondary} onClick={lock}>
-              Kasayı kilitle
+            <button
+              className={secondary}
+              disabled={busy}
+              onClick={disconnectDevice}
+            >
+              Bu cihazı unut
             </button>
           )}
         </div>
@@ -216,7 +260,7 @@ export default function ConnectionVault({
             </button>
           </div>
         )}
-        {listError && (
+        {listError && !info && (
           <p role="alert">
             Ek kasalar listelenemedi. İlk kasa gösteriliyor. Ek kasalar için
             sayfayı yenileyin.
@@ -276,8 +320,23 @@ export default function ConnectionVault({
           >
             <p>
               {exists && !reset
-                ? "Kaydedilmiş anahtarları ve Meta hesaplarını kullanmak için kasayı açın."
+                ? "Mevcut bağlantılarınızı bu cihazda etkinleştirin."
                 : "En az 14 karakterlik benzersiz bir parola seçin. Parolanızı kaybederseniz kayıtlar kurtarılamaz. Parolayı parola yöneticinizde saklayın."}
+            </p>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                className="!h-4 !w-4"
+                checked={remember}
+                onChange={(e) => setRemember(e.target.checked)}
+              />
+              Bu kişisel tarayıcıyı 30 gün hatırla. Paylaşılan cihazlarda
+              kapatın.
+            </label>
+            <p className="text-xs">
+              Oturum açtığınızda ana sohbet işinize uygun bağlı yapay zekâyı
+              seçer. Manuel seçtiğiniz hesaplar hariç tutulur. Kullanım ücretli
+              olabilir.
             </p>
             <div className="flex flex-wrap gap-2">
               <input
@@ -316,7 +375,7 @@ export default function ConnectionVault({
                 {busy
                   ? "Bekleyin…"
                   : exists && !reset
-                    ? "Kasayı aç"
+                    ? "Bağlantıları etkinleştir"
                     : reset
                       ? "Eski kasayı koru ve yeni kasa oluştur"
                       : "Şifreli kasa oluştur"}
@@ -324,17 +383,20 @@ export default function ConnectionVault({
             </div>
           </form>
         )}
-        <p className="mt-2 text-xs text-slate-600">
-          Kasa parolası sekme belleğinde kalır ve kasa işlemlerinde HTTPS ile
-          sunucuya gönderilir. Sayfayı yenilemek veya kilitlemek açık sohbetleri
-          temizler.
-        </p>
+        {info && (
+          <p className="mt-2 text-xs">
+            {password
+              ? "Yalnızca bu sekmede etkin."
+              : "Bu tarayıcı hatırlanıyor. Diğer cihazlar için yeniden doğrulama gerekir."}
+          </p>
+        )}
         {error && <p role="alert">{error}</p>}
       </div>
-      {client && <Profiles key={"profiles:" + info.profile} client={client} />}
+
       {client && (
         <AccountRouting key={"routing:" + info.profile} client={client} />
       )}
+      {client && <Profiles key={"profiles:" + info.profile} client={client} />}
       {client && (
         <section
           key={info.profile}

@@ -21,10 +21,10 @@ export function entries(store: Store, now = Date.now()): Entry[] {
         label: p.label,
         service,
         policy: p.rules?.[service] ?? {
-          enabled: false,
+          enabled: true,
           model: services[service][2],
-          daily: 0,
-          monthly: 0,
+          daily: 100,
+          monthly: 2000,
           rate: 0,
           preferred: [],
         },
