@@ -1,0 +1,52 @@
+export const channels = [
+  "instagram",
+  "facebook",
+  "linkedin",
+  "x",
+  "tiktok",
+  "youtube",
+] as const;
+export type Channel = (typeof channels)[number];
+export const channelNames: Record<Channel, string> = {
+  facebook: "Facebook",
+  instagram: "Instagram",
+  linkedin: "LinkedIn",
+  x: "X",
+  youtube: "YouTube",
+  tiktok: "TikTok",
+};
+export type Draft = {
+  planned?: number;
+  channel: Channel;
+  text: string;
+  media?: string;
+  title?: string;
+  visibility?: "private" | "public" | "unlisted";
+};
+export type Post = Draft & {
+  id: string;
+  created: number;
+  status:
+    | "draft"
+    | "scheduled"
+    | "sending"
+    | "published"
+    | "inbox"
+    | "uploading"
+    | "uncertain"
+    | "uploaded";
+  scheduledFor?: string;
+  destination?: string;
+  approved?: number;
+  remote?: string;
+  upload?: { url: string; size: number; offset: number };
+};
+export const maxText = {
+  instagram: 2200,
+  facebook: 5000,
+  linkedin: 3000,
+  x: 280,
+  tiktok: 2200,
+  youtube: 5000,
+};
+export const chunkSize = 2 * 1024 * 1024;

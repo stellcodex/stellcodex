@@ -1,0 +1,1000 @@
+"use client";
+import SocialCalendar from "./SocialCalendar";
+import { useEffect, useRef, useState } from "react";
+import type { VaultClient } from "./ConnectionVault";
+import {
+  channels,
+  channelNames,
+  chunkSize,
+  maxText,
+  type Channel,
+} from "@/lib/admin/social";
+const primary =
+  "rounded-lg bg-blue-700 px-4 py-2 font-semibold text-white disabled:opacity-40";
+const secondary =
+  "rounded-lg border border-slate-300 bg-white px-3 py-2 text-blue-800 disabled:opacity-40";
+const field = "mt-1 w-full rounded-lg border border-slate-300 bg-white p-2";
+const card = "rounded-xl border border-slate-200 bg-white p-4";
+const names = {
+  draft: "Onay bekliyor",
+  scheduled: "Onaylandı · zamanlandı",
+  sending: "Gönderim başladı · sonucu kontrol edin",
+  published: "Yayınlandı",
+  inbox: "TikTok’a gönderildi · uygulamada tamamlayın",
+  uploading: "Yükleme başladı",
+  uploaded: "YouTube’a aktarıldı",
+  uncertain: "Sonucu platformda kontrol edin",
+};
+const portals = {
+  facebook: "https://business.facebook.com/",
+  instagram: "https://business.facebook.com/",
+  linkedin: "https://www.linkedin.com/feed/",
+  x: "https://x.com/home",
+  youtube: "https://studio.youtube.com/",
+  tiktok: "https://www.tiktok.com/tiktokstudio",
+};
+const platform = (n: Channel) =>
+  n === "instagram" || n === "facebook" ? "meta" : n;
+const tabs = [
+  "Hesaplar",
+  "İçerik hazırla",
+  "Takvim",
+  "Onay kuyruğu",
+  "Yayın geçmişi",
+  "Raporlar",
+  "Yorumlar ve bahsetmeler",
+];
+const date = (n: number) =>
+  new Date(n).toLocaleString("tr-TR", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+function encoded(blob: Blob) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1]);
+    reader.onerror = () => reject(Error("Video okunamadı."));
+    reader.readAsDataURL(blob);
+  });
+}
+export default function SocialCenter({
+  client,
+  visible,
+}: {
+  client: VaultClient;
+  visible: boolean;
+}) {
+  const { info } = client;
+  const profile = info.identities.find((p) => p.id === info.profile);
+  const accounts = profile?.accounts ?? [];
+  const posts = info.posts ?? [];
+  const [feed, setFeed] = useState("youtube"),
+    [page, setPage] = useState(""),
+    [query, search] = useState(""),
+    [rowsInbox, saveRows] =
+      useState<{ author: string; text: string; time: string }[]>();
+  const [tab, go] = useState(0),
+    [channel, choose] = useState<Channel>("instagram"),
+    [text, edit] = useState(""),
+    [media, attach] = useState(""),
+    [title, name] = useState(""),
+    [privacy, visibility] = useState("private"),
+    [plan, when] = useState(""),
+    [review, select] = useState(""),
+    [target, dest] = useState(""),
+    [busy, wait] = useState(false),
+    [note, show] = useState(""),
+    [file, setFile] = useState<File>(),
+    [preview, watch] = useState(""),
+    [filter, filterBy] = useState("");
+  const active = posts.find((p) => p.id === review && p.status === "draft");
+  const account = active && info.social?.[active.channel];
+  const destinations =
+    active && platform(active.channel) === "meta"
+      ? info.metaPublishing && info.expires > Date.now()
+        ? (info.pages ?? []).flatMap((p) =>
+            active.channel === "facebook"
+              ? [{ id: p.id, label: p.name }]
+              : p.instagramId
+                ? [{ id: p.instagramId, label: p.instagram || p.name }]
+                : [],
+          )
+        : []
+      : account?.publishing &&
+          account.subject &&
+          (account.renewable || account.expires > Date.now())
+        ? [{ id: account.subject, label: account.label }]
+        : [];
+  const destination = destinations.find((d) => d.id === target);
+  const locked = useRef(false);
+  const state = useRef({ client, busy });
+  useEffect(() => {
+    state.current = { client, busy };
+  });
+  useEffect(() => {
+    if (!file) {
+      watch("");
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    watch(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  useEffect(() => {
+    const attempted = new Map<string, number>();
+    async function maintain() {
+      const { client, busy } = state.current;
+      if (document.visibilityState !== "visible" || busy || locked.current)
+        return;
+      const now = Date.now();
+      for (const p of client.info.identities)
+        for (const a of p.accounts) {
+          const key = p.id + a.platform;
+          if (
+            a.platform === "drive" ||
+            (!a.renewable && a.expires <= now) ||
+            (a.limit && a.used >= a.limit) ||
+            now - (a.failed ?? 0) < 1800000 ||
+            now - (attempted.get(key) ?? 0) < 600000
+          )
+            continue;
+          if (
+            !(a.renewable && a.expires <= now + 600000) &&
+            now - (a.checked ?? 0) < 21600000
+          )
+            continue;
+          attempted.set(key, now);
+          locked.current = true;
+          try {
+            await client.call({
+              action: "socialMaintain",
+              target: p.id,
+              platform: a.platform,
+            });
+          } catch {
+            show(
+              "Otomatik kontrol tamamlanamadı. Hesap izinlerini kontrol edin.",
+            );
+          } finally {
+            locked.current = false;
+          }
+          return;
+        }
+    }
+    const start = setTimeout(maintain, 1800),
+      interval = setInterval(maintain, 30000);
+    document.addEventListener("visibilitychange", maintain);
+    return () => {
+      clearTimeout(start);
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", maintain);
+    };
+  }, []);
+  useEffect(() => {
+    const dispatched = new Set<string>();
+    async function tick() {
+      const { client, busy } = state.current;
+      if (busy || locked.current || document.visibilityState !== "visible")
+        return;
+      const now = Date.now();
+      const next = client.info.posts?.find(
+        (p) =>
+          p.status === "scheduled" &&
+          p.planned <= now &&
+          now - p.planned <= 900000 &&
+          !dispatched.has(p.id),
+      );
+      if (!next) return;
+      dispatched.add(next.id);
+      locked.current = true;
+      try {
+        const result = await client.call({
+          action: "socialPost",
+          post: { kind: "dispatch", id: next.id },
+        });
+        show(result.notice || "");
+      } catch (e) {
+        show(e.message);
+      } finally {
+        locked.current = false;
+      }
+    }
+    const timer = setInterval(tick, 15000);
+    return () => clearInterval(timer);
+  }, []);
+  if (!visible) return null;
+  function close() {
+    select("");
+    dest("");
+    setFile(undefined);
+  }
+  async function run(data: Record<string, unknown>) {
+    wait(true);
+    show("");
+    try {
+      const r = await client.call(data);
+      show(r.notice || "İşlem tamamlandı.");
+      return true;
+    } catch (e) {
+      show(e.message);
+      return false;
+    } finally {
+      wait(false);
+    }
+  }
+  async function publish(schedule = false) {
+    if (!destination || !active || busy) return;
+    const video = active.channel === "youtube";
+    if (
+      video &&
+      (!file ||
+        file.type !== "video/mp4" ||
+        !file.size ||
+        file.size > 256 * 1024 * 1024)
+    ) {
+      show("En fazla 256 MB MP4 seçin.");
+      return;
+    }
+    if (
+      !confirm(
+        channelNames[active.channel] +
+          " · " +
+          destination.label +
+          " · " +
+          (schedule
+            ? "Planlanan saatte gönderim onaylansın mı? " + date(active.planned)
+            : active.channel === "tiktok"
+              ? "Gelen kutusuna gönderilsin mi?"
+              : video
+                ? "Video seçilen görünürlükle yüklensin mi?"
+                : "Şimdi herkese açık yayınlansın mı?"),
+      )
+    )
+      return;
+    wait(true);
+    show("Onay kaydediliyor…");
+    try {
+      let result = await client.call({
+        action: "socialPost",
+        post: {
+          kind: "publish",
+          approved: true,
+          schedule,
+          id: active.id,
+          destination: target,
+          size: video ? file.size : undefined,
+        },
+      });
+      if (video) {
+        for (let offset = 0; offset < file.size; offset += chunkSize) {
+          show(
+            "YouTube · %" +
+              Math.round((offset / file.size) * 100) +
+              " · Sekmeyi açık tutun.",
+          );
+          result = await client.call({
+            action: "socialPost",
+            post: {
+              kind: "chunk",
+              id: active.id,
+              offset,
+              data: await encoded(file.slice(offset, offset + chunkSize)),
+            },
+          });
+        }
+      }
+      show(result.notice || "İşlem tamamlandı.");
+      go(schedule ? 2 : 4);
+    } catch (e) {
+      show(
+        e.message + " Sonucu kontrol etmeden yeni bir gönderim başlatmayın.",
+      );
+    } finally {
+      close();
+      wait(false);
+    }
+  }
+  const count = posts.filter((p) => p.status === "draft").length;
+  const rows = posts
+    .filter(
+      (p) =>
+        (!filter || filter === p.channel) &&
+        (tab === 2
+          ? !!p.planned
+          : tab === 3
+            ? p.status === "draft"
+            : p.status !== "draft"),
+    )
+    .sort((a, b) =>
+      tab === 2
+        ? a.planned - b.planned
+        : (b.approved || b.created) - (a.approved || a.created),
+    );
+  return (
+    <fieldset disabled={busy} className="min-w-0 space-y-4">
+      <div className={card}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-bold">{profile?.label} · Sosyal medya</h2>
+          <span>
+            {count} taslak ·{" "}
+            {posts.filter((p) => p.status === "published").length} doğrulanmış
+            yayın
+          </span>
+        </div>
+        <nav className="mt-3 flex flex-wrap gap-2">
+          {tabs.map((label, i) => (
+            <button
+              type="button"
+              key={label}
+              className={tab === i ? primary : secondary}
+              aria-pressed={tab === i}
+              onClick={() => {
+                close();
+                go(i);
+                show("");
+                filterBy("");
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
+        {note && (
+          <p
+            role="status"
+            className="mt-3 break-words rounded-lg bg-blue-50 p-3 text-blue-900"
+          >
+            {note}
+          </p>
+        )}
+      </div>
+      {tab === 0 && (
+        <>
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {channels.map((n) => {
+              const k = platform(n),
+                a = accounts.find((x) => x.platform === k);
+              const label = n === "instagram" ? a?.instagram : a?.name;
+              const expired = a?.expires <= Date.now();
+              const needs =
+                a &&
+                ((!a.renewable && a.expires < Date.now() + 604800000) ||
+                  a.refreshExpires < Date.now() + 604800000);
+              const writing =
+                k === "meta"
+                  ? info.metaPublishing
+                  : info.social?.[n]?.publishing;
+              return (
+                <article key={n} className={card + " space-y-2 break-words"}>
+                  <h3 className="font-bold text-base">{channelNames[n]}</h3>
+                  <p>
+                    {label ||
+                      (!a
+                        ? "Bağlı değil"
+                        : n === "instagram"
+                          ? "Sayfaya bağlı profesyonel hesap bulunamadı"
+                          : "Hesap bulunamadı")}
+                  </p>
+                  {a && (
+                    <>
+                      <p
+                        className={
+                          needs || a.failed
+                            ? "text-amber-800"
+                            : "text-slate-600"
+                        }
+                      >
+                        {a.failed
+                          ? "Kontrol başarısız · " + date(a.failed)
+                          : expired && !a.renewable
+                            ? "Yeniden izin gerekli"
+                            : a.checked
+                              ? "Son doğrulama · " + date(a.checked)
+                              : "Kontrol bekleniyor"}
+                      </p>
+                      <p className="text-xs">
+                        {a.renewable
+                          ? "Otomatik yenileme"
+                          : "Sağlayıcı onayı gerekebilir"}{" "}
+                        · {date(a.expires)}
+                      </p>
+                      {needs && (
+                        <p className="font-semibold text-amber-800">
+                          İzin süresini kontrol edin.
+                        </p>
+                      )}
+                      <p>
+                        {writing
+                          ? n === "tiktok"
+                            ? "Gelen kutusu aktarımı"
+                            : "Yayın izni istendi"
+                          : "Okuma bağlantısı"}{" "}
+                        · Bugün {a.used}/{a.limit || "∞"} kontrol
+                      </p>
+                      <button
+                        className={secondary}
+                        onClick={() =>
+                          run({
+                            action: "checkNext",
+                            platform: k,
+                            target: info.profile,
+                          })
+                        }
+                      >
+                        Kontrol et
+                      </button>
+                    </>
+                  )}
+                  <div className="flex flex-wrap gap-4">
+                    <a
+                      href={"#connect-" + k}
+                      className="font-semibold text-blue-700"
+                    >
+                      {a ? "İzinleri yönet" : "Hesabı bağla"}
+                    </a>
+                    <a
+                      href={portals[n]}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-blue-700"
+                    >
+                      Platform ↗
+                    </a>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+          <p className="text-sm">
+            Kasa açık ve sekme görünürken bağlı profiller yaklaşık 6 saatte bir
+            kontrol edilir. API kullanımı ücretli olabilir. Facebook ve
+            Instagram aynı Meta bağlantısını kullanır. Yenileme izni verilirse
+            süre bitimine yakın veya paneli tekrar açtığınızda yenilenir.
+          </p>
+          <details className={card}>
+            <summary className="cursor-pointer font-semibold">
+              Günlük kontrol sınırları
+            </summary>
+            {["meta", "linkedin", "x", "tiktok", "youtube"].map((k) => (
+              <form
+                key={k}
+                className="my-2 flex flex-wrap items-center gap-3"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  run({
+                    action: "socialLimit",
+                    target: info.profile,
+                    platform: k,
+                    limit: Number(new FormData(e.currentTarget).get("limit")),
+                  });
+                }}
+              >
+                <label>
+                  {k === "meta" ? "Facebook ve Instagram" : channelNames[k]}{" "}
+                  <input
+                    className="w-24 rounded border p-2"
+                    type="number"
+                    min="0"
+                    max="1000000"
+                    name="limit"
+                    required
+                    defaultValue={
+                      accounts.find((a) => a.platform === k)?.limit || 0
+                    }
+                  />
+                </label>
+                <button className={secondary}>Kaydet</button>
+              </form>
+            ))}
+            0 sınırsız kontrol anlamına gelir.
+          </details>
+        </>
+      )}
+      {tab === 1 && (
+        <form
+          className={card + " space-y-4"}
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (
+              await run({
+                action: "socialPost",
+                post: {
+                  kind: "save",
+                  channel,
+                  text,
+                  planned: plan ? new Date(plan).getTime() : undefined,
+                  media: ["instagram", "tiktok"].includes(channel)
+                    ? media
+                    : undefined,
+                  title: channel === "youtube" ? title : undefined,
+                  visibility: channel === "youtube" ? privacy : undefined,
+                },
+              })
+            ) {
+              edit("");
+              name("");
+              attach("");
+              when("");
+              go(3);
+              filterBy("");
+            }
+          }}
+        >
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label>
+              Platform
+              <select
+                className={field}
+                value={channel}
+                onChange={(e) => {
+                  choose(e.target.value as Channel);
+                  attach("");
+                }}
+              >
+                {channels.map((n) => (
+                  <option key={n} value={n}>
+                    {channelNames[n]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Planlanan zaman · isteğe bağlı
+              <input
+                type="datetime-local"
+                className={field}
+                value={plan}
+                onChange={(e) => when(e.target.value)}
+              />
+            </label>
+          </div>
+          {channel === "youtube" && (
+            <>
+              <label>
+                Video başlığı
+                <input
+                  required
+                  maxLength={100}
+                  className={field}
+                  value={title}
+                  onChange={(e) => name(e.target.value)}
+                />
+              </label>
+              <label>
+                Görünürlük
+                <select
+                  value={privacy}
+                  className={field}
+                  onChange={(e) => visibility(e.target.value)}
+                >
+                  <option value="private">Gizli</option>
+                  <option value="unlisted">Liste dışı</option>
+                  <option value="public">Herkese açık</option>
+                </select>
+              </label>
+            </>
+          )}
+          <label className="block">
+            {channel === "tiktok"
+              ? "TikTok için metin notu · uygulamada yapıştırın"
+              : "Gönderi metni"}
+            <textarea
+              required
+              rows={5}
+              className={field}
+              maxLength={maxText[channel]}
+              value={text}
+              onChange={(e) => edit(e.target.value)}
+            />
+          </label>
+          <p>
+            {text.length} / {maxText[channel]} karakter
+          </p>
+          {["instagram", "tiktok"].includes(channel) && (
+            <label className="block">
+              {channel === "instagram"
+                ? "Herkese açık JPEG bağlantısı"
+                : "TikTok tarafından doğrulanmış alan adındaki video bağlantısı"}
+              <input
+                className={field}
+                type="url"
+                required
+                pattern="https://.*"
+                value={media}
+                onChange={(e) => attach(e.target.value)}
+              />
+            </label>
+          )}
+          <p>
+            Tarih eklemek paylaşımı başlatmaz. Onay kuyruğunda ayrıca zamanlama
+            onayı verin. Plan saatinde etkin profil, kasa ve tarayıcı sekmesi
+            açık ve görünür olmalıdır. 15 dakikadan fazla geciken içerik
+            gönderilmez. YouTube için dosya seçip elle yükleyin.
+          </p>
+          <button
+            className={primary}
+            disabled={!text.trim() || text.length > maxText[channel]}
+          >
+            Taslağı kaydet
+          </button>
+        </form>
+      )}
+      {tab >= 2 && tab <= 4 && (
+        <>
+          <select
+            aria-label="Platform filtresi"
+            className={field}
+            value={filter}
+            onChange={(e) => {
+              filterBy(e.target.value);
+              close();
+            }}
+          >
+            <option value="">Tüm platformlar</option>
+            {channels.map((n) => (
+              <option key={n} value={n}>
+                {channelNames[n]}
+              </option>
+            ))}
+          </select>
+          {tab === 2 && <SocialCalendar rows={rows} />}
+          {!rows.length && (
+            <p className={card}>
+              {tab === 2
+                ? "Zaman belirlediğiniz taslaklar burada listelenir."
+                : tab === 3
+                  ? "Onay bekleyen taslak yok."
+                  : "Bu profilde henüz gönderim yok."}
+            </p>
+          )}
+          {rows.map((p) => (
+            <article
+              id={"post-" + p.id}
+              key={p.id}
+              className={card + " space-y-3 break-words"}
+            >
+              <div className="flex flex-wrap justify-between gap-2">
+                <strong>
+                  {channelNames[p.channel]} · {p.destination || profile?.label}
+                </strong>
+                <span>{names[p.status]}</span>
+              </div>
+              <p>
+                {p.planned
+                  ? "Plan · " + date(p.planned)
+                  : "Kayıt · " + date(p.created)}{" "}
+                {p.approved && " · Onay " + date(p.approved)}
+              </p>
+              {p.title && (
+                <strong>
+                  {p.title} · {p.visibility}
+                </strong>
+              )}
+              <p className="whitespace-pre-wrap">{p.text}</p>
+              {p.media && (
+                <a
+                  href={p.media}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="block text-blue-700 underline"
+                >
+                  Medyayı incele · {p.media}
+                </a>
+              )}
+              {p.remote && <p>Platform kayıt numarası · {p.remote}</p>}
+              <div className="flex flex-wrap gap-2">
+                {p.status === "scheduled" && (
+                  <>
+                    <button
+                      className={secondary}
+                      onClick={() =>
+                        run({
+                          action: "socialPost",
+                          post: { kind: "cancel", id: p.id },
+                        })
+                      }
+                    >
+                      Planı iptal et
+                    </button>
+                    <span>
+                      {p.planned + 900000 < Date.now()
+                        ? "Süre geçti. İptal edip yeni zaman seçin."
+                        : "Plan saatinde bu profil ve sekme açık kalmalı."}
+                    </span>
+                  </>
+                )}
+                {p.status === "draft" && (
+                  <button
+                    className={primary}
+                    onClick={() => {
+                      close();
+                      select(p.id);
+                    }}
+                  >
+                    İncele ve onayla
+                  </button>
+                )}
+                <button
+                  className={secondary}
+                  onClick={() => {
+                    close();
+                    edit(p.text);
+                    attach(p.media || "");
+                    name(p.title || "");
+                    visibility(p.visibility || "private");
+                    choose(p.channel);
+                    when("");
+                    go(1);
+                  }}
+                >
+                  Kopyasını düzenle
+                </button>
+                <button
+                  className={secondary}
+                  onClick={() =>
+                    navigator.clipboard.writeText(p.text).then(
+                      () => show("Metin kopyalandı."),
+                      () => show("Panoya erişilemedi."),
+                    )
+                  }
+                >
+                  Metni kopyala
+                </button>
+                <button
+                  className="text-red-700"
+                  onClick={() => {
+                    if (
+                      confirm(
+                        "Yerel kayıt silinsin mi? Platformdaki yayın korunur.",
+                      )
+                    )
+                      run({
+                        action: "socialPost",
+                        post: { kind: "remove", id: p.id },
+                      });
+                  }}
+                >
+                  Kaydı sil
+                </button>
+              </div>
+              {active?.id === p.id && (
+                <div className="space-y-3 rounded-xl bg-blue-50 p-4">
+                  {!destinations.length ? (
+                    <a
+                      className="text-blue-800 underline"
+                      href={"#connect-" + platform(p.channel)}
+                    >
+                      Yayın iznini seçip hesabı bağlayın veya yeniden
+                      yetkilendirin
+                    </a>
+                  ) : (
+                    <>
+                      <label>
+                        Hedef hesap
+                        <select
+                          className={field}
+                          value={target}
+                          onChange={(e) => dest(e.target.value)}
+                        >
+                          <option value="">Hesabı seçin</option>
+                          {destinations.map((d) => (
+                            <option key={d.id} value={d.id}>
+                              {d.label} · {d.id}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      {p.channel === "youtube" && (
+                        <>
+                          <label>
+                            MP4 · en fazla 256 MB
+                            <input
+                              type="file"
+                              accept="video/mp4"
+                              className={field}
+                              onChange={(e) => setFile(e.target.files?.[0])}
+                            />
+                          </label>
+                          {preview && (
+                            <video
+                              controls
+                              className="max-h-64 max-w-full"
+                              src={preview}
+                            />
+                          )}
+                        </>
+                      )}
+                      <p>
+                        {p.channel === "tiktok"
+                          ? "Video TikTok gelen kutusuna aktarılır. Metni kopyalayıp TikTok’ta yayını tamamlayın."
+                          : p.channel === "youtube"
+                            ? "Yükleme hemen başlar. Sekmeyi kapatmayın. YouTube görünürlüğü ve işleme durumunu kontrol edin."
+                            : "Bu içerik hemen herkese açık yayınlanacak."}
+                      </p>
+                      <button
+                        disabled={
+                          !destination || (p.channel === "youtube" && !file)
+                        }
+                        className={primary}
+                        onClick={() => publish()}
+                      >
+                        {p.channel === "tiktok"
+                          ? "Onayla ve gelen kutusuna aktar"
+                          : p.channel === "youtube"
+                            ? "Onayla ve yükle"
+                            : "Onayla ve şimdi yayınla"}
+                      </button>
+                      {p.planned > Date.now() && p.channel !== "youtube" && (
+                        <div className="mt-3">
+                          <p>
+                            Plan saatinde bu profil, kasa ve sekme açık ve
+                            görünür olmalı. En fazla 15 dakika gecikmeyle
+                            gönderilir.
+                          </p>
+                          <button
+                            disabled={!destination}
+                            className={secondary}
+                            onClick={() => publish(true)}
+                          >
+                            Onayla ve zamanla · {date(p.planned)}
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  )}
+                  <button className={secondary} onClick={close}>
+                    Vazgeç
+                  </button>
+                </div>
+              )}
+            </article>
+          ))}
+        </>
+      )}
+      {tab === 6 && (
+        <div className={card + " space-y-3"}>
+          <h3 className="font-bold">Son etkileşimler</h3>
+          <p>
+            Meta için son 10 içerikten en fazla beşer yorum, YouTube için son 30
+            yorum ve X için son 30 bahsetme sorgulanır. API ücreti oluşabilir.
+            Özel mesajlar okunmaz.
+          </p>
+          <select
+            aria-label="Akış"
+            className={field}
+            value={feed}
+            onChange={(e) => {
+              setFeed(e.target.value);
+              setPage("");
+              saveRows(undefined);
+              search("");
+            }}
+          >
+            {["youtube", "facebook", "instagram", "x"].map((n) => (
+              <option key={n} value={n}>
+                {channelNames[n]}
+              </option>
+            ))}
+          </select>
+          {["instagram", "facebook"].includes(feed) && (
+            <select
+              className={field}
+              aria-label="Sayfa"
+              value={page}
+              onChange={(e) => {
+                setPage(e.target.value);
+                saveRows(undefined);
+              }}
+            >
+              <option value="">Sayfa seçin</option>
+              {info.pages
+                ?.filter((p) => feed === "facebook" || p.instagramId)
+                .map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {feed === "facebook" ? p.name : p.instagram}
+                  </option>
+                ))}
+            </select>
+          )}
+          <button
+            className={primary}
+            disabled={
+              ["instagram", "facebook"].includes(feed)
+                ? !page || !info.metaComments
+                : !info.social?.[feed]?.subject
+            }
+            onClick={async () => {
+              wait(true);
+              show("");
+              saveRows(undefined);
+              try {
+                saveRows(
+                  (
+                    await client.call({
+                      action: "socialInbox",
+                      feed,
+                      pageId: page || undefined,
+                    })
+                  ).inbox,
+                );
+              } catch (e) {
+                show(e.message);
+              } finally {
+                wait(false);
+              }
+            }}
+          >
+            Akışı getir
+          </button>
+          <p>
+            Seçim etkin değilse bağlantıyı doğrulayın. Meta için yorum izni
+            gereklidir. LinkedIn ve TikTok etkileşimlerini platformlarından
+            yönetebilirsiniz.
+          </p>
+          {rowsInbox && (
+            <>
+              <input
+                placeholder="İsim veya metin ara"
+                className={field}
+                value={query}
+                onChange={(e) => search(e.target.value)}
+              />
+              {!rowsInbox.length && <p>Sonuç yok.</p>}
+              {rowsInbox
+                .filter((r) =>
+                  (r.author + " " + r.text)
+                    .toLocaleLowerCase("tr")
+                    .includes(query.toLocaleLowerCase("tr")),
+                )
+                .map((r, i) => (
+                  <article key={i} className="border-t py-2 break-words">
+                    <strong>{r.author}</strong> <span>{r.time}</span>
+                    <p>{r.text}</p>
+                  </article>
+                ))}
+            </>
+          )}
+        </div>
+      )}
+      {tab === 5 && (
+        <div className={card}>
+          <h3 className="font-bold">Bu profilin kayıtları</h3>
+          {channels.map((n) => (
+            <div className="border-b py-3" key={n}>
+              <strong>{channelNames[n]}</strong>
+              <p>
+                {
+                  posts.filter((p) => p.channel === n && p.status === "draft")
+                    .length
+                }{" "}
+                taslak ·{" "}
+                {
+                  posts.filter(
+                    (p) => p.channel === n && p.status === "published",
+                  ).length
+                }{" "}
+                doğrulanmış yayın ·{" "}
+                {
+                  posts.filter(
+                    (p) =>
+                      p.channel === n &&
+                      ["inbox", "uploaded"].includes(p.status),
+                  ).length
+                }{" "}
+                aktarım
+              </p>
+              <p>
+                {accounts.find((a) => a.platform === n)?.metrics ||
+                  "Platform istatistiği alınmadı."}
+              </p>
+            </div>
+          ))}
+          <p className="mt-3">
+            Sayılar bu panelde tutulan kayıtlara dayanır. Aktarılan videoların
+            yayın durumunu platformdan doğrulayın.
+          </p>
+        </div>
+      )}
+    </fieldset>
+  );
+}

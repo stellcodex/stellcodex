@@ -6,8 +6,15 @@ export const networks = [
   "youtube",
   "tiktok",
 ] as const;
-type Network = (typeof networks)[number];
+export type Network = (typeof networks)[number];
 export type Account = {
+  publishing?: boolean;
+  checked?: number;
+  failed?: number;
+  subject?: string;
+  metrics?: string;
+  refreshExpires?: number;
+
   refresh?: string;
   client?: string;
   token: string;
@@ -15,6 +22,7 @@ export type Account = {
   expires: number;
 };
 export type Pending = {
+  publishing?: boolean;
   network: Network;
   state: string;
   verifier: string;
@@ -37,13 +45,13 @@ const providers = {
   x: [
     "https://x.com/i/oauth2/authorize",
     "https://api.x.com/2/oauth2/token",
-    "https://api.x.com/2/users/me",
+    "https://api.x.com/2/users/me?user.fields=public_metrics",
     "users.read tweet.read offline.access",
   ],
   youtube: [
     "https://accounts.google.com/o/oauth2/v2/auth",
     "https://oauth2.googleapis.com/token",
-    "https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",
+    "https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&mine=true",
     "https://www.googleapis.com/auth/youtube.readonly",
   ],
   tiktok: [
@@ -68,7 +76,20 @@ function credentials(n: Network) {
   if (!id || !secret) throw Error("Missing OAuth client");
   return { id, secret };
 }
-export function begin(network: Network, redirect: string, app?: OAuthApp) {
+const writing = {
+  drive: "",
+  x: "tweet.write",
+  youtube: "https://www.googleapis.com/auth/youtube.upload",
+  linkedin: "w_member_social",
+  tiktok: "video.upload",
+};
+export function begin(
+  network: Network,
+  redirect: string,
+  app?: OAuthApp,
+  publishing = false,
+) {
+  publishing = publishing && network !== "drive";
   const { id } = app ?? credentials(network);
   const [authorize, , , scope] = providers[network];
   const state = randomBytes(32).toString("hex"),
@@ -77,7 +98,9 @@ export function begin(network: Network, redirect: string, app?: OAuthApp) {
     [network === "tiktok" ? "client_key" : "client_id"]: id,
     redirect_uri: redirect,
     response_type: "code",
-    scope,
+    scope: publishing
+      ? scope + (network === "tiktok" ? "," : " ") + writing[network]
+      : scope,
     state,
   });
   if (network === "drive" || network === "youtube" || network === "x") {
@@ -94,6 +117,7 @@ export function begin(network: Network, redirect: string, app?: OAuthApp) {
   return {
     url: authorize + "?" + query,
     pending: {
+      publishing,
       network,
       state,
       verifier,
@@ -116,6 +140,7 @@ export async function identity(
   network: Network,
   token: string,
   request = fetch,
+  account?: Account,
 ) {
   const data = await read(
     providers[network][2],
@@ -144,6 +169,45 @@ export async function identity(
           : data.data?.user?.display_name;
   if (typeof label !== "string" || !label.trim())
     throw Error("Missing identity");
+  if (account) {
+    const subject =
+      network === "x"
+        ? data.data?.id
+        : network === "youtube"
+          ? data.items?.[0]?.id
+          : network === "linkedin"
+            ? data.sub
+            : data.data?.user?.open_id;
+    if (typeof subject === "string" && subject) {
+      if (account.subject && account.subject !== subject)
+        throw Error("Different identity");
+      account.subject = subject;
+    }
+    const stats =
+      network === "x" ? data.data?.public_metrics : data.items?.[0]?.statistics;
+    if (stats) {
+      account.metrics = (
+        network === "x"
+          ? [
+              ["Takipçi", stats.followers_count],
+              ["Gönderi", stats.tweet_count],
+            ]
+          : [
+              [
+                "Abone",
+                stats.hiddenSubscriberCount ? undefined : stats.subscriberCount,
+              ],
+              ["Video", stats.videoCount],
+              ["Görüntüleme", stats.viewCount],
+            ]
+      )
+        .filter(([, value]) => value != null && Number.isFinite(Number(value)))
+        .map(
+          ([name, value]) => name + " " + Number(value).toLocaleString("tr-TR"),
+        )
+        .join(" · ");
+    }
+  }
   return label.slice(0, 150);
 }
 export async function finish(
@@ -162,7 +226,16 @@ export async function finish(
   if (network === "x" || network === "youtube" || network === "drive")
     body.set("code_verifier", verifier);
   const grant = await exchangeToken(network, body, { id, secret }, request);
-  return { ...grant, label: await identity(network, grant.token, request) };
+  const account: Account = {
+    ...grant,
+    label: "",
+    checked: Date.now(),
+    publishing:
+      !!p.publishing &&
+      (!grant.scope || grant.scope.split(/[ ,]+/).includes(writing[network])),
+  };
+  account.label = await identity(network, grant.token, request, account);
+  return account;
 }
 async function exchangeToken(
   network: Network,
@@ -192,22 +265,33 @@ async function exchangeToken(
     throw Error("Invalid grant");
   return {
     token,
+    scope: typeof result.scope === "string" ? result.scope : undefined,
     expires: Date.now() + ttl * 1000,
     client: id,
+    refreshExpires:
+      Number(result.refresh_expires_in ?? result.refresh_token_expires_in) > 0
+        ? Date.now() +
+          Number(result.refresh_expires_in ?? result.refresh_token_expires_in) *
+            1000
+        : undefined,
     refresh:
       typeof result.refresh_token === "string"
         ? result.refresh_token
         : undefined,
   };
 }
-export async function checkIdentity(
+export async function renewAccess(
   network: Network,
   account: Account,
   app: OAuthApp | undefined,
   persist: () => Promise<void>,
   request = fetch,
 ) {
-  if (account.expires <= Date.now() + 60000 && account.refresh) {
+  if (
+    account.expires <= Date.now() + 600000 &&
+    account.refresh &&
+    (!account.refreshExpires || account.refreshExpires > Date.now())
+  ) {
     const client = app ?? credentials(network);
     if (account.client !== client.id) throw Error("Client changed");
     const grant = await exchangeToken(
@@ -221,10 +305,26 @@ export async function checkIdentity(
     );
     Object.assign(account, {
       ...grant,
+      publishing:
+        !!account.publishing &&
+        (!grant.scope || grant.scope.split(/[ ,]+/).includes(writing[network])),
       refresh: grant.refresh || account.refresh,
+      refreshExpires: grant.refreshExpires ?? account.refreshExpires,
     });
     await persist();
   }
   if (account.expires <= Date.now()) throw Error("Expired");
-  return identity(network, account.token, request);
+}
+export async function checkIdentity(
+  network: Network,
+  account: Account,
+  app: OAuthApp | undefined,
+  persist: () => Promise<void>,
+  request = fetch,
+) {
+  await renewAccess(network, account, app, persist, request);
+  const label = await identity(network, account.token, request, account);
+  account.checked = Date.now();
+  delete account.failed;
+  return label;
 }

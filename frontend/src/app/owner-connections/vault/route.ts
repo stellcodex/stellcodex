@@ -1,3 +1,5 @@
+import { readInbox } from "@/server/socialInbox";
+import { postInput, processPost } from "@/server/socialPublish";
 import { vendors } from "@/lib/admin/infrastructure";
 import { inspectAccount } from "@/server/infrastructure";
 import { archive } from "@/server/chatArchive";
@@ -56,6 +58,9 @@ const schema = z
       "infraRemove",
       "infraCheck",
       "checkNext",
+      "socialMaintain",
+      "socialPost",
+      "socialInbox",
       "socialLimit",
       "resetVault",
       "versions",
@@ -79,6 +84,11 @@ const schema = z
       "refresh",
       "disconnect",
     ]),
+    post: postInput.optional(),
+    comments: z.boolean().optional(),
+    feed: z.enum(["youtube", "x", "instagram", "facebook"]).optional(),
+    pageId: z.string().regex(/^\d+$/).optional(),
+    publishing: z.boolean().optional(),
     network: z.enum(networks).optional(),
     application: z
       .object({
@@ -227,7 +237,12 @@ export async function POST(req: Request) {
       .then(() => JSON.parse(text))
       .catch(() => null),
   );
-  if (text.length > 120000 && parsed.success && parsed.data.action !== "tool")
+  if (
+    text.length > 120000 &&
+    parsed.success &&
+    parsed.data.action !== "tool" &&
+    !(parsed.data.action === "socialPost" && parsed.data.post?.kind === "chunk")
+  )
     return fail("İstek çok büyük.", 413);
   if (!parsed.success) return fail("Alanları kontrol edin.", 422);
   const {
@@ -584,6 +599,7 @@ export async function POST(req: Request) {
         break;
       }
       case "socialLimit":
+      case "socialMaintain":
       case "checkNext": {
         const { platform, limit, target } = parsed.data;
         if (!platform) return fail("Platform seçin.");
@@ -595,9 +611,13 @@ export async function POST(req: Request) {
           break;
         }
         const options = store.profiles
+          .filter((p) => !target || p.id === target)
           .map((p) => ({
             p,
-            renewable: platform !== "meta" && !!p.social?.[platform]?.refresh,
+            renewable:
+              platform !== "meta" &&
+              !!p.social?.[platform]?.refresh &&
+              (p.social[platform].refreshExpires ?? Infinity) > Date.now(),
             expires:
               (platform === "meta" ? p.meta : p.social?.[platform])?.expires ??
               0,
@@ -616,13 +636,28 @@ export async function POST(req: Request) {
             "Geçerli izin ve kullanılabilir günlük sınır bulunamadı.",
           );
         const { p, meter } = choice;
+        const account = platform === "meta" ? p.meta : p.social?.[platform];
+        if (action === "socialMaintain") {
+          const due = choice.renewable && choice.expires <= Date.now() + 600000;
+          if (
+            platform === "drive" ||
+            (!due && Date.now() - (account.checked ?? 0) < 21600000) ||
+            Date.now() - (account.failed ?? 0) < 1800000
+          )
+            return json(overview(store, vault));
+        }
         meter.day.requests++;
         meter.month.requests++;
         (p.readUsage ??= {})[platform] = meter;
         await write();
         try {
-          if (platform === "meta") p.meta.pages = await pages(p.meta.token);
-          else
+          if (platform === "meta") {
+            const fresh = await pages(p.meta.token);
+            if (!fresh.length) throw Error("No pages");
+            p.meta.pages = fresh;
+            p.meta.checked = Date.now();
+            delete p.meta.failed;
+          } else
             p.social[platform].label = await checkIdentity(
               platform,
               p.social[platform],
@@ -630,6 +665,8 @@ export async function POST(req: Request) {
               write,
             );
         } catch {
+          account.failed = Date.now();
+          await write();
           return json({
             ...overview(store, vault),
             notice: p.label + " doğrulanamadı. İzin ve kotayı kontrol edin.",
@@ -640,6 +677,30 @@ export async function POST(req: Request) {
           ...overview(store, vault),
           notice: p.label + " · " + platform + " doğrulandı.",
         });
+      }
+      case "socialInbox": {
+        if (!parsed.data.feed) return fail("Platform seçin.");
+        try {
+          const inbox = await readInbox(
+            store,
+            vault,
+            parsed.data.feed,
+            parsed.data.pageId,
+            write,
+          );
+          return json({ ...overview(store, vault), inbox });
+        } catch {
+          return fail(
+            "Akış okunamadı. Hesap, izin ve günlük sınırı kontrol edin.",
+            422,
+          );
+        }
+      }
+      case "socialPost": {
+        const input = parsed.data.post;
+        if (!input) return fail("İşlem eksik.");
+        const result = await processPost(store, vault, input, write);
+        return json({ ...overview(store, vault), ...result });
       }
       case "tool": {
         const { target, tool } = parsed.data;
@@ -766,7 +827,12 @@ export async function POST(req: Request) {
               appFor(store, network)
             )
               (store.apps ??= {}).drive = appFor(store, network);
-            result = begin(network, redirect, appFor(store, network));
+            result = begin(
+              network,
+              redirect,
+              appFor(store, network),
+              parsed.data.publishing,
+            );
           } catch {
             return fail(
               "Sunucuda " + network + " OAuth uygulama bilgileri eksik.",
@@ -806,12 +872,24 @@ export async function POST(req: Request) {
           )
             return fail("Yetkilendirmeyi yeniden başlatın.", 409);
           try {
-            accounts[network] = await finish(
+            const confirmed = await finish(
               pending,
               code,
               fetch,
               appFor(store, network),
             );
+            if (
+              !confirmed.refresh &&
+              current?.refresh &&
+              current.subject &&
+              current.subject === confirmed.subject &&
+              current.client === confirmed.client &&
+              !!current.publishing === !!confirmed.publishing
+            ) {
+              confirmed.refresh = current.refresh;
+              confirmed.refreshExpires = current.refreshExpires;
+            }
+            accounts[network] = confirmed;
           } catch {
             return fail(
               "Hesap doğrulanamadı. Uygulama izinlerini kontrol edin.",
@@ -850,7 +928,8 @@ export async function POST(req: Request) {
           Object.keys(vault.keys).length ||
           vault.app ||
           Object.keys(vault.social ?? {}).length ||
-          vault.meta
+          vault.meta ||
+          vault.posts?.length
         )
           return fail(
             "Yalnızca boş ek hesapları silebilirsiniz. Önce bağlantıları kaldırın.",
@@ -931,10 +1010,21 @@ export async function POST(req: Request) {
       case "start": {
         if (!vault.app) return fail("Meta uygulaması gerekli.");
         const nonce = randomBytes(32).toString("hex");
-        vault.pending = { state: nonce, expires: Date.now() + 600000 };
+        vault.pending = {
+          comments: parsed.data.comments,
+          publishing: parsed.data.publishing,
+          state: nonce,
+          expires: Date.now() + 600000,
+        };
         await write();
         return json({
-          url: loginUrl(vault.app.id, nonce, redirect),
+          url: loginUrl(
+            vault.app.id,
+            nonce,
+            redirect,
+            parsed.data.publishing,
+            parsed.data.comments,
+          ),
           state: nonce,
         });
       }
@@ -942,7 +1032,11 @@ export async function POST(req: Request) {
         if (!state || !code || !vault.app || !validState(vault, state))
           return fail("Yetkilendirme geçersiz veya süresi doldu.", 409);
         try {
-          vault.meta = await exchange(vault.app, code, fetch, redirect);
+          vault.meta = {
+            ...(await exchange(vault.app, code, fetch, redirect)),
+            comments: vault.pending?.comments,
+            publishing: vault.pending?.publishing,
+          };
         } catch {
           return fail(
             "Meta bağlantısı kurulamadı. Uygulama bilgilerini, izinleri ve seçili Facebook Sayfasını kontrol edin.",
@@ -955,7 +1049,11 @@ export async function POST(req: Request) {
         if (!vault.meta || vault.meta.expires <= Date.now())
           return fail("Meta hesabını tekrar bağlayın.");
         try {
-          vault.meta.pages = await pages(vault.meta.token);
+          const fresh = await pages(vault.meta.token);
+          if (!fresh.length) throw Error("No pages");
+          vault.meta.pages = fresh;
+          vault.meta.checked = Date.now();
+          delete vault.meta.failed;
         } catch {
           return fail(
             "İzinleri kontrol edip Meta hesabını yeniden bağlayın.",
@@ -973,6 +1071,11 @@ export async function POST(req: Request) {
     if (action === "create") return opened(overview(store, vault));
     return json(overview(store, vault));
   } catch (e) {
+    if (action === "socialPost")
+      return fail(
+        "İşlem doğrulanamadı. Tekrar göndermeden önce platformu ve arşivi kontrol edin.",
+        409,
+      );
     if (conflict(e))
       return fail(
         action === "save"
