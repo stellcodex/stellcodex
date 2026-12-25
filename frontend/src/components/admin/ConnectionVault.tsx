@@ -7,6 +7,7 @@ import ServiceAccounts from "./ServiceAccounts";
 import AccountRouting from "./AccountRouting";
 import type { Entry } from "@/lib/admin/routing";
 type Summary = {
+  recovery?:import("@/lib/admin/social").Recovery[];
   posts?: Omit<import("@/lib/admin/social").Post, "upload">[];
   inbox?: { author: string; text: string; time: string }[];
   syncing?: { last: number; failed?: boolean; cursor: number };

@@ -24,6 +24,27 @@ const draftFields = z
   })
   .strict();
 export const postInput = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("recoverable"),
+      id: z.string().uuid(),
+      draft: draftFields.extend({
+        title: z.string().max(100).optional(),
+        text: z.string().max(5000),
+        media: z.string().max(2048).optional(),
+      }),
+      variants: z
+        .object({
+          x: z.string().max(5000).optional(),
+          linkedin: z.string().max(5000).optional(),
+          facebook: z.string().max(5000).optional(),
+        })
+        .strict(),
+    })
+    .strict(),
+  z
+    .object({ kind: z.literal("discardRecovery"), id: z.string().uuid() })
+    .strict(),
   draftFields.extend({ kind: z.literal("save") }),
   z
     .object({
@@ -298,6 +319,24 @@ export async function processPost(
   write: () => Promise<void>,
   request = fetch,
 ) {
+  if (input.kind === "recoverable" || input.kind === "discardRecovery") {
+    const rest = (p.recovery ?? []).filter((x) => x.id !== input.id);
+    if (input.kind === "recoverable")
+      rest.unshift({
+        id: input.id,
+        at: Date.now(),
+        draft: input.draft,
+        variants: input.variants,
+      });
+    p.recovery = rest.slice(0, 5);
+    await write();
+    return {
+      notice:
+        input.kind === "recoverable"
+          ? "Kurtarma kopyası kaydedildi."
+          : "Kurtarma kopyası kaldırıldı.",
+    };
+  }
   const posts = (p.posts ??= []);
   if (
     input.kind === "save" ||

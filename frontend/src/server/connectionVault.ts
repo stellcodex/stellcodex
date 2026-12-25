@@ -28,6 +28,7 @@ export type Vault = {
   monitor?: import("../lib/admin/listening").Monitor;
   syncing?: { last: number; failed?: boolean; cursor: number };
   interactions?: import("../lib/admin/listening").Interaction[];
+  recovery?:import("../lib/admin/social").Recovery[];
   posts?: import("../lib/admin/social").Post[];
   readUsage?: Partial<Record<Platform, Meter>>;
   readLimits?: Partial<Record<Platform, number>>;
@@ -231,6 +232,7 @@ export async function unseal<T = Store>(
 }
 export function summary(v: Vault) {
   return {
+    recovery:v.recovery,
     posts: (v.posts ?? []).map(({ upload, ...post }) => post),
     interactions: v.interactions,
     syncing: v.syncing,
