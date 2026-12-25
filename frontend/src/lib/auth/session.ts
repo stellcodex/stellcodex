@@ -64,12 +64,13 @@ export function isAuthenticatedSession(session: RawSessionState | null | undefin
   return Boolean(session?.authenticated && session.user);
 }
 
-export async function fetchSessionState(apiBase: string, cookieHeader: string | null | undefined): Promise<RawSessionState> {
+export async function fetchSessionState(apiBase: string, cookieHeader: string | null | undefined, signal?: AbortSignal): Promise<RawSessionState> {
   if (!cookieHeader?.trim()) return UNAUTHENTICATED_SESSION;
 
   try {
     const response = await fetch(`${apiBase}/auth/me`, {
       cache: "no-store",
+      ...(signal ? { signal } : {}),
       headers: {
         cookie: cookieHeader,
       },

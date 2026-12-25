@@ -1,4 +1,10 @@
-import { get, put, BlobPreconditionFailedError } from "@vercel/blob";
+import {
+  head,
+  BlobNotFoundError,
+  get,
+  put,
+  BlobPreconditionFailedError,
+} from "@vercel/blob";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { ids } from "@/lib/admin/connections";
@@ -68,8 +74,44 @@ function json(data: unknown, status = 200) {
   });
 }
 const fail = (error: string, status = 400) => json({ error }, status);
+// Bound read-only work even if an SDK ignores cancellation. Never retry writes.
+async function bounded<T>(
+  ms: number,
+  run: (signal: AbortSignal) => Promise<T>,
+) {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new DOMException("Deadline exceeded", "TimeoutError"));
+      controller.abort();
+    }, ms);
+  });
+  try {
+    return await Promise.race([run(controller.signal), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function unavailable(stage: string, error: unknown) {
+  const timeout = error instanceof Error && error.name === "TimeoutError";
+  console.warn("vault", stage, timeout ? "timeout" : "unavailable");
+  return fail(
+    timeout
+      ? "Kasa isteği zaman aşımına uğradı. Yeniden deneyin."
+      : "Kasa durumuna erişilemedi. Lütfen tekrar deneyin.",
+    503,
+  );
+}
+
 export async function POST(req: Request) {
-  const owner = await studioOwner(req);
+  let owner;
+  try {
+    owner = await bounded(5000, (signal) => studioOwner(req, signal));
+  } catch (error) {
+    return unavailable("session", error);
+  }
   if (!owner) return new Response(null, { status: 403 });
   const text = await req.text();
   if (text.length > 120000) return fail("İstek çok büyük.", 413);
@@ -93,33 +135,52 @@ export async function POST(req: Request) {
   } = parsed.data;
   const path = vaultPath(String(owner));
   try {
-    const item = await get(path, { access: "private", useCache: false });
     if (action === "status") {
-      await item?.stream?.cancel();
-      return json({ exists: !!item });
+      try {
+        await bounded(5000, (abortSignal) => head(path, { abortSignal }));
+        return json({ exists: true });
+      } catch (error) {
+        if (error instanceof BlobNotFoundError) return json({ exists: false });
+        return unavailable("metadata", error);
+      }
     }
     if (!password) return fail("Kasa parolası gerekiyor.");
+    let item;
+    try {
+      item = await bounded(10000, async (abortSignal) => {
+        const blob = await get(path, {
+          access: "private",
+          useCache: false,
+          abortSignal,
+        });
+        if (!blob) return null;
+        if (!blob.stream) throw Error("Missing vault stream");
+        const encrypted = await new Response(blob.stream).text();
+        if (!encrypted) throw Error("Empty vault");
+        return { encrypted, etag: blob.blob.etag };
+      });
+    } catch (error) {
+      return unavailable("read", error);
+    }
     if (action === "create" && item) return fail("Kasa zaten var.", 409);
     if (!item && action !== "create") return fail("Önce kasa oluşturun.", 404);
     let store: Store = { profiles: [] };
     if (item) {
       try {
-        store = await unseal(
-          path,
-          password,
-          await new Response(item.stream).text(),
-        );
+        store = await unseal(path, password, item.encrypted);
       } catch {
         return fail("Kasa açılamadı. Parolayı kontrol edin.", 403);
       }
     }
-    const write = async () =>
-      put(path, await seal(path, password, store), {
+    const write = async () => {
+      if (item && !item.etag) throw Error("Missing vault revision");
+      return put(path, await seal(path, password, store), {
         access: "private",
         addRandomSuffix: false,
         contentType: "text/plain",
-        ...(item ? { ifMatch: item.blob.etag } : { allowOverwrite: false }),
+        ...(item ? { ifMatch: item.etag } : { allowOverwrite: false }),
       });
+    };
     const { profile, label, reuseApp } = parsed.data;
     if (action === "create") addProfile(store, "Ana hesap");
     const vault =
