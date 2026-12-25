@@ -1,4 +1,5 @@
 "use client";
+import { SocialStudio, MediaEditor } from "./SocialStudio";
 import { WorkerPanel, ActivityReport } from "./SocialInsights";
 import Listening from "./Listening";
 import SocialCalendar from "./SocialCalendar";
@@ -48,6 +49,8 @@ const tabs = [
   "Birleşik kutu",
   "Marka ve rakip takibi",
   "Sistem sağlığı",
+  "Stell AI stüdyosu",
+  "Medya düzenleyici",
 ];
 const date = (n: number) =>
   new Date(n).toLocaleString("tr-TR", {
@@ -1157,6 +1160,10 @@ export default function SocialCenter({
       {(tab === 6 || tab === 7) && (
         <Listening client={client} watch={tab === 7} />
       )}
+      {tab === 9 && (
+        <SocialStudio client={client} transfer={(d) => loadDraft(d)} />
+      )}
+      {tab === 10 && <MediaEditor />}
       {tab === 8 && <WorkerPanel info={info} />}
       {tab === 5 && (
         <div className={card}>

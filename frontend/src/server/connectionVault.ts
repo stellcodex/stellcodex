@@ -24,6 +24,7 @@ import { periodCounters, type Policy, type Meter } from "../lib/admin/routing";
 import { entries } from "./usageRouting";
 type Platform = "meta" | Pending["network"];
 export type Vault = {
+  studioCalls?: {id:string;expires:number}[];
   monitor?: import("../lib/admin/listening").Monitor;
   syncing?: { last: number; failed?: boolean; cursor: number };
   interactions?: import("../lib/admin/listening").Interaction[];
