@@ -1,3 +1,4 @@
+import { finishRun } from "../lib/admin/socialHealth";
 import { workerState } from "./socialRuntime";
 import { queue } from "./socialQueue";
 import { processPost } from "./socialPublish";
@@ -35,9 +36,11 @@ export async function tick(id: string) {
   const log = store.background;
   log.last = now;
   log.next = wake;
+  let failures = 0;
   function record(task: string, ok: boolean, detail?: string) {
     const at = Date.now();
     if (ok) log.success = at;
+    else failures++;
     log.events = [{ at, task, ok, detail }, ...(log.events ?? [])].slice(0, 60);
   }
   if (next && next.post.planned <= now) {
@@ -52,6 +55,7 @@ export async function tick(id: string) {
       next.post.status = "blocked";
       (next.post.history ??= []).push({ at: now, action: result.error });
     }
+    finishRun(log, now, failures);
     await write();
     return;
   }
@@ -82,12 +86,15 @@ export async function tick(id: string) {
 
   const due = store.profiles
     .filter(
-      (p) => p.monitor?.enabled && now - (p.monitor.last || 0) >= 6 * 3600000,
+      (p) =>
+        p.monitor?.enabled &&
+        p.monitor.approvedAt &&
+        now - (p.monitor.last || 0) >= 6 * 3600000,
     )
     .sort((a, b) => (a.monitor.last || 0) - (b.monitor.last || 0))[0];
 
   const inbox = store.profiles
-    .filter((p) => p.syncing && now - p.syncing.last >= 1500000)
+    .filter((p) => p.syncing?.approvedAt && now - p.syncing.last >= 1500000)
     .sort((a, b) => a.syncing.last - b.syncing.last)[0];
   // Prefer the most overdue job so many monitors cannot starve inbox sync.
   if (
@@ -108,5 +115,6 @@ export async function tick(id: string) {
     );
   } else if (!log.events?.some((e) => e.at >= now))
     record("Kuyruk kontrolü", true);
+  finishRun(log, now, failures);
   await write();
 }

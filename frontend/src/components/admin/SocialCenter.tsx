@@ -133,56 +133,6 @@ export default function SocialCenter({
     return () => URL.revokeObjectURL(url);
   }, [file]);
   useEffect(() => {
-    const attempted = new Map<string, number>();
-    async function maintain() {
-      const { client, busy } = state.current;
-      if (document.visibilityState !== "visible" || busy || locked.current)
-        return;
-      const now = Date.now();
-      for (const p of client.info.identities)
-        for (const a of p.accounts) {
-          const key = p.id + a.platform;
-          if (
-            a.platform === "drive" ||
-            (!a.renewable && a.expires <= now) ||
-            (a.limit && a.used >= a.limit) ||
-            now - (a.failed ?? 0) < 1800000 ||
-            now - (attempted.get(key) ?? 0) < 600000
-          )
-            continue;
-          if (
-            !(a.renewable && a.expires <= now + 600000) &&
-            now - (a.checked ?? 0) < 21600000
-          )
-            continue;
-          attempted.set(key, now);
-          locked.current = true;
-          try {
-            await client.call({
-              action: "socialMaintain",
-              target: p.id,
-              platform: a.platform,
-            });
-          } catch {
-            show(
-              "Otomatik kontrol tamamlanamadı. Hesap izinlerini kontrol edin.",
-            );
-          } finally {
-            locked.current = false;
-          }
-          return;
-        }
-    }
-    const start = setTimeout(maintain, 1800),
-      interval = setInterval(maintain, 30000);
-    document.addEventListener("visibilitychange", maintain);
-    return () => {
-      clearTimeout(start);
-      clearInterval(interval);
-      document.removeEventListener("visibilitychange", maintain);
-    };
-  }, []);
-  useEffect(() => {
     const dispatched = new Set<string>();
     async function tick() {
       const { client, busy } = state.current;
@@ -219,6 +169,34 @@ export default function SocialCenter({
     const timer = setInterval(tick, 15000);
     return () => clearInterval(timer);
   }, []);
+  useEffect(() => {
+    if (!visible || !info.background || info.background.last) return;
+    let pending = false;
+    const started = Date.now();
+    const timer = setInterval(async () => {
+      if (Date.now() - started > 90000) {
+        clearInterval(timer);
+        return;
+      }
+      if (
+        pending ||
+        state.current.busy ||
+        document.visibilityState !== "visible"
+      )
+        return;
+      pending = true;
+      try {
+        const r = await state.current.client.call({ action: "selectProfile" });
+        if (!r.background || r.background.last) clearInterval(timer);
+      } catch {
+        clearInterval(timer);
+        show("Sunucu durumu okunamadı. Durumu yenileyin.");
+      } finally {
+        pending = false;
+      }
+    }, 20000);
+    return () => clearInterval(timer);
+  }, [visible, info.background?.since, info.background?.last]);
   const recoveryId = useRef<string>(undefined);
   const saved = useRef("");
   const copies = Object.entries(variants) as [Channel, string][];
@@ -471,9 +449,10 @@ export default function SocialCenter({
             className={secondary}
             onClick={() => {
               if (
-                !info.background ||
                 confirm(
-                  "Tüm profiller için sunucu durdurulsun ve bekleyen planlar taslağa dönsün mü?",
+                  info.background
+                    ? "Tüm profiller için sunucu durdurulsun ve bekleyen planlar taslağa dönsün mü?"
+                    : "Tüm profiller için sunucu başlatılsın mı? Daha önce onayladığınız kutu ve tarama görevleri devam eder. API ücreti oluşabilir.",
                 )
               )
                 run({ action: info.background ? "workerOff" : "workerOn" });
@@ -511,6 +490,47 @@ export default function SocialCenter({
       </div>
       {tab === 0 && (
         <>
+          <section className={card}>
+            <h3 className="font-bold">Tüm profillerde sosyal hesaplar</h3>
+            <p className="text-xs mb-3">
+              Kasa kayıtları gösterilir. Aynı hesap farklı profillerde yer
+              alabilir. Stell AI anahtarları bu sayılara dahil değildir.
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {info.identities.map((p) => {
+                const list = channels.flatMap((n) => {
+                  const count = p.accounts.find(
+                    (a) => a.platform === platform(n),
+                  )?.targets?.[n];
+                  return count ? [channelNames[n] + " × " + count] : [];
+                });
+                return (
+                  <button
+                    key={p.id}
+                    className="rounded-lg border p-2 text-left break-words disabled:bg-blue-50"
+                    disabled={p.id === info.profile}
+                    onClick={() => {
+                      if (
+                        !text.trim() ||
+                        confirm(
+                          "Profil değiştirilsin mi? Önce kurtarma kopyasının kaydedildiğini kontrol edin.",
+                        )
+                      )
+                        run({ action: "selectProfile", profile: p.id });
+                    }}
+                  >
+                    <strong>
+                      {p.label}
+                      {p.id === info.profile ? " · Etkin" : ""}
+                    </strong>
+                    <span className="block text-sm">
+                      {list.join(" · ") || "Sosyal hedef kaydı yok"}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             {channels.map((n) => {
               const k = platform(n),
@@ -591,7 +611,15 @@ export default function SocialCenter({
                       href={"#connect-" + k}
                       className="font-semibold text-blue-700"
                     >
-                      {a ? "İzinleri yönet" : "Hesabı bağla"}
+                      {a
+                        ? "İzinleri yönet"
+                        : (
+                              k === "meta"
+                                ? info.appId
+                                : info.available?.includes(k)
+                            )
+                          ? "Hesabı bağla"
+                          : "Uygulama kurulumuna git"}
                     </a>
                     <a
                       href={portals[n]}
@@ -608,11 +636,10 @@ export default function SocialCenter({
           </div>
           <p className="text-sm">
             Sunucu etkinse yenileme izinleri tarayıcıdan bağımsız kullanılır.
-            Açık panelde profil bilgileri ayrıca yaklaşık 6 saatte bir kontrol
-            edilir. API kullanımı ücretli olabilir. Facebook ve Instagram aynı
-            Meta bağlantısını kullanır. Yenileme izni verilirse erişim
-            gerektiğinde yenilenir. İzin iptali veya süre sonu yeni onay
-            gerektirebilir.
+            Bağlantı kontrolü için “Kontrol et”i seçip isteği onaylayın. API
+            kullanımı ücretli olabilir. Facebook ve Instagram aynı Meta
+            bağlantısını kullanır. Yenileme izni verilirse erişim gerektiğinde
+            yenilenir. İzin iptali veya süre sonu yeni onay gerektirebilir.
           </p>
           <details className={card}>
             <summary className="cursor-pointer font-semibold">

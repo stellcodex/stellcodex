@@ -8,7 +8,12 @@ import {
 import { register, unregister, queue } from "@/server/socialQueue";
 import { listenInput, listenAction } from "@/server/socialListening";
 import { readInbox } from "@/server/socialInbox";
-import { postInput, processPost, revoke, conflicts } from "@/server/socialPublish";
+import {
+  postInput,
+  processPost,
+  revoke,
+  conflicts,
+} from "@/server/socialPublish";
 import { vendors } from "@/lib/admin/infrastructure";
 import { inspectAccount } from "@/server/infrastructure";
 import { archive } from "@/server/chatArchive";
@@ -34,6 +39,7 @@ import { ids } from "@/lib/admin/connections";
 import { studioOwner } from "@/lib/server/studioOwner";
 import { device, remember, restore, forget } from "@/server/deviceSession";
 import { routeChat } from "@/server/usageRouting";
+import { readNotice } from "@/lib/admin/socialHealth";
 import { compose, studioInput } from "@/server/socialStudio";
 import { tasks, type Task, periodCounters } from "@/lib/admin/routing";
 import { connect, input, model as modelId } from "@/server/ownerConnections";
@@ -96,6 +102,7 @@ const schema = z
       "refresh",
       "disconnect",
     ]),
+    readApproved: z.literal(true).optional(),
     listen: listenInput.optional(),
     studio: studioInput.optional(),
     post: postInput.optional(),
@@ -272,6 +279,11 @@ export async function POST(req: Request) {
     state,
     code,
   } = parsed.data;
+  if (
+    action === "socialMaintain" ||
+    (readNotice(parsed.data) && parsed.data.readApproved !== true)
+  )
+    return fail("Sağlayıcı okuması için açık onay gerekli.", 403);
   const origin = new URL(req.url).origin;
   const redirect = origin + "/owner-connections/callback";
   if (
@@ -415,22 +427,6 @@ export async function POST(req: Request) {
         ? store.profiles[0]
         : store.profiles.find((p) => p.id === profile);
     if (!vault) return fail("Hesap bulunamadı. Kasayı yeniden açın.", 409);
-    if (
-      (action === "resume" || action === "unlock") &&
-      !store.paused &&
-      !store.background &&
-      ready() &&
-      store.profiles.some(
-        (p) => p.meta || Object.keys(p.social ?? {}).some((n) => n !== "drive"),
-      )
-    ) {
-      try {
-        await enable();
-        await write();
-      } catch {
-        delete store.background;
-      }
-    }
     if (action === "refresh" || action === "socialCheck") {
       const network = action === "refresh" ? "meta" : parsed.data.network;
       if (!network) return fail("Platform seçin.");
@@ -584,7 +580,6 @@ export async function POST(req: Request) {
         break;
       }
       case "socialLimit":
-      case "socialMaintain":
       case "checkNext": {
         const { platform, limit, target } = parsed.data;
         if (!platform) return fail("Platform seçin.");
@@ -622,15 +617,6 @@ export async function POST(req: Request) {
           );
         const { p, meter } = choice;
         const account = platform === "meta" ? p.meta : p.social?.[platform];
-        if (action === "socialMaintain") {
-          const due = choice.renewable && choice.expires <= Date.now() + 600000;
-          if (
-            platform === "drive" ||
-            (!due && Date.now() - (account.checked ?? 0) < 21600000) ||
-            Date.now() - (account.failed ?? 0) < 1800000
-          )
-            return json(overview(store, vault));
-        }
         meter.day.requests++;
         meter.month.requests++;
         (p.readUsage ??= {})[platform] = meter;
@@ -979,6 +965,10 @@ export async function POST(req: Request) {
           vault.app ||
           Object.keys(vault.social ?? {}).length ||
           vault.meta ||
+          vault.recovery?.length ||
+          vault.interactions?.length ||
+          vault.monitor ||
+          vault.syncing ||
           vault.posts?.length
         )
           return fail(
@@ -1127,17 +1117,6 @@ export async function POST(req: Request) {
         delete vault.pending;
         delete vault.app;
         break;
-    }
-    if (
-      (action === "finish" ||
-        (action === "socialFinish" && parsed.data.network !== "drive")) &&
-      !store.paused &&
-      !store.background &&
-      ready()
-    ) {
-      try {
-        await enable();
-      } catch {}
     }
     await write();
     if (action === "create") return opened(overview(store, vault));

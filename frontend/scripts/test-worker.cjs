@@ -107,6 +107,14 @@ const { sentiment } = require("../src/lib/admin/listening");
   );
   assert.equal(full.profiles[0].posts[0].status, "published");
   assert.equal(full.background.events.length, 2);
+  assert.equal(
+    full.background.slots.reduce((n, s) => n + s.runs, 0),
+    2,
+  );
+  assert.equal(
+    full.background.slots.reduce((n, s) => n + s.failures, 0),
+    1,
+  );
   assert.deepEqual(
     full.background.events.map((e) => e.ok),
     [true, false],
