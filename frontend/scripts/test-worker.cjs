@@ -114,13 +114,39 @@ const { sentiment } = require("../src/lib/admin/listening");
   p.interactions = [
     { account: "person", id: "x:person:public:123", source: "x", text: "test" },
   ];
+  const { listenInput } = require("../src/server/socialListening");
+  for (const flag of ["read", "priority", "archived"]) {
+    const mark = { kind: "mark", id: p.interactions[0].id, flag, value: true };
+    assert(!listenInput.safeParse({ ...mark, flag: "answer" }).success);
+    assert(
+      (await listenAction(store, { interactions: [] }, mark, async () => {}))
+        .error,
+    );
+    await listenAction(store, p, listenInput.parse(mark), async () => {});
+    assert.equal(p.interactions[0][flag], true);
+    await listenAction(store, p, { ...mark, value: false }, async () => {});
+    assert.equal(p.interactions[0][flag], false);
+  }
+  assert.equal(sent, 1);
   const reply = {
     kind: "reply",
     approved: true,
     text: "hello",
     id: p.interactions[0].id,
   };
+  assert(
+    (
+      await listenAction(
+        store,
+        p,
+        { ...reply, approved: false },
+        async () => {},
+      )
+    ).error,
+  );
+  assert.equal(sent, 1);
   await listenAction(store, p, reply, async () => {});
+  assert(p.interactions[0].answeredAt);
   await listenAction(store, p, reply, async () => {});
   assert.equal(sent, 2);
   console.log(

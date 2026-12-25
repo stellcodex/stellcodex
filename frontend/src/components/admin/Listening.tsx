@@ -1,7 +1,8 @@
 "use client";
 import { useState } from "react";
 import type { VaultClient } from "./ConnectionVault";
-import { sentiment, suggestion, type Interaction } from "@/lib/admin/listening";
+import { sentiment, suggestion, type Entry, type Interaction } from "@/lib/admin/listening";
+function isInteraction(row: Entry): row is Interaction { return "account" in row; }
 const button =
   "rounded-lg bg-blue-700 px-4 py-2 text-white font-semibold disabled:opacity-50";
 const field = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2";
@@ -72,6 +73,7 @@ export default function Listening({
     [page, pick] = useState(""),
     [feed, select] = useState("facebook"),
     [query, search] = useState(""),
+    [folder, openFolder] = useState("inbox"),
     [mode, filter] = useState("all");
   const meta = feed === "facebook" || feed === "instagram";
   const match = (t: string) =>
@@ -79,11 +81,17 @@ export default function Listening({
   const rows = (m?.rows ?? []).filter((row) =>
     match([row.author, row.text, row.topic].join(" ")),
   );
-  const interactions = (info.interactions ?? []).filter(
-    (r) =>
-      (mode === "all" || r.private === (mode === "dm")) &&
-      match(r.author + " " + r.text),
-  );
+  const interactions = (info.interactions ?? [])
+    .filter(
+      (r) =>
+        (folder === "archive" ? r.archived : !r.archived) &&
+        (folder !== "unread" || !r.read) &&
+        (folder !== "priority" || r.priority) &&
+        (folder !== "pending" || (!r.answer && !r.private)) &&
+        (mode === "all" || !!r.private === (mode === "dm")) &&
+        match(r.author + " " + r.text),
+    )
+    .sort((a, b) => Number(!!b.priority) - Number(!!a.priority));
   async function send(listen: object) {
     wait(true);
     show("");
@@ -305,10 +313,26 @@ export default function Listening({
             aria-label="Etkileşim türü"
             onChange={(e) => filter(e.target.value)}
           >
-            <option value="all">Tümü</option>
+            <option value="all">Tüm etkileşim türleri</option>
             <option value="dm">Özel mesajlar</option>
             <option value="public">Herkese açık etkileşimler</option>
           </select>
+          <select
+            className={field}
+            value={folder}
+            aria-label="Kutu görünümü"
+            onChange={(e) => openFolder(e.target.value)}
+          >
+            <option value="inbox">Gelen kutusu</option>
+            <option value="unread">Okunmamış</option>
+            <option value="priority">Öncelikli</option>
+            <option value="pending">Yanıt bekleyen yorumlar</option>
+            <option value="archive">Arşiv</option>
+          </select>
+          <p className="text-xs">
+            Okundu, öncelik ve arşiv yalnızca StellCodex içinde geçerlidir.
+            Arşiv de son 100 kayıt sınırına dahildir.
+          </p>
         </>
       )}
       <p role="status" className="text-blue-800">
@@ -370,6 +394,40 @@ export default function Listening({
             >
               İçeriği aç ↗
             </a>
+          )}
+          {!watch && isInteraction(row) && (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              {(["read", "priority", "archived"] as const).map((flag) => (
+                <button
+                  type="button"
+                  key={flag}
+                  className="rounded-lg border px-3 py-2 text-blue-800"
+                  aria-pressed={!!row[flag]}
+                  onClick={() =>
+                    send({ kind: "mark", id: row.id, flag, value: !row[flag] })
+                  }
+                >
+                  {flag === "read"
+                    ? row.read
+                      ? "Okunmadı işaretle"
+                      : "Okundu işaretle"
+                    : flag === "priority"
+                      ? row.priority
+                        ? "Önceliği kaldır"
+                        : "Öncelik ver"
+                      : row.archived
+                        ? "Gelen kutusuna taşı"
+                        : "Arşivle"}
+                </button>
+              ))}
+              {row.answeredAt && Date.parse(row.time) <= row.answeredAt && (
+                <span>
+                  Yanıt süresi ·{" "}
+                  {Math.ceil((row.answeredAt - Date.parse(row.time)) / 60000)}{" "}
+                  dk
+                </span>
+              )}
+            </div>
           )}
           {!watch &&
             !(row as Interaction).private &&
