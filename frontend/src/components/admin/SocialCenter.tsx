@@ -8,6 +8,8 @@ import type { VaultClient } from "./ConnectionVault";
 import {
   channels,
   channelNames,
+  profileOnly,
+  profileNetworks,
   chunkSize,
   maxText,
   type Channel,
@@ -37,7 +39,7 @@ const portals = {
   youtube: "https://studio.youtube.com/",
   tiktok: "https://www.tiktok.com/tiktokstudio",
 };
-const platform = (n: Channel) =>
+const platform = (n: (typeof profileNetworks)[number]) =>
   n === "instagram" || n === "facebook" ? "meta" : n;
 const tabs = [
   "Hesaplar",
@@ -498,11 +500,13 @@ export default function SocialCenter({
             </p>
             <div className="grid gap-2 sm:grid-cols-2">
               {info.identities.map((p) => {
-                const list = channels.flatMap((n) => {
+                const list = profileNetworks.flatMap((n) => {
                   const count = p.accounts.find(
                     (a) => a.platform === platform(n),
                   )?.targets?.[n];
-                  return count ? [channelNames[n] + " × " + count] : [];
+                  return count
+                    ? [{ ...channelNames, ...profileOnly }[n] + " × " + count]
+                    : [];
                 });
                 return (
                   <button
@@ -634,6 +638,56 @@ export default function SocialCenter({
               );
             })}
           </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {Object.entries(profileOnly).map(([network, name]) => {
+              const a = accounts.find((x) => x.platform === network);
+              return (
+                <article
+                  className={card + " space-y-2 break-words"}
+                  key={network}
+                >
+                  <h3 className="text-base font-bold">{name}</h3>
+                  <p>{a?.name || "Bağlı değil"} · Yalnızca hesap bilgisi</p>
+                  {a && (
+                    <>
+                      <p>
+                        {a.failed
+                          ? "Son kontrol başarısız"
+                          : a.expires <= Date.now()
+                            ? "Erişim süresi doldu"
+                            : a.checked
+                              ? "Son kontrol · " + date(a.checked)
+                              : "Kontrol bekleniyor"}
+                      </p>
+                      <p>{a.metrics || "Ek ölçüm bildirilmedi."}</p>
+                      <button
+                        className={secondary}
+                        onClick={() =>
+                          run({
+                            action: "checkNext",
+                            platform: network,
+                            target: info.profile,
+                          })
+                        }
+                      >
+                        Kontrol et
+                      </button>
+                    </>
+                  )}
+                  <a
+                    className="block font-semibold text-blue-700"
+                    href={"#connect-" + network}
+                  >
+                    {a
+                      ? "İzinleri yönet"
+                      : info.available?.includes(network)
+                        ? "Hesabı bağla"
+                        : "Uygulama kurulumuna git"}
+                  </a>
+                </article>
+              );
+            })}
+          </div>
           <p className="text-sm">
             Sunucu etkinse yenileme izinleri tarayıcıdan bağımsız kullanılır.
             Bağlantı kontrolü için “Kontrol et”i seçip isteği onaylayın. API
@@ -645,7 +699,15 @@ export default function SocialCenter({
             <summary className="cursor-pointer font-semibold">
               Günlük kontrol sınırları
             </summary>
-            {["meta", "linkedin", "x", "tiktok", "youtube"].map((k) => (
+            {[
+              "meta",
+              "linkedin",
+              "x",
+              "tiktok",
+              "youtube",
+              "business",
+              "pinterest",
+            ].map((k) => (
               <form
                 key={k}
                 className="my-2 flex flex-wrap items-center gap-3"
@@ -660,7 +722,9 @@ export default function SocialCenter({
                 }}
               >
                 <label>
-                  {k === "meta" ? "Facebook ve Instagram" : channelNames[k]}{" "}
+                  {k === "meta"
+                    ? "Facebook ve Instagram"
+                    : { ...channelNames, ...profileOnly }[k]}{" "}
                   <input
                     className="w-24 rounded border p-2"
                     type="number"

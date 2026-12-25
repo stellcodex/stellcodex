@@ -1,6 +1,8 @@
 import { randomBytes, createHash } from "node:crypto";
 export const networks = [
   "drive",
+  "pinterest",
+  "business",
   "linkedin",
   "x",
   "youtube",
@@ -32,6 +34,18 @@ export type Pending = {
   expires: number;
 };
 const providers = {
+  pinterest: [
+    "https://www.pinterest.com/oauth/",
+    "https://api.pinterest.com/v5/oauth/token",
+    "https://api.pinterest.com/v5/user_account",
+    "user_accounts:read",
+  ],
+  business: [
+    "https://accounts.google.com/o/oauth2/v2/auth",
+    "https://oauth2.googleapis.com/token",
+    "https://mybusinessaccountmanagement.googleapis.com/v1/accounts?pageSize=20",
+    "https://www.googleapis.com/auth/business.manage",
+  ],
   drive: [
     "https://accounts.google.com/o/oauth2/v2/auth",
     "https://oauth2.googleapis.com/token",
@@ -79,6 +93,8 @@ function credentials(n: Network) {
   return { id, secret };
 }
 const writing = {
+  business: "",
+  pinterest: "",
   drive: "",
   x: "tweet.write",
   youtube: "https://www.googleapis.com/auth/youtube.upload",
@@ -92,7 +108,8 @@ export function begin(
   publishing = false,
   engage = false,
 ) {
-  publishing = publishing && network !== "drive";
+  publishing = publishing && !!writing[network];
+  engage = engage && (network === "youtube" || network === "x");
   const { id } = app ?? credentials(network);
   const [authorize, , , scope] = providers[network];
   const state = randomBytes(32).toString("hex"),
@@ -115,14 +132,19 @@ export function begin(
           ? "dm.read"
           : "https://www.googleapis.com/auth/youtube.force-ssl"),
     );
-  if (network === "drive" || network === "youtube" || network === "x") {
+  if (
+    network === "business" ||
+    network === "drive" ||
+    network === "youtube" ||
+    network === "x"
+  ) {
     query.set("code_challenge_method", "S256");
     query.set(
       "code_challenge",
       createHash("sha256").update(verifier).digest("base64url"),
     );
   }
-  if (network === "youtube" || network === "drive") {
+  if (network === "business" || network === "youtube" || network === "drive") {
     query.set("access_type", "offline");
     query.set("prompt", "consent select_account");
   }
@@ -160,6 +182,43 @@ export async function identity(
     { headers: { Authorization: "Bearer " + token } },
     request,
   );
+  if (network === "business" || network === "pinterest") {
+    const google = network === "business";
+    const list = google && Array.isArray(data.accounts) ? data.accounts : [];
+    const selected = google
+      ? account?.subject
+        ? list.find((v: { name: string }) => v?.name === account.subject)
+        : list[0]
+      : data;
+    const label = google ? selected?.accountName : selected?.username;
+    const subject = google ? selected?.name : selected?.id;
+    if (
+      typeof label !== "string" ||
+      !label.trim() ||
+      typeof subject !== "string" ||
+      !subject ||
+      (google && !/^accounts\/\d+$/.test(subject)) ||
+      (account?.subject && account.subject !== subject)
+    )
+      throw Error("Account identity unavailable");
+    if (account) {
+      account.subject = subject;
+      account.metrics = google
+        ? "İlk sayfadaki hesap sayısı · " + list.length
+        : [
+            ["Takipçi", data.follower_count],
+            ["Pano", data.board_count],
+            ["Pin", data.pin_count],
+          ]
+            .filter(
+              ([, v]) =>
+                typeof v === "number" && Number.isSafeInteger(v) && v >= 0,
+            )
+            .map(([key, value]) => key + " " + value.toLocaleString("tr-TR"))
+            .join(" · ");
+    }
+    return label.slice(0, 150);
+  }
   if (network === "drive" && typeof data.user?.displayName === "string") {
     const gb = (x: string) =>
       (Number(x) / 1e9).toLocaleString("tr-TR", { maximumFractionDigits: 2 }) +
@@ -236,7 +295,12 @@ export async function finish(
     code,
     redirect_uri: redirect,
   });
-  if (network === "x" || network === "youtube" || network === "drive")
+  if (
+    network === "business" ||
+    network === "x" ||
+    network === "youtube" ||
+    network === "drive"
+  )
     body.set("code_verifier", verifier);
   const grant = await exchangeToken(network, body, { id, secret }, request);
   const account: Account = {
@@ -269,7 +333,7 @@ async function exchangeToken(
   const headers: Record<string, string> = {
     "Content-Type": "application/x-www-form-urlencoded",
   };
-  if (network === "x")
+  if (network === "x" || network === "pinterest")
     headers.Authorization =
       "Basic " + Buffer.from(id + ":" + secret).toString("base64");
   else {
