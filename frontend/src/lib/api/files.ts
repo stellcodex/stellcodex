@@ -47,6 +47,24 @@ export async function getFileManifest(fileId: string) {
   });
 }
 
+async function packStep(file: File) {
+  if (typeof CompressionStream !== "undefined" && typeof file.stream === "function") {
+    return new Response(file.stream().pipeThrough(new CompressionStream("gzip"))).blob();
+  }
+  // Older mobile browsers can compress in slices without reading the whole model.
+  const { Gzip } = await import("fflate");
+  const parts: ArrayBuffer[] = [];
+  const gzip = new Gzip({ level: 3 }, (chunk) => {
+    parts.push(new Uint8Array(chunk).buffer);
+  });
+  const size = 256 * 1024;
+  for (let pos = 0; pos < file.size; pos += size) {
+    const bytes = await file.slice(pos, pos + size).arrayBuffer();
+    gzip.push(new Uint8Array(bytes), pos + size >= file.size);
+  }
+  return new Blob(parts, { type: "application/gzip" });
+}
+
 export async function uploadFile(
   file: File,
   options?: {
@@ -59,7 +77,7 @@ export async function uploadFile(
   if (!step && file.size > 20 * 1024 * 1024) throw new Error("Dosya sınırı 20 MiB.");
   if (step && file.size > 8 * 1024 * 1024) {
     if (file.size > 128 * 1024 * 1024) throw new Error("STEP dosyası en fazla 128 MiB olabilir.");
-    const packed = await new Response(file.stream().pipeThrough(new CompressionStream("gzip"))).blob();
+    const packed = await packStep(file);
     if (packed.size > 20 * 1024 * 1024) throw new Error("Sıkıştırılmış STEP 20 MiB sınırını aşıyor.");
     formData.append("upload", packed, file.name);
     formData.append("step_gzip", "true");
@@ -73,7 +91,7 @@ export async function uploadFile(
   }
   if (options?.projectId) formData.append("projectId", options.projectId);
 
-  const send = (): Promise<{ file_id: string; viewerReady: boolean }> => new Promise((resolve, reject) => {
+  return new Promise<{ file_id: string; viewerReady: boolean; processing?: boolean }>((resolve, reject) => {
     const request = new XMLHttpRequest();
     request.open("POST", `${getApiBase()}/files/upload`);
     request.withCredentials = true;
@@ -89,15 +107,6 @@ export async function uploadFile(
     request.ontimeout = () => reject(new Error("Sunucu 10 dakikada yanıt vermedi. Tekrar göndermeden önce dosya listesini kontrol et."));
     request.onload = () => {
       const payload = (request.response || {}) as { file_id?: unknown; detail?: unknown; kind?: string; status?: string; gltf_url?: string };
-      if (step && !formData.has("step_mesh") &&
-          ((request.status === 503 && payload.detail === "STEP_LOCAL_RETRY") ||
-           (request.status === 422 && payload.detail === "STEP önizlemesi eksik. Tekrar deneyin."))) {
-        prepareStep(file).then(mesh => {
-          formData.append("step_mesh", mesh, "preview.stl");
-          return send();
-        }).then(resolve, reject);
-        return;
-      }
       if (request.status < 200 || request.status >= 300) {
         const renderedError = request.status === 401 ? "Oturum süresi doldu. Tekrar giriş yapın."
           : request.status === 413 && typeof payload.detail === "string" ? payload.detail
@@ -113,11 +122,10 @@ export async function uploadFile(
         return;
       }
       if (step) options?.onProgress?.({ progress: 100 });
-      resolve({ file_id: fileId, viewerReady: payload.kind === "3d" && payload.status === "ready" && Boolean(payload.gltf_url) });
+      resolve({ file_id: fileId, processing: step && payload.status === "queued", viewerReady: payload.kind === "3d" && payload.status === "ready" && Boolean(payload.gltf_url) });
     };
     request.send(formData);
   });
-  return send();
 }
 
 export async function uploadFileVersion(fileId: string, file: File) {

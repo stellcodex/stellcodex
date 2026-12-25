@@ -17,8 +17,12 @@ seen = {}
 workers = {}
 
 
+def available():
+    return len(waiting) < 4 and any(time.monotonic()-t < 30 for t in workers.values())
+
+
 async def preview(data, compressed):
-    if len(waiting) >= 4 or not any(time.monotonic()-t < 30 for t in workers.values()):
+    if not available():
         return None
     job = secrets.token_hex(16)
     future = asyncio.get_running_loop().create_future()

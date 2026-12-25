@@ -107,6 +107,11 @@ function ModelIcon({ item }: { item: Item }) {
     </span>
   );
 }
+function waitingForStep(item: Item) {
+  return item.kind === "file" && /\.ste?p$/i.test(item.name) &&
+    (item.status === "queued" || item.status === "running");
+}
+
 function Icon({
   item,
   small = false,
@@ -117,6 +122,12 @@ function Icon({
   detail?: boolean;
 }) {
   if (item.kind === "folder") return <Folder small={small} />;
+  if (waitingForStep(item)) return <span className="text-xs text-teal-700">3B hazırlanıyor…</span>;
+  if (item.status === "failed" && /\.ste?p$/i.test(item.name))
+    return <span className="text-xs text-amber-800">Önizleme yok</span>;
+  if (item.model && item.thumbnail)
+    return <img alt={item.name + " 3B önizleme"} loading="lazy" decoding="async"
+      className="max-h-full max-w-full object-contain" src={link(item) + "/thumbnail"} />;
   if (
     item.model ||
     (format(item.name) === "mesh" &&
@@ -428,6 +439,20 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
     };
   }, []);
   const items = data?.items ?? [];
+  const pending = items.some((item) => !item.trashed && waitingForStep(item));
+  React.useEffect(() => {
+    if (!pending) {
+      setNotice(old => old.includes("3B önizleme arka planda") || old.startsWith("Dosya kaydedildi. 3B önizleme sunucuda") ? "" : old);
+      return;
+    }
+    const check = () => { if (!document.hidden) void refresh(); };
+    const timer = window.setInterval(check, 5000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [pending, refresh]);
   const folders = items.filter((f) => f.kind === "folder" && !f.trashed);
   const byId = new Map(folders.map((f) => [f.id, f]));
   const path = (id: string) => {
@@ -707,6 +732,14 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
   }
   function open(f: Item) {
     if (bin) return;
+    if (waitingForStep(f)) {
+      setNotice("Dosya kaydedildi. 3B önizleme sunucuda hazırlanıyor, bu sayfadan ayrılabilirsiniz.");
+      return;
+    }
+    if (f.status === "failed" && /\.ste?p$/i.test(f.name)) {
+      setNotice("Önizleme üretilemedi. Orijinal dosyayı İndir menüsünden alabilirsiniz.");
+      return;
+    }
     remember(f);
     if (f.kind === "folder") go(f.id);
     else if (format(f.name) || (f.model && f.status === "ready"))
@@ -784,6 +817,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
     try {
       let next = 0;
       const saved: string[] = [];
+      let processing = false;
       const progress = files.map(() => 0);
       const showProgress = () => {
         const total = progress.reduce((sum, value) => sum + value, 0);
@@ -806,6 +840,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
                 showProgress();
               },
             });
+            processing ||= !!result.processing;
             saved[i] = result.file_id;
             progress[i] = 100;
             showProgress();
@@ -822,6 +857,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
       setNotice(
         errors.length
           ? errors.join(" · ")
+          : processing ? "Dosya kaydedildi. 3B önizleme arka planda hazırlanıyor."
           : files.length +
               " dosya kaydedildi · " +
               (byId.get(target)?.name ?? "Diskim"),
