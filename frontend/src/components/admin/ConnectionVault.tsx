@@ -48,7 +48,12 @@ type Summary = {
     label: string;
     accounts: {
       platform: string;
-      targets?: Partial<Record<import("@/lib/admin/social").Channel, number>>;
+      targets?: Partial<
+        Record<
+          import("@/lib/admin/social").Channel | "business" | "pinterest",
+          number
+        >
+      >;
       name?: string;
       instagram?: string;
       checked?: number;
@@ -925,6 +930,16 @@ function Social({ client }: { client: VaultClient }) {
     return () => channel.close();
   }, [login]);
   const platforms = {
+    pinterest: [
+      "Pinterest",
+      "https://developers.pinterest.com/apps/",
+      "Pinterest API v5 · user_accounts:read · Hesap ve sağlanan istatistikler. Yayın izni istenmez.",
+    ],
+    business: [
+      "Google İşletme Profili",
+      "https://console.cloud.google.com/apis/credentials",
+      "Business Profile Account Management API · business.manage · Google bu uç nokta için yönetim kapsamı ister. StellCodex yalnızca ilk sayfadaki ilk hesap kaydını okur. Google erişim onayı gerekebilir.",
+    ],
     drive: [
       "Google Drive",
       "https://console.cloud.google.com/apis/credentials",
@@ -1041,22 +1056,27 @@ function Social({ client }: { client: VaultClient }) {
                   : "Yorum yanıtları için genişletilmiş izin (youtube.force-ssl)"}
               </label>
             )}
-            {network !== "drive" && (
-              <label className="my-2 block text-xs">
-                <input
-                  type="checkbox"
-                  checked={writeMode[network] ?? !!account?.publishing}
-                  onChange={(e) =>
-                    setWriteMode({ ...writeMode, [network]: e.target.checked })
-                  }
-                />{" "}
-                Bağlarken{" "}
-                {network === "tiktok"
-                  ? "TikTok gelen kutusuna yükleme"
-                  : "yayınlama"}{" "}
-                izni iste · {extraScopes[network]}
-              </label>
-            )}
+            {network !== "drive" &&
+              network !== "business" &&
+              network !== "pinterest" && (
+                <label className="my-2 block text-xs">
+                  <input
+                    type="checkbox"
+                    checked={writeMode[network] ?? !!account?.publishing}
+                    onChange={(e) =>
+                      setWriteMode({
+                        ...writeMode,
+                        [network]: e.target.checked,
+                      })
+                    }
+                  />{" "}
+                  Bağlarken{" "}
+                  {network === "tiktok"
+                    ? "TikTok gelen kutusuna yükleme"
+                    : "yayınlama"}{" "}
+                  izni iste · {extraScopes[network]}
+                </label>
+              )}
             {setup === network && (
               <form
                 autoComplete="off"

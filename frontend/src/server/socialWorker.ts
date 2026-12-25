@@ -60,7 +60,14 @@ export async function tick(id: string) {
     return;
   }
   for (const p of store.profiles) {
-    for (const n of ["youtube", "x", "tiktok", "linkedin"] as const) {
+    for (const n of [
+      "youtube",
+      "x",
+      "tiktok",
+      "linkedin",
+      "business",
+      "pinterest",
+    ] as const) {
       const a = p.social?.[n];
       if (
         !a?.refresh ||

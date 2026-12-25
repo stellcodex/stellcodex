@@ -6,6 +6,11 @@ export const channels = [
   "tiktok",
   "youtube",
 ] as const;
+export const profileOnly = {
+  pinterest: "Pinterest",
+  business: "Google İşletme Profili",
+} as const;
+export const profileNetworks = [...channels, "pinterest", "business"] as const;
 export type Channel = (typeof channels)[number];
 export const channelNames: Record<Channel, string> = {
   facebook: "Facebook",

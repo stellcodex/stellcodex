@@ -9,7 +9,12 @@ import {
   workbook,
   csv,
 } from "@/lib/admin/socialReport";
-import { channels, channelNames } from "@/lib/admin/social";
+import {
+  profileNetworks as channels,
+  channelNames as publishingNames,
+  profileOnly,
+} from "@/lib/admin/social";
+const channelNames = { ...publishingNames, ...profileOnly };
 const date = (at: number) =>
   at
     ? new Date(at).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" })
@@ -229,8 +234,12 @@ export function WorkerPanel({ info }: { info: VaultClient["info"] }) {
             {a && linked && (
               <>
                 <p>
-                  Yayın izni · {write ? "Kayıtlı" : "Doğrulanmadı"} · Yenileme
-                  anahtarı · {a.renewable ? "Var" : "Yok veya süresi doldu"}
+                  {n in profileOnly
+                    ? "Yalnızca hesap bilgisi"
+                    : "Yayın izni · " +
+                      (write ? "Kayıtlı" : "Doğrulanmadı")}{" "}
+                  · Yenileme anahtarı ·{" "}
+                  {a.renewable ? "Var" : "Yok veya süresi doldu"}
                 </p>
                 <p>
                   Kontrol · {date(a.checked)} · Bitiş · {date(a.expires)}
