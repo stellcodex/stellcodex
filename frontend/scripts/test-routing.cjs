@@ -5,6 +5,21 @@ const { rank, routeChat, entries } = require("../src/server/usageRouting");
 const { services } = require("../src/lib/admin/connections");
 const { periodCounters } = require("../src/lib/admin/routing");
 (async () => {
+  const { detectTask } = require("../src/lib/admin/routing");
+  for (const [msg, type] of [
+    ["Instagram metni", "social"],
+    ["Python kodu", "code"],
+    ["Fiyatları karşılaştır", "analysis"],
+    ["Metni düzenle", "writing"],
+    ["Hızlı cevap", "fast"],
+    ["Merhaba", "general"],
+  ])
+    assert.equal(detectTask(msg), type);
+  const defaults = entries({ profiles: [{ keys: { qwen: "example" } }] })[0]
+    .policy;
+  assert(
+    defaults.enabled && defaults.daily === 100 && defaults.monthly === 2000,
+  );
   const { checkIdentity } = require("../src/server/socialAccounts");
   const account = {
     token: "expired",

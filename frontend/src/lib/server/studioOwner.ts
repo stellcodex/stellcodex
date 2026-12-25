@@ -9,7 +9,11 @@ export async function studioOwner(req: Request, signal?: AbortSignal) {
     return false;
   const session = await fetchSessionState(
     resolveApiBase("https://stellcodex.com"),
-    req.headers.get("cookie"),
+    req.headers
+      .get("cookie")
+      ?.split(";")
+      .filter((c) => !c.trim().startsWith("__Secure-stell-device="))
+      .join(";") || null,
     signal,
   );
   if (

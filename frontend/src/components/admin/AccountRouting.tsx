@@ -2,7 +2,7 @@
 import { useState } from "react";
 import type { VaultClient } from "./ConnectionVault";
 import { services } from "@/lib/admin/connections";
-import { tasks, type Entry, type Task } from "@/lib/admin/routing";
+import { detectTask, tasks, type Entry, type Task } from "@/lib/admin/routing";
 const field =
   "block mt-1 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2";
 const primary =
@@ -54,7 +54,7 @@ function Usage({ entry }: { entry: Entry }) {
 }
 export default function AccountRouting({ client }: { client: VaultClient }) {
   const { routes = [], identities = [] } = client.info;
-  const [task, choose] = useState<Task>("general"),
+  const [task, choose] = useState<Task | "auto">("auto"),
     [prompt, edit] = useState(""),
     [busy, wait] = useState(false),
     [note, show] = useState(""),
@@ -93,7 +93,7 @@ export default function AccountRouting({ client }: { client: VaultClient }) {
       </p>
       <details open={(routes.length > 0 && !enabled.length) || undefined}>
         <summary className="cursor-pointer font-semibold text-blue-700">
-          Hesaplar, öncelikler ve kullanım
+          Gelişmiş ayarlar ve kullanım
         </summary>
         <p className="my-2 text-xs text-slate-600">
           Sınırlar bu kasadan gönderilen sohbet denemeleri içindir. Gün ve ay
@@ -138,6 +138,7 @@ export default function AccountRouting({ client }: { client: VaultClient }) {
               <label className="block font-semibold">
                 <input
                   type="checkbox"
+                  style={{ width: 18, height: 18 }}
                   name="enabled"
                   defaultChecked={e.policy.enabled}
                 />{" "}
@@ -174,6 +175,7 @@ export default function AccountRouting({ client }: { client: VaultClient }) {
                   <label key={k}>
                     <input
                       type="checkbox"
+                      style={{ width: 18, height: 18 }}
                       name="preferred"
                       value={k}
                       defaultChecked={e.policy.preferred.includes(k as Task)}
@@ -194,8 +196,9 @@ export default function AccountRouting({ client }: { client: VaultClient }) {
             <select
               className={field}
               value={task}
-              onChange={(e) => choose(e.target.value as Task)}
+              onChange={(e) => choose(e.target.value as Task | "auto")}
             >
+              <option value="auto">Mesajdan belirle</option>
               {Object.entries(tasks).map(([k, v]) => (
                 <option key={k} value={k}>
                   {v}
@@ -204,7 +207,7 @@ export default function AccountRouting({ client }: { client: VaultClient }) {
             </select>
           </label>
           <label className="block">
-            Tek seferlik mesaj
+            Mesajınız
             <textarea
               className={field}
               rows={3}
@@ -226,12 +229,12 @@ export default function AccountRouting({ client }: { client: VaultClient }) {
             onClick={() =>
               run({
                 action: "automatic",
-                task,
+                task: task === "auto" ? detectTask(prompt) : task,
                 messages: [{ role: "user", content: prompt.trim() }],
               })
             }
           >
-            Otomatik seç ve gönder
+            Gönder
           </button>
           {source && <p className="break-words text-xs">{source}</p>}
           {reply && (

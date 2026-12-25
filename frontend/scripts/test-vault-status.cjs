@@ -15,6 +15,7 @@ const copies = new Map();
 const hang = () => new Promise(() => {});
 require.cache[pkg].exports = {
   ...sdk,
+  del: async (key) => copies.delete(key),
   list: async ({ prefix }) => ({
     hasMore: false,
     blobs: [...copies.keys()]
@@ -42,7 +43,7 @@ require.cache[pkg].exports = {
     return { stream, blob: { etag: mode === "no-etag" ? "" : "v1" } };
   },
   put: async (key, body, opts) => {
-    if (key.includes(".versions/")) {
+    if (key.includes(".versions/") || key.startsWith("owner-devices/")) {
       assert.equal(opts.access, "private");
       assert.equal(opts.addRandomSuffix, false);
       if (copies.has(key)) assert.equal(opts.ifMatch, "v2");
@@ -79,7 +80,9 @@ async function call(scenario, action, code, fields = {}, cookie = true) {
     "content-type": "application/json",
     origin: "https://stellcodex.com",
   };
-  if (cookie) headers.cookie = "test=1";
+  if (cookie)
+    headers.cookie =
+      typeof cookie === "string" ? "test=1; " + cookie : "test=1";
   const res = await POST(
     new Request("https://stellcodex.com/owner-connections/vault", {
       method: "POST",
@@ -173,6 +176,28 @@ async function call(scenario, action, code, fields = {}, cookie = true) {
     (await vault.unseal(path, password, data)).profiles[0].keys,
     profile.keys,
   );
+  const opened = await call("device", "unlock", 200, {
+    password,
+    remember: true,
+  });
+  const header = opened.headers.get("set-cookie");
+  assert(header.includes("HttpOnly") && !header.includes(password));
+  const ticket = header.split(";")[0];
+  assert(
+    (await (await call("resume", "resume", 200, {}, ticket)).json()).active,
+  );
+  await call(
+    "wrong version",
+    "selectProfile",
+    400,
+    { profile: profile.id, generation: "1234567890123-" + "a".repeat(24) },
+    ticket,
+  );
+  await call("forget", "forget", 200, {}, ticket);
+  assert.equal(
+    (await (await call("revoked", "resume", 200, {}, ticket)).json()).active,
+    false,
+  );
   const authFetch = global.fetch;
   const fields = { password, profile: profile.id };
   const prepared = await (
@@ -194,6 +219,12 @@ async function call(scenario, action, code, fields = {}, cookie = true) {
     policy,
     target: profile.id,
     service: "openai",
+  });
+  await call("disabled", "setPolicy", 200, {
+    ...fields,
+    policy: { ...policy, enabled: false },
+    target: profile.id,
+    service: "gemini",
   });
   const auto = {
     ...fields,

@@ -1,5 +1,6 @@
 "use client";
 
+import { detectTask, tasks, type Entry } from "@/lib/admin/routing";
 import * as React from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -54,10 +55,44 @@ function StellConversation() {
   const [busy,setBusy] = React.useState(false);
   const [error,setError] = React.useState("");
   const sending = React.useRef(false);
+  const [device,setDevice]=React.useState<{profile:string;generation?:string}>();
+  const [auto,setAuto]=React.useState(false);
+  const [revision,refreshDevice]=React.useState(0);
+  React.useEffect(()=>{
+    const refresh=()=>{check(true);refreshDevice(n=>n+1)};
+    window.addEventListener("stell-device-change",refresh);
+    return ()=>window.removeEventListener("stell-device-change",refresh)
+  },[]);
+  const [checking,check]=React.useState(true);
+  React.useEffect(()=>{
+    let active=true;
+    setAuto(false);setDevice(undefined);setHistory([]);setSessionId(undefined);
+    fetch("/owner-connections/vault",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"resume"})})
+      .then(r=>r.json()).then(data=>{
+        if(active&&data.active&&data.routes.some((e:Entry)=>e.policy.enabled)){
+          setDevice({profile:data.profile,generation:data.generation});setAuto(true);
+        }
+      }).catch(()=>{}).finally(()=>{if(active)check(false)});
+    return ()=>{active=false};
+  },[revision]);
   async function submit(e: React.FormEvent) {
     e.preventDefault(); if (sending.current || !message.trim()) return;
     sending.current = true; setBusy(true); setError("");
     try {
+      if(auto&&device){
+        const task=detectTask(message);
+        const messages=[{role:"user",content:message.trim()}];
+        for(let i=history.length-2;i>=0&&messages.length<11;i-=2){
+          const pair=[{role:"user",content:history[i].text},{role:"assistant",content:history[i+1].text}];
+          if(pair.some(m=>m.content.length>32000)||JSON.stringify([...pair,...messages]).length>100000)break;
+          messages.unshift(...pair);
+        }
+        const res=await fetch("/owner-connections/vault",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...device,action:"automatic",task,messages})});
+        const data=await res.json();
+        if(!res.ok||!data.reply){setError(data.error||"Bağlantılarınızı kontrol edin.");return}
+        setHistory(h=>[...h,{sender:"Siz",text:message.trim()},{sender:tasks[task]+" · "+data.attempts.join(" → "),text:data.reply}]);
+        setError(data.notice??"");setMessage("");return;
+      }
       const result = await sendOwnerStellMessage(message,sessionId);
       setHistory(h=>[...h,{sender:"Siz",text:message.trim()},{sender:"Stell AI",text:result.reply}]);
       setSessionId(result.session_id); setMessage("");
@@ -67,9 +102,10 @@ function StellConversation() {
     } finally { sending.current=false; setBusy(false); }
   }
   return <Panel title="Stell AI çalışma masası">
-    <p className="mb-4 text-sm text-slate-600">Talimat gönder, yanıtı incele. Sohbet üzerinden otomatik araç çalıştırma kapalıdır.</p>
+    {device&&<label className="flex items-center gap-2 text-sm"><input type="checkbox" style={{width:18,height:18}} disabled={busy} checked={auto} onChange={e=>{setAuto(e.target.checked);setSessionId(undefined);setHistory([]);setError("")}}/>Otomatik seçim · Mod değişince yeni sohbet başlar</label>}
+    {auto?<p className="my-3 text-sm">Mesaj ve son 5 konuşma turu, iş türü ve kotaya göre en fazla 3 bağlı yapay zekâ servisine gönderilebilir. Ücret oluşabilir.</p>:<p className="mb-4 text-sm text-slate-600">Talimat gönder, yanıtı incele. Sohbet üzerinden otomatik araç çalıştırma kapalıdır.</p>}
     <div role="log" aria-label="Sohbet" aria-live="polite" className="mb-4 max-h-[420px] min-h-36 space-y-3 overflow-auto">
-      {!history.length && <p className="text-sm text-slate-600">Merhaba yazıp Stell AI motorunu test edebilirsiniz.</p>}
+      {!history.length && <p className="text-sm text-slate-600">{checking?"Bağlantılar kontrol ediliyor…":auto?"İşinizi yazın. Uygun hesabı otomatik seçeceğim.":"Stell AI ile sohbet edebilirsiniz."}</p>}
       {history.map((m,i)=><div key={i} className={m.sender==="Siz"?"ml-auto max-w-[95%] rounded-xl bg-blue-100 p-3":"mr-auto max-w-[95%] rounded-xl bg-slate-100 p-3"}><p className="mb-1 text-xs font-bold">{m.sender}</p><p className="whitespace-pre-wrap break-words text-sm">{m.text}</p></div>)}
       {busy && <p role="status" className="text-sm">Yanıt bekleniyor…</p>}
     </div>
@@ -77,7 +113,7 @@ function StellConversation() {
     <form onSubmit={submit} className="grid gap-3">
       <label htmlFor="stell-owner-prompt" className="font-semibold">Stell AI&apos;a talimat ver</label>
       <textarea id="stell-owner-prompt" className="min-h-24 w-full rounded-lg border border-slate-300 p-3 text-sm text-slate-900" value={message} onChange={e=>setMessage(e.target.value)} maxLength={8000} disabled={busy} placeholder="Sistemin son durumunu incele…" />
-      <div className="flex flex-wrap gap-2"><button className={button} disabled={busy||!message.trim()} type="submit">Gönder</button><button type="button" className={linkStyle} disabled={busy} onClick={()=>{setHistory([]);setSessionId(undefined);setError("");}}>Yeni sohbet</button></div>
+      <div className="flex flex-wrap gap-2"><button className={button} disabled={checking||busy||!message.trim()} type="submit">Gönder</button><button type="button" className={linkStyle} disabled={busy} onClick={()=>{setHistory([]);setSessionId(undefined);setError("");}}>Yeni sohbet</button></div>
     </form>
   </Panel>;
 }
