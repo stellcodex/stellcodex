@@ -35,13 +35,19 @@ export function entries(store: Store, now = Date.now()): Entry[] {
 export function eligible(e: Entry, now: number) {
   const { day, month, blockedUntil } = e.meter;
   return (
+    !(e.meter.balance?.empty && now - e.meter.balance.at < 300000) &&
     !(blockedUntil > now) &&
     e.meter.quota?.remaining !== 0 &&
     (!e.policy.daily || day.requests < e.policy.daily) &&
     (!e.policy.monthly || month.requests < e.policy.monthly)
   );
 }
-export function rank(store: Store, task: Task, now = Date.now()) {
+export function rank(
+  store: Store,
+  task: Task,
+  now = Date.now(),
+  economy = false,
+) {
   const weight = (e: Entry) =>
     e.policy.preferred.includes(task)
       ? -1
@@ -58,6 +64,9 @@ export function rank(store: Store, task: Task, now = Date.now()) {
     .filter((e) => e.policy.enabled && eligible(e, now))
     .sort(
       (a, b) =>
+        (economy
+          ? (a.policy.rate || Infinity) - (b.policy.rate || Infinity)
+          : 0) ||
         weight(a) - weight(b) ||
         load(a) - load(b) ||
         a.meter.day.requests - b.meter.day.requests ||
@@ -69,6 +78,7 @@ export async function routeChat(
   current: Profile,
   options: {
     task?: Task;
+    economy?: boolean;
     service?: Service;
     model?: string;
     messages?: unknown[];
@@ -78,7 +88,7 @@ export async function routeChat(
 ) {
   const now = Date.now();
   const choices = options.task
-    ? rank(store, options.task, now)
+    ? rank(store, options.task, now, options.economy)
     : entries(store, now).filter(
         (e) =>
           e.profile === current.id &&

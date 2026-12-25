@@ -1,3 +1,5 @@
+import { executeTool, toolSchema } from "@/server/aiTools";
+import { providerBalance } from "@/server/providerBalance";
 import {
   del,
   head,
@@ -41,6 +43,10 @@ const schema = z
       "prepareProfiles",
       "setPolicy",
       "automatic",
+      "tool",
+      "openThread",
+      "deleteThread",
+      "balance",
       "checkNext",
       "socialLimit",
       "resetVault",
@@ -90,6 +96,10 @@ const schema = z
       .string()
       .regex(/^[a-f0-9]{32}$/)
       .optional(),
+    tool: toolSchema.optional(),
+    thread: z.string().uuid().optional(),
+    revision: z.number().int().nonnegative().optional(),
+    economy: z.boolean().optional(),
     task: z.enum(Object.keys(tasks) as Task[]).optional(),
     policy: z
       .object({
@@ -181,12 +191,14 @@ export async function POST(req: Request) {
       403,
     );
   const text = await req.text();
-  if (text.length > 120000) return fail("İstek çok büyük.", 413);
+  if (text.length > 3100000) return fail("İstek çok büyük.", 413);
   const parsed = schema.safeParse(
     await Promise.resolve()
       .then(() => JSON.parse(text))
       .catch(() => null),
   );
+  if (text.length > 120000 && parsed.success && parsed.data.action !== "tool")
+    return fail("İstek çok büyük.", 413);
   if (!parsed.success) return fail("Alanları kontrol edin.", 422);
   const {
     action,
@@ -414,6 +426,25 @@ export async function POST(req: Request) {
           addProfile(store, "Hesap " + i, reuseApp ? vault : undefined);
         break;
       }
+      case "balance": {
+        if (service !== "deepseek" && service !== "openrouter")
+          return fail("Desteklenmeyen servis.");
+        const account = store.profiles.find((p) => p.id === parsed.data.target);
+        const token = account?.keys[service];
+        if (!account || !token) return fail("Bağlantı bulunamadı.");
+        const meter = periodCounters(account.usage?.[service]);
+        try {
+          meter.balance = await providerBalance(service, token);
+        } catch {
+          return fail("Bakiye okunamadı. Önceki ölçüm değişmedi.", 502);
+        }
+        (account.usage ??= {})[service] = meter;
+        await write();
+        return json({
+          ...overview(store, vault),
+          notice: "Ölçüm güncellendi.",
+        });
+      }
       case "setPolicy": {
         const { target, policy } = parsed.data;
         const selected = store.profiles.find((p) => p.id === target);
@@ -480,14 +511,43 @@ export async function POST(req: Request) {
           notice: p.label + " · " + platform + " doğrulandı.",
         });
       }
+      case "tool": {
+        const { target, tool } = parsed.data;
+        if (!target || !tool) return fail("Araç bilgisi eksik.");
+        const result = await executeTool(store, target, tool, write).catch(
+          () => ({
+            error:
+              "İşlem doğrulanamadı. Çift ücret riskine karşı tekrar gönderilmedi.",
+          }),
+        );
+        return result instanceof Response
+          ? result
+          : json({ ...overview(store, vault), ...result });
+      }
+      case "openThread":
+      case "deleteThread": {
+        const thread = store.threads?.find((t) => t.id === parsed.data.thread);
+        if (!thread) return fail("Sohbet bulunamadı.");
+        if (action === "openThread") return json({ thread });
+        if (thread.version !== parsed.data.revision)
+          return fail("Sohbet değişti. Yeniden açın.", 409);
+        store.threads = store.threads.filter((t) => t !== thread);
+        await write();
+        return json(overview(store, vault));
+      }
       case "automatic":
       case "chat": {
         if (action === "automatic" && !parsed.data.task)
           return fail("Kullanım amacı seçin.");
+        const { thread: id, revision } = parsed.data;
+        const existing = store.threads?.find((t) => t.id === id);
+        if (id && (existing?.version ?? 0) !== revision)
+          return fail("Sohbet başka bir sekmede değişti. Yeniden açın.", 409);
         const result = await routeChat(
           store,
           vault,
           {
+            economy: parsed.data.economy,
             task: action === "automatic" ? parsed.data.task : undefined,
             service,
             model,
@@ -495,6 +555,45 @@ export async function POST(req: Request) {
           },
           write,
         );
+        if (id && action === "automatic" && result.reply) {
+          const last = z
+            .object({
+              role: z.literal("user"),
+              content: z.string().trim().min(1).max(32000),
+            })
+            .safeParse(messages?.at(-1));
+          if (last.success) {
+            const thread = {
+              id,
+              version: (revision ?? 0) + 1,
+              messages: [
+                ...(existing?.messages ?? []),
+                last.data,
+                { role: "assistant" as const, content: result.reply },
+              ],
+            };
+            const next = [
+              thread,
+              ...(store.threads ?? []).filter((t) => t.id !== id),
+            ];
+            if (Buffer.byteLength(JSON.stringify(next)) <= 1000000) {
+              store.threads = next;
+              try {
+                await write();
+                return json({
+                  ...overview(store, vault),
+                  ...result,
+                  revision: thread.version,
+                });
+              } catch {}
+            }
+            return json({
+              ...result,
+              notice:
+                "Buluta kaydedilemedi. Geçmişi indirin. Arşiv sınırı 1 MB.",
+            });
+          }
+        }
         return json({ ...overview(store, vault), ...result });
       }
       case "socialStart":
@@ -630,7 +729,12 @@ export async function POST(req: Request) {
         });
         if (!payload.success)
           return fail("Anahtar, model veya mesaj geçersiz.", 422);
-        const result = await connect(payload.data);
+        const result = await connect(
+          payload.data,
+          fetch,
+          55000,
+          action === "models",
+        );
         if (action !== "save" || result.error) return json(result);
         // Retry only this additive change, never the external request or stale store.
         for (let attempt = 0; attempt < 3; attempt++) {
@@ -662,6 +766,7 @@ export async function POST(req: Request) {
       case "remove":
         if (!service) return fail("Servis seçin.");
         delete vault.keys[service];
+        if (vault.usage?.[service]) delete vault.usage[service].balance;
         delete vault.rules?.[service];
         break;
       case "configure":

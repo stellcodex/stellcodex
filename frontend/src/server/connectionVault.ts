@@ -32,6 +32,11 @@ export type Vault = {
 };
 export type Profile = Vault & { id: string; label: string };
 export type Store = {
+  threads?: {
+    id: string;
+    messages: import("../lib/admin/connections").Message[];
+    version: number;
+  }[];
   apps?: Partial<Record<Pending["network"], OAuthApp>>;
   profiles: Profile[];
 };
@@ -58,6 +63,11 @@ export function addProfile(store: Store, label: string, source?: Profile) {
 export function overview(store: Store, current: Profile) {
   return {
     ...summary(current),
+    threads: store.threads?.map(({ id, messages, version }) => ({
+      id,
+      version,
+      title: messages[0].content.slice(0, 65),
+    })),
     routes: entries(store),
     identities: store.profiles.map((p) => ({
       id: p.id,
