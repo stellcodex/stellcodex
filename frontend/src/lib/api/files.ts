@@ -66,16 +66,14 @@ export async function uploadFile(
   } else {
     formData.append("upload", file);
   }
-  if (step) {
-    formData.append("step_mesh", await prepareStep(file), "preview.stl");
-  }
+
   if (/\.(ige?s|bre?p)$/i.test(file.name)) {
     const mesh = await prepareStep(file).catch(() => null);
     if (mesh) formData.append("step_mesh", mesh, "preview.stl");
   }
   if (options?.projectId) formData.append("projectId", options.projectId);
 
-  return new Promise<{ file_id: string; viewerReady: boolean }>((resolve, reject) => {
+  const send = (): Promise<{ file_id: string; viewerReady: boolean }> => new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
     request.open("POST", `${getApiBase()}/files/upload`);
     request.withCredentials = true;
@@ -84,13 +82,22 @@ export async function uploadFile(
     request.upload.addEventListener("progress", (event) => {
       if (!event.lengthComputable || event.total <= 0) return;
       options?.onProgress?.({
-        progress: Math.min(100, Math.floor((event.loaded / event.total) * 100)),
+        progress: Math.min(step ? 95 : 100, Math.floor((event.loaded / event.total) * 100)),
       });
     });
     request.onerror = () => reject(new Error("Yükleme bağlantısı kesildi. Tekrar göndermeden önce dosya listesini kontrol et."));
     request.ontimeout = () => reject(new Error("Sunucu 10 dakikada yanıt vermedi. Tekrar göndermeden önce dosya listesini kontrol et."));
     request.onload = () => {
       const payload = (request.response || {}) as { file_id?: unknown; detail?: unknown; kind?: string; status?: string; gltf_url?: string };
+      if (step && !formData.has("step_mesh") &&
+          ((request.status === 503 && payload.detail === "STEP_LOCAL_RETRY") ||
+           (request.status === 422 && payload.detail === "STEP önizlemesi eksik. Tekrar deneyin."))) {
+        prepareStep(file).then(mesh => {
+          formData.append("step_mesh", mesh, "preview.stl");
+          return send();
+        }).then(resolve, reject);
+        return;
+      }
       if (request.status < 200 || request.status >= 300) {
         const renderedError = request.status === 401 ? "Oturum süresi doldu. Tekrar giriş yapın."
           : request.status === 413 && typeof payload.detail === "string" ? payload.detail
@@ -105,10 +112,12 @@ export async function uploadFile(
         reject(new Error("The upload response did not include a file_id."));
         return;
       }
+      if (step) options?.onProgress?.({ progress: 100 });
       resolve({ file_id: fileId, viewerReady: payload.kind === "3d" && payload.status === "ready" && Boolean(payload.gltf_url) });
     };
     request.send(formData);
   });
+  return send();
 }
 
 export async function uploadFileVersion(fileId: string, file: File) {
