@@ -6,12 +6,19 @@ import {
   put,
   BlobPreconditionFailedError,
 } from "@vercel/blob";
-import { begin, finish, identity, networks } from "@/server/socialAccounts";
+import {
+  begin,
+  finish,
+  checkIdentity,
+  networks,
+} from "@/server/socialAccounts";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { ids } from "@/lib/admin/connections";
 import { studioOwner } from "@/lib/server/studioOwner";
-import { connect, input } from "@/server/ownerConnections";
+import { routeChat } from "@/server/usageRouting";
+import { tasks, type Task, periodCounters } from "@/lib/admin/routing";
+import { connect, input, model as modelId } from "@/server/ownerConnections";
 import {
   type Store,
   addProfile,
@@ -27,6 +34,11 @@ const schema = z
   .object({
     action: z.enum([
       "status",
+      "prepareProfiles",
+      "setPolicy",
+      "automatic",
+      "checkNext",
+      "socialLimit",
       "resetVault",
       "versions",
       "socialStart",
@@ -69,6 +81,24 @@ const schema = z
     reuseApp: z.boolean().optional(),
     password: z.string().min(14).max(256).optional(),
     service: z.enum(ids).optional(),
+    target: z
+      .string()
+      .regex(/^[a-f0-9]{32}$/)
+      .optional(),
+    task: z.enum(Object.keys(tasks) as Task[]).optional(),
+    policy: z
+      .object({
+        enabled: z.boolean(),
+        daily: z.number().int().min(0).max(1e8),
+        monthly: z.number().int().min(0).max(1e9),
+        rate: z.number().min(0).max(1e6),
+        preferred: z.array(z.enum(Object.keys(tasks) as Task[])).max(6),
+        model: modelId,
+      })
+      .strict()
+      .optional(),
+    platform: z.enum(["meta", ...networks]).optional(),
+    limit: z.number().int().min(0).max(1e6).optional(),
     key: z.string().max(1024).optional(),
     model: z.string().optional(),
     messages: z.array(z.unknown()).optional(),
@@ -254,12 +284,13 @@ export async function POST(req: Request) {
     }
     const write = async () => {
       if (item && !item.etag) throw Error("Missing vault revision");
-      return put(path, await seal(path, password, store), {
+      const saved = await put(path, await seal(path, password, store), {
         access: "private",
         addRandomSuffix: false,
         contentType: "text/plain",
         ...(item ? { ifMatch: item.etag } : { allowOverwrite: false }),
       });
+      if (item) item.etag = saved?.etag;
     };
     const { profile, label, reuseApp } = parsed.data;
     if (action === "create") addProfile(store, "Ana hesap");
@@ -268,7 +299,114 @@ export async function POST(req: Request) {
         ? store.profiles[0]
         : store.profiles.find((p) => p.id === profile);
     if (!vault) return fail("Hesap bulunamadı. Kasayı yeniden açın.", 409);
+    if (action === "refresh" || action === "socialCheck") {
+      const network = action === "refresh" ? "meta" : parsed.data.network;
+      if (!network) return fail("Platform seçin.");
+      const account = network === "meta" ? vault.meta : vault.social?.[network];
+      if (
+        !account ||
+        (account.expires <= Date.now() &&
+          !("refresh" in account && account.refresh))
+      )
+        return fail("Hesabı tekrar bağlayın.");
+      const meter = periodCounters(vault.readUsage?.[network]);
+      const cap = vault.readLimits?.[network];
+      if (cap && meter.day.requests >= cap)
+        return fail("Günlük kontrol sınırına ulaşıldı.", 429);
+      meter.day.requests++;
+      meter.month.requests++;
+      (vault.readUsage ??= {})[network] = meter;
+      await write();
+    }
     switch (action) {
+      case "prepareProfiles": {
+        for (let i = 1; store.profiles.length < 10 && i <= 25; i++)
+          addProfile(store, "Hesap " + i, reuseApp ? vault : undefined);
+        break;
+      }
+      case "setPolicy": {
+        const { target, policy } = parsed.data;
+        const selected = store.profiles.find((p) => p.id === target);
+        if (!selected || !policy || !service || !selected.keys[service])
+          return fail("Bağlı bir hesap seçin.");
+        (selected.rules ??= {})[service] = policy;
+        break;
+      }
+      case "socialLimit":
+      case "checkNext": {
+        const { platform, limit, target } = parsed.data;
+        if (!platform) return fail("Platform seçin.");
+        if (action === "socialLimit") {
+          const p = store.profiles.find((p) => p.id === target);
+          if (!p || limit === undefined)
+            return fail("Profil ve sınır gerekli.");
+          (p.readLimits ??= {})[platform] = limit;
+          break;
+        }
+        const options = store.profiles
+          .map((p) => ({
+            p,
+            renewable: platform !== "meta" && !!p.social?.[platform]?.refresh,
+            expires:
+              (platform === "meta" ? p.meta : p.social?.[platform])?.expires ??
+              0,
+            meter: periodCounters(p.readUsage?.[platform]),
+            cap: p.readLimits?.[platform] ?? 0,
+          }))
+          .filter(
+            (x) =>
+              (x.expires > Date.now() || x.renewable) &&
+              (!x.cap || x.meter.day.requests < x.cap),
+          )
+          .sort((a, b) => a.meter.day.requests - b.meter.day.requests);
+        const choice = options[0];
+        if (!choice)
+          return fail(
+            "Geçerli izin ve kullanılabilir günlük sınır bulunamadı.",
+          );
+        const { p, meter } = choice;
+        meter.day.requests++;
+        meter.month.requests++;
+        (p.readUsage ??= {})[platform] = meter;
+        await write();
+        try {
+          if (platform === "meta") p.meta.pages = await pages(p.meta.token);
+          else
+            p.social[platform].label = await checkIdentity(
+              platform,
+              p.social[platform],
+              store.apps?.[platform],
+              write,
+            );
+        } catch {
+          return json({
+            ...overview(store, vault),
+            notice: p.label + " doğrulanamadı. İzin ve kotayı kontrol edin.",
+          });
+        }
+        await write();
+        return json({
+          ...overview(store, vault),
+          notice: p.label + " · " + platform + " doğrulandı.",
+        });
+      }
+      case "automatic":
+      case "chat": {
+        if (action === "automatic" && !parsed.data.task)
+          return fail("Kullanım amacı seçin.");
+        const result = await routeChat(
+          store,
+          vault,
+          {
+            task: action === "automatic" ? parsed.data.task : undefined,
+            service,
+            model,
+            messages,
+          },
+          write,
+        );
+        return json({ ...overview(store, vault), ...result });
+      }
       case "socialStart":
       case "socialFinish":
       case "socialCheck":
@@ -302,10 +440,15 @@ export async function POST(req: Request) {
           if (vault.authorization?.network === network)
             delete vault.authorization;
         } else if (action === "socialCheck") {
-          if (!current || current.expires <= Date.now())
+          if (!current || (current.expires <= Date.now() && !current.refresh))
             return fail("Hesabı tekrar bağlayın.");
           try {
-            current.label = await identity(network, current.token);
+            current.label = await checkIdentity(
+              network,
+              current,
+              store.apps?.[network],
+              write,
+            );
           } catch {
             return fail("Hesap doğrulanamadı. İzinleri kontrol edin.", 502);
           }
@@ -379,8 +522,7 @@ export async function POST(req: Request) {
       case "create":
         break;
       case "save":
-      case "models":
-      case "chat": {
+      case "models": {
         if (!service) return fail("Servis seçin.");
         if (action === "save" && vault.keys[service])
           return fail(
@@ -391,9 +533,7 @@ export async function POST(req: Request) {
         const payload = input.safeParse({
           service,
           key: credentials,
-          ...(action === "chat"
-            ? { action, model, messages }
-            : { action: "models" }),
+          action: "models",
         });
         if (!payload.success)
           return fail("Anahtar, model veya mesaj geçersiz.", 422);
@@ -406,6 +546,7 @@ export async function POST(req: Request) {
       case "remove":
         if (!service) return fail("Servis seçin.");
         delete vault.keys[service];
+        delete vault.rules?.[service];
         break;
       case "configure":
         if (!appId || !secret) return fail("Meta uygulama bilgileri gerekli.");

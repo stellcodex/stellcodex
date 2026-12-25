@@ -11,7 +11,7 @@ const bases = {
   qwen: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
   xai: "https://api.x.ai/v1",
 };
-const model = z
+export const model = z
   .string()
   .max(180)
   .regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:/-]*$/)
@@ -42,7 +42,49 @@ export const input = z.discriminatedUnion("action", [
     })
     .strict(),
 ]);
-export async function connect(data: z.infer<typeof input>, request = fetch) {
+// Only use a provider window when its reset time and request counts are explicit.
+export function requestWindow(headers: Headers, now = Date.now()) {
+  const prefix = headers.has("anthropic-ratelimit-requests-limit")
+    ? "anthropic-ratelimit-requests-"
+    : "x-ratelimit-";
+  const read = (part: string) =>
+    headers.get(prefix + part + (prefix === "x-ratelimit-" ? "-requests" : ""));
+  const remaining = Number(read("remaining") ?? NaN),
+    limit = Number(read("limit") ?? NaN);
+  const raw = read("reset") ?? "";
+  if (
+    !Number.isSafeInteger(remaining) ||
+    remaining < 0 ||
+    !Number.isSafeInteger(limit) ||
+    limit <= 0 ||
+    remaining > limit
+  )
+    return;
+  const factors = { ms: 1, s: 1000, m: 60000, h: 3600000, d: 86400000 };
+  let reset = NaN;
+  if (/^(?:[0-9]+(?:\.[0-9]+)?(?:ms|s|m|h|d))+$/.test(raw)) {
+    reset = now;
+    for (const [, n, unit] of raw.matchAll(
+      /([0-9]+(?:\.[0-9]+)?)(ms|s|m|h|d)/g,
+    ))
+      reset += Number(n) * factors[unit];
+  } else if (/^\d{4}-\d{2}-\d{2}T/.test(raw)) reset = Date.parse(raw);
+  if (reset > now && reset <= now + 31 * 86400000)
+    return { limit, remaining, reset };
+}
+export async function connect(
+  data: z.infer<typeof input>,
+  request = fetch,
+  timeout = 55000,
+): Promise<{
+  reply?: string;
+  models?: string[];
+  error?: string;
+  status?: number;
+  tokens?: number;
+  quota?: ReturnType<typeof requestWindow>;
+  waitMs?: number;
+}> {
   const { service, key } = data;
   const claude = service === "anthropic",
     google = service === "gemini";
@@ -88,10 +130,20 @@ export async function connect(data: z.infer<typeof input>, request = fetch) {
     method: body ? "POST" : "GET",
     redirect: "error",
     cache: "no-store",
-    signal: AbortSignal.timeout(55000),
+    signal: AbortSignal.timeout(timeout),
   });
-  if (!response.ok)
+  if (!response.ok) {
+    const retry = response.headers.get("retry-after");
+    const duration =
+      retry && /^\d+$/.test(retry)
+        ? Number(retry) * 1000
+        : Date.parse(retry || "") - Date.now();
     return {
+      status: response.status,
+      waitMs: Math.max(
+        response.status === 402 ? 3600000 : 60000,
+        Number.isFinite(duration) ? duration : 0,
+      ),
       error:
         response.status === 401 || response.status === 403
           ? "Anahtar veya erişim izni reddedildi."
@@ -103,6 +155,7 @@ export async function connect(data: z.infer<typeof input>, request = fetch) {
                 response.status +
                 "). Modeli ve yetkileri kontrol edin.",
     };
+  }
   const result = await response.json();
   if (data.action === "models") {
     if (service === "openrouter" && result.data) return { models: [] };
@@ -126,7 +179,16 @@ export async function connect(data: z.infer<typeof input>, request = fetch) {
           .map((p) => p.text)
           .join("")
       : result.choices?.[0]?.message?.content;
+  const tokens =
+    result.usage?.total_tokens ??
+    result.usageMetadata?.totalTokenCount ??
+    result.usage?.input_tokens + result.usage?.output_tokens;
+  const quota = requestWindow(response.headers);
   return typeof reply === "string" && reply.trim()
-    ? { reply: reply.replaceAll(key, "[gizli]").slice(0, 32000) }
+    ? {
+        ...(quota ? { quota } : {}),
+        ...(Number.isSafeInteger(tokens) && tokens >= 0 ? { tokens } : {}),
+        reply: reply.replaceAll(key, "[gizli]").slice(0, 32000),
+      }
     : { error: "Metin yanıtı alınamadı. Bir sohbet modeli seçin." };
 }

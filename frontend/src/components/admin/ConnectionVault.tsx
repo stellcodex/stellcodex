@@ -2,10 +2,28 @@
 import { useRef, useState, useEffect, type ReactNode } from "react";
 import type { Service } from "@/lib/admin/connections";
 import type { PageInfo } from "@/server/connectionVault";
+import AccountRouting from "./AccountRouting";
+import type { Entry } from "@/lib/admin/routing";
 type Summary = {
+  routes: Entry[];
+  identities: {
+    id: string;
+    label: string;
+    accounts: {
+      platform: string;
+      expires: number;
+      limit: number;
+      used: number;
+    }[];
+  }[];
+  attempts?: string[];
+  notice?: string;
   available: string[];
   customApps: string[];
-  social?: Record<string, { label: string; expires: number }>;
+  social?: Record<
+    string,
+    { label: string; expires: number; renewable?: boolean }
+  >;
   profile: string;
   profiles: { id: string; label: string; count: number; meta: boolean }[];
   saved: Service[];
@@ -34,7 +52,7 @@ async function post(body: Record<string, unknown>, signal?: AbortSignal) {
     body: JSON.stringify(body),
   });
   const result = await res.json().catch(() => null);
-  if (!result || !res.ok || result.error)
+  if (!result || !res.ok || (result.error && !result.saved))
     throw Error(
       result?.error || "Kasa isteği başarısız. Oturumunuzu kontrol edin.",
     );
@@ -139,6 +157,10 @@ export default function ConnectionVault({
           });
           if (result.saved)
             set((old) => (old?.profile === info.profile ? result : old));
+          if (result.error)
+            throw Error(
+              result.error + " " + (result.attempts ?? []).join(" → "),
+            );
           return result;
         },
       }
@@ -311,13 +333,17 @@ export default function ConnectionVault({
       </div>
       {client && <Profiles key={"profiles:" + info.profile} client={client} />}
       {client && (
+        <AccountRouting key={"routing:" + info.profile} client={client} />
+      )}
+      {client && (
         <section
           key={info.profile}
           className="rounded-xl border bg-white px-4 py-3"
         >
           <h2 className="py-2 text-base font-bold">Sosyal medya</h2>
           <p className="pb-3 text-slate-600">
-            Yalnızca profil bilgileri okunur. Paylaşım yapılmaz.
+            Profil bilgileri okunur. Desteklenen izinler kontrolde yenilenir.
+            Paylaşım yapılmaz.
           </p>
           <Meta client={client} />
           <Social client={client} />
@@ -568,6 +594,14 @@ function Profiles({ client }: { client: VaultClient }) {
           ))}
         </select>
       </label>
+      {profiles.length < 10 && (
+        <button
+          className={secondary}
+          onClick={() => run("prepareProfiles", { reuseApp: !!appId })}
+        >
+          Profil sayısını 10’a tamamla
+        </button>
+      )}
       <details>
         <summary className="cursor-pointer font-semibold text-blue-700">
           Başka hesap ekle veya düzenle
@@ -687,7 +721,11 @@ function Social({ client }: { client: VaultClient }) {
       "https://www.linkedin.com/developers/apps",
       "Sign In with LinkedIn · openid profile",
     ],
-    x: ["X", "https://console.x.com/", "Web App · tweet.read users.read"],
+    x: [
+      "X",
+      "https://console.x.com/",
+      "Web App · tweet.read users.read offline.access",
+    ],
     tiktok: [
       "TikTok",
       "https://developers.tiktok.com/apps/",
@@ -716,7 +754,11 @@ function Social({ client }: { client: VaultClient }) {
                   {account
                     ? account.label +
                       " · " +
-                      (active ? "Bağlı" : "İzin süresi doldu")
+                      (active
+                        ? "Bağlı"
+                        : account.renewable
+                          ? "Kontrolde yenilenir"
+                          : "İzin süresi doldu")
                     : available
                       ? "Bağlı değil"
                       : "İlk kurulum gerekli"}

@@ -1,0 +1,168 @@
+import { ids, services, type Service } from "../lib/admin/connections";
+import { periodCounters, type Entry, type Task } from "../lib/admin/routing";
+import type { Store, Profile } from "./connectionVault";
+import { connect, input } from "./ownerConnections";
+
+// Editable preferences take precedence over these starting suggestions.
+const order: Record<Task, Service[]> = {
+  general: ["openai", "gemini", "anthropic", "qwen"],
+  code: ["anthropic", "openai", "deepseek", "qwen"],
+  analysis: ["openai", "deepseek", "gemini", "anthropic"],
+  writing: ["anthropic", "openai", "mistral", "qwen"],
+  social: ["openai", "anthropic", "xai", "gemini"],
+  fast: ["groq", "gemini", "mistral", "qwen"],
+};
+export function entries(store: Store, now = Date.now()): Entry[] {
+  return store.profiles.flatMap((p) =>
+    ids
+      .filter((s) => p.keys[s])
+      .map((service) => ({
+        profile: p.id,
+        label: p.label,
+        service,
+        policy: p.rules?.[service] ?? {
+          enabled: false,
+          model: services[service][2],
+          daily: 0,
+          monthly: 0,
+          rate: 0,
+          preferred: [],
+        },
+        meter: periodCounters(p.usage?.[service], now),
+      })),
+  );
+}
+export function eligible(e: Entry, now: number) {
+  const { day, month, blockedUntil } = e.meter;
+  return (
+    !(blockedUntil > now) &&
+    e.meter.quota?.remaining !== 0 &&
+    (!e.policy.daily || day.requests < e.policy.daily) &&
+    (!e.policy.monthly || month.requests < e.policy.monthly)
+  );
+}
+export function rank(store: Store, task: Task, now = Date.now()) {
+  const weight = (e: Entry) =>
+    e.policy.preferred.includes(task)
+      ? -1
+      : order[task].includes(e.service)
+        ? order[task].indexOf(e.service)
+        : 10;
+  const load = (e: Entry) =>
+    Math.max(
+      e.meter.quota ? 1 - e.meter.quota.remaining / e.meter.quota.limit : 0,
+      e.meter.day.requests / (e.policy.daily || Infinity),
+      e.meter.month.requests / (e.policy.monthly || Infinity),
+    );
+  return entries(store, now)
+    .filter((e) => e.policy.enabled && eligible(e, now))
+    .sort(
+      (a, b) =>
+        weight(a) - weight(b) ||
+        load(a) - load(b) ||
+        a.meter.day.requests - b.meter.day.requests ||
+        a.meter.month.requests - b.meter.month.requests,
+    );
+}
+export async function routeChat(
+  store: Store,
+  current: Profile,
+  options: {
+    task?: Task;
+    service?: Service;
+    model?: string;
+    messages?: unknown[];
+  },
+  commit: () => Promise<unknown>,
+  request = fetch,
+) {
+  const now = Date.now();
+  const choices = options.task
+    ? rank(store, options.task, now)
+    : entries(store, now).filter(
+        (e) =>
+          e.profile === current.id &&
+          e.service === options.service &&
+          eligible(e, now),
+      );
+  const attempts: string[] = [];
+  const skipped = new Set<Service>();
+  const deadline = Date.now() + 38000;
+  for (const e of choices) {
+    if (skipped.has(e.service)) continue;
+    if (attempts.length >= 3 || Date.now() > deadline) break;
+    const p = store.profiles.find((p) => p.id === e.profile)!;
+    const model = options.task ? e.policy.model : options.model;
+    const payload = input.safeParse({
+      action: "chat",
+      service: e.service,
+      key: p.keys[e.service],
+      messages: options.messages,
+      model,
+    });
+    if (!payload.success) return { error: "Model veya mesaj geçersiz." };
+    const meter = e.meter;
+    for (const c of [meter.day, meter.month]) c.requests++;
+    (p.usage ??= {})[e.service] = meter;
+    // Reserve the attempt under the vault ETag before sending any content.
+    await commit();
+    attempts.push(services[e.service][0] + " · " + e.label + " · " + model);
+    let result: Awaited<ReturnType<typeof connect>>;
+    try {
+      result = await connect(
+        payload.data,
+        request,
+        Math.max(1, deadline - Date.now()),
+      );
+    } catch {
+      return {
+        error: "Yanıt alınamadı. Çift ücret riskine karşı istek tekrarlanmadı.",
+        attempts,
+      };
+    }
+    if (result.reply) {
+      if (result.quota) meter.quota = result.quota;
+      if (result.tokens !== undefined || result.quota) {
+        for (const c of [meter.day, meter.month]) {
+          if (result.tokens === undefined) continue;
+          c.tokens += result.tokens;
+          c.measured++;
+          if (e.policy.rate) {
+            c.cost += (result.tokens * e.policy.rate) / 1e6;
+            c.priced++;
+          }
+        }
+        try {
+          await commit();
+        } catch {
+          return {
+            reply: result.reply,
+            attempts,
+            notice:
+              "Yanıt alındı ancak token ölçümü kaydedilemedi. Tekrar göndermeyin.",
+          };
+        }
+      }
+      return { reply: result.reply, attempts };
+    }
+    if (![402, 429, 503].includes(result.status))
+      return { error: result.error, attempts };
+    // Respect provider-wide throttling. Never rotate keys to evade a rejection.
+    skipped.add(e.service);
+    const until = Date.now() + result.waitMs;
+    for (const account of store.profiles) {
+      if (!account.keys[e.service]) continue;
+      const m = periodCounters(account.usage?.[e.service]);
+      m.blockedUntil = Math.max(until, m.blockedUntil || 0);
+      (account.usage ??= {})[e.service] = m;
+    }
+    await commit();
+    if (!options.task) return { error: result.error, attempts };
+  }
+  return {
+    error: attempts.length
+      ? "Uygun yedek kalmadı. Sağlayıcı durumunu kontrol edin."
+      : "Uygun hesap yok. Otomatik seçimi, sınırları ve bekleme süresini kontrol edin.",
+    attempts,
+  };
+}
