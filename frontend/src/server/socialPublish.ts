@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { channels, chunkSize, maxText, type Post } from "../lib/admin/social";
 import { appFor, type Profile, type Store } from "./connectionVault";
@@ -33,6 +33,12 @@ export const postInput = z.discriminatedUnion("kind", [
       id: z.string().uuid(),
       destination: z.string().min(1).max(256),
       approved: z.literal(true),
+      revision: z.string().uuid(),
+      chunks: z
+        .array(z.string().regex(/^[a-f0-9]{64}$/))
+        .min(1)
+        .max(128)
+        .optional(),
       schedule: z.boolean().optional(),
       size: z
         .number()
@@ -211,6 +217,54 @@ async function send(
     }
   }
 }
+export function revoke(post: Post) {
+  (post.history ??= []).push({
+    at: Date.now(),
+    action: "Onay geri çekildi",
+    target: post.scheduledFor,
+  });
+  post.revision = randomUUID();
+  delete post.approvalHash;
+  post.status = "draft";
+  delete post.scheduledFor;
+  delete post.destination;
+  delete post.approved;
+}
+
+export function approvalHash(profile: string, post: Post, target: string) {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        profile,
+        post.id,
+        post.revision,
+        post.channel,
+        target,
+        post.text,
+        post.title,
+        post.media,
+        post.visibility,
+        post.planned,
+        post.approved,
+        post.nativeSchedule,
+        post.chunks,
+      ]),
+    )
+    .digest("hex");
+}
+
+function record(p: Profile, post: Post, target: string, scheduled: boolean) {
+  post.approved = Date.now();
+  post.approvalHash = approvalHash(p.id, post, target);
+  (post.history ??= []).push({
+    at: post.approved,
+    action: scheduled ? "Plan onaylandı" : "Gönderim onaylandı",
+    target,
+    planned: scheduled ? post.planned : undefined,
+    hash: post.approvalHash,
+  });
+}
+
 export async function processPost(
   store: Store,
   p: Profile,
@@ -243,12 +297,9 @@ export async function processPost(
   const post = posts.find((x) => x.id === input.id);
   if (!post) return { error: "Kayıt bulunamadı." };
   if (input.kind === "cancel") {
-    if (post.status !== "scheduled")
+    if (post.status !== "scheduled" && post.status !== "blocked")
       return { error: "Plan değişti. Yeniden kontrol edin." };
-    post.status = "draft";
-    delete post.scheduledFor;
-    delete post.destination;
-    delete post.approved;
+    revoke(post);
     await write();
     return { notice: "Zamanlanmış gönderim iptal edildi." };
   }
@@ -272,6 +323,13 @@ export async function processPost(
     const bytes = Buffer.from(input.data, "base64");
     if (bytes.length !== Math.min(chunkSize, upload.size - upload.offset))
       return { error: "Video parçası eksik." };
+    if (
+      post.chunks?.[upload.offset / chunkSize] !==
+        createHash("sha256").update(bytes).digest("hex") ||
+      post.approvalHash !==
+        approvalHash(p.id, post, p.social?.youtube?.subject ?? "")
+    )
+      return { error: "Video veya hesap onayla eşleşmiyor." };
     const end = upload.offset + bytes.length;
     post.status = "sending";
     await write();
@@ -311,6 +369,7 @@ export async function processPost(
         post.status !== "scheduled" ||
         !post.scheduledFor ||
         !post.approved ||
+        post.approvalHash !== approvalHash(p.id, post, post.scheduledFor) ||
         !post.planned ||
         Date.now() < post.planned ||
         Date.now() - post.planned > 900000
@@ -320,6 +379,19 @@ export async function processPost(
         };
     } else if (post.status !== "draft")
       return { error: "İşleme alınmış bir kayıt tekrar gönderilemez." };
+    if (input.kind === "publish") {
+      if (
+        input.approved !== true ||
+        input.revision !== (post.revision ?? post.id)
+      )
+        return { error: "Taslak değişti. Güncel içeriği yeniden onaylayın." };
+      if (
+        post.channel === "youtube" &&
+        (!input.size ||
+          input.chunks?.length !== Math.ceil(input.size / chunkSize))
+      )
+        return { error: "Video doğrulanamadı. Dosyayı yeniden seçin." };
+    }
     const n = post.channel;
     let token: string,
       subject =
@@ -370,13 +442,16 @@ export async function processPost(
         return { error: "Bu içerik için gelecekte bir zaman seçin." };
       post.scheduledFor = subject;
       post.status = "scheduled";
-      post.approved = Date.now();
+      record(p, post, subject, true);
       await write();
       return {
         notice: "Onaylandı. Zamanlanmış iş sunucu kuyruğuna alındı.",
       };
     }
-    if (input.kind === "publish") post.approved = Date.now();
+    if (input.kind === "publish") {
+      if (n === "youtube") post.chunks = input.chunks;
+      record(p, post, subject, !!input.schedule);
+    }
     post.status = "sending";
     // Claim this draft in the immutable vault revision before contacting a publishing endpoint.
     await write();

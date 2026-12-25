@@ -70,6 +70,12 @@ const { sentiment } = require("../src/lib/admin/listening");
       make("scheduled"),
     ],
   };
+  const { approvalHash } = require("../src/server/socialPublish");
+  p.posts[0].approvalHash = approvalHash(p.id, p.posts[0], "person");
+  const expired = make("scheduled", Date.now() - 2000000);
+  expired.planned -= 1000000;
+  expired.approvalHash = approvalHash(p.id, expired, "person");
+  p.posts.push(expired);
   const store = {
     profiles: [p],
     background: { since: Date.now() },
@@ -95,6 +101,10 @@ const { sentiment } = require("../src/lib/admin/listening");
   assert(!JSON.stringify(jobs).includes("dummy-x"));
   const latest = await r.read(),
     full = await decode(latest.file, id, latest.encrypted, "demo");
+  assert.equal(
+    full.profiles[0].posts.find((x) => x.id === expired.id).status,
+    "blocked",
+  );
   assert.equal(full.profiles[0].posts[0].status, "published");
   assert.equal(full.profiles[0].keys.openai, "hidden-key");
   assert.equal(full.profiles[0].social.drive.token, "hidden-drive");

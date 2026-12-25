@@ -99,6 +99,16 @@ const { channels } = require("../src/lib/admin/social");
             ? "200"
             : "abc",
       approved: true,
+      revision: post.id,
+      chunks:
+        channel === "youtube"
+          ? [
+              require("node:crypto")
+                .createHash("sha256")
+                .update("abc")
+                .digest("hex"),
+            ]
+          : undefined,
       size: 3,
     };
     assert(!postInput.safeParse({ ...approval, approved: false }).success);
@@ -119,6 +129,12 @@ const { channels } = require("../src/lib/admin/social");
         (await run({ kind: "chunk", offset: 1, id: post.id, data: "YWJj" }))
           .error,
       );
+      const beforeChunk = requests;
+      assert(
+        (await run({ kind: "chunk", offset: 0, id: post.id, data: "ZGVm" }))
+          .error,
+      );
+      assert.equal(requests, beforeChunk);
       await run({ kind: "chunk", offset: 0, id: post.id, data: "YWJj" });
       assert.equal(post.status, "uploaded");
     }
@@ -138,6 +154,7 @@ const { channels } = require("../src/lib/admin/social");
     kind: "publish",
     approved: true,
     schedule: true,
+    revision: id,
     destination: "abc",
     id,
   };
@@ -146,16 +163,39 @@ const { channels } = require("../src/lib/admin/social");
   assert((await run({ kind: "dispatch", id })).error);
   await run({ kind: "cancel", id });
   assert.equal(post.status, "draft");
-  await run(schedule);
-  post.planned = Date.now() - 1;
+  assert((await run(schedule)).error);
+  assert.equal(post.history.length, 2);
+  await run({ ...schedule, revision: post.revision });
+  const clock = Date.now,
+    due = post.planned,
+    count = requests;
+  Date.now = () => due + 1;
+  for (const [field, changed] of Object.entries({
+    planned: due - 1,
+    text: "changed",
+    channel: "linkedin",
+    media: "https://example.com/other",
+    scheduledFor: "other",
+    approvalHash: undefined,
+  })) {
+    const old = post[field];
+    post[field] = changed;
+    assert((await run({ kind: "dispatch", id })).error, field);
+    post[field] = old;
+  }
+  assert.equal(requests, count);
   await run({ kind: "dispatch", id });
+  Date.now = clock;
   assert.equal(post.status, "published");
   assert((await run({ kind: "dispatch", id })).error);
   await run({ kind: "save", channel: "x", text: "timeout" });
   const next = p.posts[0];
-  await run({ ...schedule, id: next.id, schedule: false }, async () => {
-    throw Error("offline");
-  });
+  await run(
+    { ...schedule, id: next.id, revision: next.id, schedule: false },
+    async () => {
+      throw Error("offline");
+    },
+  );
   assert.equal(next.status, "uncertain");
   const { readInbox } = require("../src/server/socialInbox");
   p.meta.comments = true;
