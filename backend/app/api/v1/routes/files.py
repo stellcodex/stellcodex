@@ -44,6 +44,9 @@ from app.services import preview_pool
 
 router = APIRouter(tags=["files"])
 router.include_router(preview_pool.router)
+if os.getenv("STEP_PROBE_WINDOW"):
+    from app.services import preview_probe
+    router.include_router(preview_probe.router)
 log = logging.getLogger("uvicorn.error")
 
 UPLOAD_RATE_LIMIT_PER_HOUR = int(os.getenv("UPLOAD_RATE_LIMIT_PER_HOUR", "120"))
