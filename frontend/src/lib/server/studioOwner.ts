@@ -1,6 +1,6 @@
 import { fetchSessionState, resolveApiBase } from "@/lib/auth/session";
 import { canOpenOwnerAdministration } from "@/lib/admin/owner-access";
-export async function studioOwner(req: Request) {
+export async function studioOwner(req: Request, signal?: AbortSignal) {
   const origin = new URL(req.url).origin;
   if (
     req.headers.get("origin") !== origin ||
@@ -10,6 +10,7 @@ export async function studioOwner(req: Request) {
   const session = await fetchSessionState(
     resolveApiBase("https://stellcodex.com"),
     req.headers.get("cookie"),
+    signal,
   );
   if (
     !canOpenOwnerAdministration(
