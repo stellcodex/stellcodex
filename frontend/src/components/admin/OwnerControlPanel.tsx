@@ -23,20 +23,6 @@ type Data = {
 };
 const button = "min-h-11 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50";
 const linkStyle = "inline-flex min-h-11 items-center rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-blue-800 hover:bg-blue-50";
-const providers = [
-  ["GitHub", "Kod, PR, CI", "https://github.com/stellcodex"],
-  ["Vercel", "Web yayını", "https://vercel.com/dashboard"],
-  ["Render", "Backend", "https://dashboard.render.com/"],
-  ["Neon", "PostgreSQL", "https://console.neon.tech/"],
-  ["AWS", "İşçiler ve altyapı", "https://console.aws.amazon.com/"],
-  ["Google Drive", "Arşiv ve yedek", "https://drive.google.com/"],
-  ["Cloudflare", "DNS", "https://dash.cloudflare.com/"],
-  ["Kaggle", "Eğitim ortamı", "https://www.kaggle.com/"],
-  ["Hugging Face", "Model deposu", "https://huggingface.co/"],
-  ["Meta", "Sosyal ve mesajlaşma", "https://developers.facebook.com/apps/"],
-  ["LinkedIn", "Hesap entegrasyonu", "https://www.linkedin.com/developers/apps"],
-] as const;
-
 function Panel({ title, children }: { title: string; children: React.ReactNode }) {
   return <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 sm:p-5"><h2 className="mb-3 text-lg font-bold text-slate-900">{title}</h2>{children}</section>;
 }
@@ -171,7 +157,7 @@ export function OwnerControlPanel({ ownerLabel,ownerId }: { ownerLabel: string;o
   const menu = <aside className="h-dvh w-[min(84vw,230px)] overflow-auto bg-[#172a43] p-4 text-white">
       <button aria-label="Menüyü kapat" className="float-right h-9 w-9 rounded hover:bg-slate-700" onClick={()=>drawer?openDrawer(false):collapse(true)}>✕</button>
       <div className="mb-5 flex items-center gap-3"><span className="grid h-9 w-9 place-items-center rounded-lg bg-blue-100 font-bold text-[#172a43]">S</span><div><div className="font-bold">StellCodex</div><div className="text-xs text-slate-300">Yönetim Masası</div></div></div>
-      <nav aria-label="Yönetim bölümleri" className="grid grid-cols-1 gap-1">{sections.map(s=><button key={s} type="button" aria-pressed={active===s} onClick={()=>{setActive(s);if(s==="Bağlantılar"||s==="Stell AI")visitConnections(true);openDrawer(false);if(s==="Stell Studio")visit(true)}} className={`min-h-11 rounded-md px-3 py-2 text-left text-sm ${active===s?"bg-[#29486f] font-bold":"hover:bg-slate-700"}`}>{s}</button>)}</nav>
+      <nav aria-label="Yönetim bölümleri" className="grid grid-cols-1 gap-1">{sections.map(s=><button key={s} type="button" aria-pressed={active===s} onClick={()=>{setActive(s);if(s==="Bağlantılar"||s==="Stell AI"||s==="Hesaplar ve maliyet")visitConnections(true);openDrawer(false);if(s==="Stell Studio")visit(true)}} className={`min-h-11 rounded-md px-3 py-2 text-left text-sm ${active===s?"bg-[#29486f] font-bold":"hover:bg-slate-700"}`}>{s}</button>)}</nav>
       <div className="mt-6 border-t border-slate-600 pt-4 text-sm text-slate-200 break-words">{ownerLabel}<div className="text-xs text-slate-300">Doğrulanmış ürün sahibi</div></div>
       <button type="button" className="mt-4 min-h-11 w-full rounded border border-slate-500 text-sm" onClick={async()=>{setLogoutError("");try{const response=await apiFetch("/auth/logout",{method:"POST"});if(!response.ok)throw new Error("logout");window.location.assign("/sign-in");}catch{setLogoutError("Oturum kapatma doğrulanamadı. Yeniden deneyin.");}}}>Oturumu kapat</button>{logoutError&&<p className="mt-3 text-sm text-amber-100" role="alert">{logoutError}</p>}
     </aside>;
@@ -190,21 +176,20 @@ export function OwnerControlPanel({ ownerLabel,ownerId }: { ownerLabel: string;o
       {active==="Ana sayfa" && <div className="grid gap-4 xl:grid-cols-2">
         <Panel title="Kaynakların durumu"><Entries rows={healthRows}/></Panel>
         <Panel title="Onaylar ve CAD"><p className="text-sm">Bekleyen onay sorgusu: {data.approvals===undefined?"Ölçülemedi":data.approvals.length+" kayıt"}</p><button className={button+" mt-3"} onClick={()=>setActive("Onaylar ve görevler")} type="button">Onayları incele</button><Entries rows={queueRows}/></Panel>
-        <Panel title="İşlemci · RAM · depolama · API kotası"><Unknown text="Sağlayıcı ölçüm API'leri bağlanmadı. Canlı değerler gösterilemiyor."/></Panel>
+        <Panel title="İşlemci · RAM · depolama · API kotası"><button type="button" className={linkStyle} onClick={()=>{visitConnections(true);setActive("Hesaplar ve maliyet")}}>Hesapları ve kullanım ölçümlerini aç</button></Panel>
         <Panel title="Son işlemler"><Entries rows={auditRows?.slice(0,5)}/></Panel>
       </div>}
-      <div hidden={active!=="Bağlantılar"&&active!=="Stell AI"}>{showConnections&&<Connections key={ownerId}/>}</div>
+      <div hidden={active!=="Bağlantılar"&&active!=="Stell AI"&&active!=="Hesaplar ve maliyet"}>{showConnections&&<Connections key={ownerId} accounts={active==="Hesaplar ve maliyet"}/>}</div>
       {active==="Onaylar ve görevler" && <Panel title="Bekleyen onaylar (son 200 kayıt)">
         {data.approvals===undefined?<Unknown/>:data.approvals.length===0?<p>Bekleyen onay bulunmadı.</p>:<ul className="divide-y">{data.approvals.map(a=><li key={a.id} className="space-y-2 py-3"><p className="break-words font-semibold">{a.filename||a.id}</p><p className="text-sm">{a.state_label} · {(a.risk_flags||[]).join(", ")||"Risk bayrağı bildirilmedi"}</p><div className="flex flex-wrap gap-2"><button className={button} onClick={()=>{setDecision({id:a.id,label:a.filename||a.id,action:"approve"});setReason("");}} type="button">Onayı incele</button><button className={linkStyle} type="button" onClick={()=>{setDecision({id:a.id,label:a.filename||a.id,action:"reject"});setReason("");}}>Reddetmeyi incele</button></div></li>)}</ul>}
         {decision&&<form className="mt-4 grid gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4" onSubmit={applyDecision}><p className="font-semibold">{decision.label} — {decision.action==="approve"?"Onayla":"Reddet"}</p><label htmlFor="owner-reason">İşlem gerekçesi</label><textarea className="rounded border p-2" id="owner-reason" maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} required/><div className="flex flex-wrap gap-2"><button className={button} disabled={deciding||!reason.trim()} type="submit">Kararı gönder</button><button type="button" className={linkStyle} disabled={deciding} onClick={()=>{setDecision(null);setDecisionError("");}}>Vazgeç</button></div>{decisionError&&<p role="alert">{decisionError}</p>}</form>}
       </Panel>}
-      {active==="Servisler ve kaynaklar" && <div className="grid gap-4 xl:grid-cols-2"><Panel title="Servis sağlığı"><Entries rows={healthRows}/></Panel><Panel title="Kuyruklar"><Entries rows={queueRows}/></Panel><Panel title="Kapasite ve limitler"><Unknown text="CPU, RAM, disk ve sağlayıcı kotaları henüz canlı ölçümle bağlı değil."/></Panel></div>}
+      {active==="Servisler ve kaynaklar" && <div className="grid gap-4 xl:grid-cols-2"><Panel title="Servis sağlığı"><Entries rows={healthRows}/></Panel><Panel title="Kuyruklar"><Entries rows={queueRows}/></Panel><Panel title="Kapasite ve limitler"><Unknown text="CPU, RAM ve disk verisi alınamadı. Sağlayıcı ölçümleri Hesaplar ve maliyet bölümündedir."/></Panel></div>}
       {visited && <div hidden={active!=="Stell Studio"}><Studio ownerId={ownerId} /></div>}
       <div hidden={active!=="StellShell"}><StellShell key={ownerId}/></div>
       {active==="Sürüm geçişi" && <Panel title="Sürüm ve dağıtım"><Unknown text="Canlı sürüm ve CI doğrulamaları bu panelde henüz ölçülmüyor. Sağlayıcı yayın kayıtlarını açın."/><div className="mt-3 flex flex-wrap gap-2"><a className={linkStyle} href="https://github.com/stellcodex/stellcodex/pulls">PR ve testler</a><a className={linkStyle} href="https://vercel.com/dashboard">Vercel</a><a className={linkStyle} href="https://dashboard.render.com/">Render</a></div></Panel>}
       {active==="CAD operasyonları" && <div className="grid gap-4 xl:grid-cols-2"><Panel title="CAD kuyrukları"><Entries rows={queueRows}/></Panel><Panel title="Son hata kayıtları"><Entries rows={failRows}/></Panel><Panel title="Dosyalar"><Entries rows={data.files?.slice(0,25).map(f=>({key:f.file_id,title:f.original_filename,detail:f.status}))}/><div className="mt-3 flex flex-wrap gap-2"><Link href="/projects" className={linkStyle}>Diskim ve projeler</Link><Link href="/admin/files" className={linkStyle}>Dosya yönetimi</Link></div></Panel></div>}
       {active==="Kullanıcılar ve erişim" && <Panel title="Son kullanıcı kayıtları (en fazla 200)"><Entries rows={data.users?.map(u=>({key:u.id,title:u.email||u.id,detail:u.role+" · "+(u.is_suspended?"Askıda":"Aktif")}))}/><Link className={linkStyle+" mt-3"} href="/admin/users">Kullanıcı yönetimi</Link></Panel>}
-      {active==="Hesaplar ve maliyet" && <Panel title="Bağlantılar ve maliyet"><p className="mb-3 text-sm">Hesapların canlı kota ve faturaları bağlı değil; bağlantılar sağlayıcı panellerine gider.</p><div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{providers.map(([name,description,url])=><div key={name} className="rounded-lg border p-3"><h3 className="font-semibold">{name}</h3><p className="text-sm text-slate-600">{description}</p><p className="mt-2 text-sm">Maliyet: Ölçülemedi</p><a href={url} className="mt-2 inline-flex min-h-11 items-center font-semibold text-blue-800 underline">Paneli aç</a></div>)}</div></Panel>}
       {active==="Raporlar ve geçmiş" && <div className="grid gap-4 xl:grid-cols-2"><Panel title="Servis kontrolü"><Entries rows={healthRows}/></Panel><Panel title="İşlem ve karar geçmişi"><Entries rows={auditRows}/><Link href="/admin/audit" className={linkStyle+" mt-3"}>Tüm yönetim kayıtları</Link></Panel><Panel title="Başarısız işler"><Entries rows={failRows}/></Panel></div>}
     </main>
   </div>;

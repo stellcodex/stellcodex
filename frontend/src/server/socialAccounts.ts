@@ -1,5 +1,11 @@
 import { randomBytes, createHash } from "node:crypto";
-export const networks = ["linkedin", "x", "youtube", "tiktok"] as const;
+export const networks = [
+  "drive",
+  "linkedin",
+  "x",
+  "youtube",
+  "tiktok",
+] as const;
 type Network = (typeof networks)[number];
 export type Account = {
   refresh?: string;
@@ -16,6 +22,12 @@ export type Pending = {
   expires: number;
 };
 const providers = {
+  drive: [
+    "https://accounts.google.com/o/oauth2/v2/auth",
+    "https://oauth2.googleapis.com/token",
+    "https://www.googleapis.com/drive/v3/about?fields=user(displayName),storageQuota(usage,limit)",
+    "https://www.googleapis.com/auth/drive.file",
+  ],
   linkedin: [
     "https://www.linkedin.com/oauth/v2/authorization",
     "https://www.linkedin.com/oauth/v2/accessToken",
@@ -46,7 +58,7 @@ export function configured(n: Network) {
   const prefix = "STELL_" + n.toUpperCase();
   return Boolean(
     process.env[prefix + "_CLIENT_ID"] &&
-    process.env[prefix + "_CLIENT_SECRET"],
+      process.env[prefix + "_CLIENT_SECRET"],
   );
 }
 function credentials(n: Network) {
@@ -68,14 +80,14 @@ export function begin(network: Network, redirect: string, app?: OAuthApp) {
     scope,
     state,
   });
-  if (network === "youtube" || network === "x") {
+  if (network === "drive" || network === "youtube" || network === "x") {
     query.set("code_challenge_method", "S256");
     query.set(
       "code_challenge",
       createHash("sha256").update(verifier).digest("base64url"),
     );
   }
-  if (network === "youtube") {
+  if (network === "youtube" || network === "drive") {
     query.set("access_type", "offline");
     query.set("prompt", "consent select_account");
   }
@@ -110,6 +122,18 @@ export async function identity(
     { headers: { Authorization: "Bearer " + token } },
     request,
   );
+  if (network === "drive" && typeof data.user?.displayName === "string") {
+    const gb = (x: string) =>
+      (Number(x) / 1e9).toLocaleString("tr-TR", { maximumFractionDigits: 2 }) +
+      " GB";
+    const quota = data.storageQuota;
+    return (
+      data.user.displayName.slice(0, 80) +
+      (quota?.usage
+        ? " · " + gb(quota.usage) + (quota.limit ? " / " + gb(quota.limit) : "")
+        : "")
+    );
+  }
   const label =
     network === "x"
       ? data.data?.username
@@ -135,7 +159,7 @@ export async function finish(
     code,
     redirect_uri: redirect,
   });
-  if (network === "x" || network === "youtube")
+  if (network === "x" || network === "youtube" || network === "drive")
     body.set("code_verifier", verifier);
   const grant = await exchangeToken(network, body, { id, secret }, request);
   return { ...grant, label: await identity(network, grant.token, request) };

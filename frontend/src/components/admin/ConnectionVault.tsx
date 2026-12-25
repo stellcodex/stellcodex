@@ -2,11 +2,19 @@
 import { useRef, useState, useEffect, type ReactNode } from "react";
 import type { Service } from "@/lib/admin/connections";
 import type { PageInfo } from "@/server/connectionVault";
+import ServiceAccounts from "./ServiceAccounts";
 import AccountRouting from "./AccountRouting";
 import type { Entry } from "@/lib/admin/routing";
 type Summary = {
+  integrations?: Partial<
+    Record<
+      import("@/lib/admin/infrastructure").Vendor,
+      import("@/lib/admin/infrastructure").Measurement
+    >
+  >;
   threads?: { id: string; version: number; title: string }[];
   thread?: {
+    before: number;
     id: string;
     version: number;
     messages: import("@/lib/admin/connections").Message[];
@@ -87,7 +95,9 @@ async function post(body: Record<string, unknown>, signal?: AbortSignal) {
 }
 export default function ConnectionVault({
   children,
+  accounts = false,
 }: {
+  accounts?: boolean;
   children: (client?: VaultClient) => ReactNode;
 }) {
   const [versions, setVersions] = useState<string[]>([]);
@@ -199,16 +209,24 @@ export default function ConnectionVault({
       wait(false);
     }
   }
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
   const client: VaultClient = info
     ? {
         info,
         call: async (data) => {
-          const result = await post({
-            profile: info.profile,
-            ...data,
-            generation: generation || undefined,
-            password: password || undefined,
-          });
+          const work = queue.current.then(() =>
+            post({
+              profile: info.profile,
+              ...data,
+              generation: generation || undefined,
+              password: password || undefined,
+            }),
+          );
+          queue.current = work.then(
+            () => undefined,
+            () => undefined,
+          );
+          const result = await work;
           if (result.saved)
             set((old) => (old?.profile === info.profile ? result : old));
           if (result.error)
@@ -408,15 +426,22 @@ export default function ConnectionVault({
       </div>
 
       {client && (
-        <AccountRouting key={"routing:" + info.profile} client={client} />
+        <AccountRouting
+          accounts={accounts}
+          key={"routing:" + info.profile}
+          client={client}
+        />
       )}
+      {client && accounts && <ServiceAccounts client={client} />}
       {client && <Profiles key={"profiles:" + info.profile} client={client} />}
       {client && (
         <section
           key={info.profile}
           className="rounded-xl border bg-white px-4 py-3"
         >
-          <h2 className="py-2 text-base font-bold">Sosyal medya</h2>
+          <h2 className="py-2 text-base font-bold">
+            Google Drive ve sosyal medya
+          </h2>
           <p className="pb-3 text-slate-600">
             Profil bilgileri okunur. Desteklenen izinler kontrolde yenilenir.
             Paylaşım yapılmaz.
@@ -425,7 +450,10 @@ export default function ConnectionVault({
           <Social client={client} />
         </section>
       )}
-      <div key={info ? "providers:" + info.profile : "closed"}>
+      <div
+        hidden={accounts}
+        key={info ? "providers:" + info.profile : "closed"}
+      >
         {children(client)}
       </div>
     </div>
@@ -787,6 +815,11 @@ function Social({ client }: { client: VaultClient }) {
     return () => channel.close();
   }, [login]);
   const platforms = {
+    drive: [
+      "Google Drive",
+      "https://console.cloud.google.com/apis/credentials",
+      "Drive API · drive.file · Yalnızca uygulama ile açılan veya oluşturulan dosyalara erişim. Depolama bilgisi okunur.",
+    ],
     youtube: [
       "YouTube",
       "https://console.cloud.google.com/apis/credentials",

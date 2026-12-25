@@ -47,3 +47,11 @@ Otomatik gönderim tek mesaj ile çalışır. Doğrudan servis sohbetleri seçil
 402, 429 ve 503 yanıtından sonra o servis beklemeye alınır. Otomatik mesaj en fazla üç farklı yetkili serviste denenir. Zaman aşımında tekrar gönderilmez. Anahtar testi ve geçici kullanım sayaçlara dahil değildir.
 
 Sosyal hesaplarda **Sıradaki hesabı kontrol et** profil bilgilerini okur. Limit birimi kontrol işlemidir. Bu işlem birden fazla API isteği içerebilir. Seçili kimlik değiştirilmez. Sağlayıcı yenileme belirteci verdiyse kontrol sırasında izin yenilenir. İptal edilen izinlerde yeniden giriş gerekir. X ve YouTube için önceki bağlantıları yenileme izniyle yeniden yetkilendirmek gerekebilir.
+
+## Hesaplar ve maliyet
+
+Hizmet hesapları aynı ürün sahibi kasasındaki tüm profiller için ortaktır. GitHub, Vercel, Render, Neon, Cloudflare, Kaggle ve Hugging Face için sağlayıcının en dar okuma izinli API belirtecini girin. AWS bağlantısı yalnızca STS GetCallerIdentity çağrısı yapar. Ayrı ve kısıtlı kimlik kullanın. Geçici oturumlarda oturum belirteci de gereklidir. Erişim doğrulandıktan sonra bilgiler şifreli kasaya kaydedilir. Anahtarların süresi dolduğunda veya izinleri kaldırıldığında yeni erişim gerekir. Kasa açıkken belirteç kontrolleri yaklaşık saatte bir yapılır. Başarısız kontrol kaydı silmez. Maliyet verisi olmayan hizmetler için faturalandırma panelini kontrol edin.
+
+Google Drive için Google Cloud projesinde Drive API'yi açın. Kayıtlı YouTube OAuth uygulaması varsa ilk bağlantıda onun istemci bilgileri kullanılabilir. Google Drive izni ayrıdır. Alternatif olarak STELL_DRIVE_CLIENT_ID ve STELL_DRIVE_CLIENT_SECRET kullanılabilir. Google Drive kartındaki izin ekranı drive.file ve çevrimdışı erişim ister. Uygulama yalnızca kullanıcı adı ve depolama kotasını okur. Dosyalara yazmaz. Etkin profilin Drive kontrolü günlük sınırına tabidir. Google test modunda yenileme izinleri erken sona erebilir.
+
+Arşiv sayfaları özel Blob deposunda owner-chats/v1 altında tutulur. Yedekleme ve geri yükleme sırasında kasa dosyalarıyla birlikte saklayın. Yazma yarıda kalırsa dizine eklenmemiş şifreli parçalar kalabilir. Depolama tüketimini takip edin.

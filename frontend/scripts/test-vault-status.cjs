@@ -17,7 +17,7 @@ const latest = new Map();
 const hang = () => new Promise(() => {});
 require.cache[pkg].exports = {
   ...sdk,
-  del: async (key) => copies.delete(key),
+  del: async (key) => [key].flat().forEach((k) => copies.delete(k)),
   list: async ({ prefix }) => ({
     hasMore: false,
     blobs: [...copies.keys()]
@@ -70,7 +70,11 @@ require.cache[pkg].exports = {
       copies.set(key, body);
       return;
     }
-    if (key.includes(".versions/") || key.startsWith("owner-devices/")) {
+    if (
+      key.startsWith("owner-chats/") ||
+      key.includes(".versions/") ||
+      key.startsWith("owner-devices/")
+    ) {
       assert.equal(opts.access, "private");
       assert.equal(opts.addRandomSuffix, false);
       if (copies.has(key)) assert.equal(opts.ifMatch, "v2");
@@ -283,11 +287,31 @@ async function call(scenario, action, code, fields = {}, cookie = true) {
   assert(!JSON.stringify(reply).includes("synthetic-"));
   assert((await (await call("limit", "automatic", 200, auto)).json()).error);
   assert.equal(calls, 1);
+  global.fetch = async (url) =>
+    String(url).endsWith("/auth/me")
+      ? authFetch()
+      : Response.json({ login: "demo" });
+  const infra = { ...fields, vendor: "github" };
+  const saved = await (
+    await call("connect", "infraConnect", 200, {
+      ...infra,
+      credential: { token: "synthetic-github" },
+    })
+  ).json();
+  assert.equal(saved.integrations.github.label, "demo");
+  assert(!JSON.stringify(saved).includes("synthetic-"));
+  const measured = await (
+    await call("measure", "measure", 200, { ...fields, manual: true })
+  ).json();
+  assert.equal(measured.integrations.github.label, "demo");
+  assert(!JSON.stringify(measured).includes("synthetic-"));
+  await call("remove", "infraRemove", 200, infra);
   global.fetch = authFetch;
   for (const [network, identity] of Object.entries({
     x: { data: { username: "demo" } },
     youtube: { items: [{ snippet: { title: "demo" } }] },
     linkedin: { name: "demo" },
+    drive: { user: { displayName: "demo" } },
     tiktok: { data: { user: { display_name: "demo" } } },
   })) {
     const prefix = "STELL_" + network.toUpperCase();

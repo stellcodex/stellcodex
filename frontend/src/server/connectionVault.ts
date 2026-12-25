@@ -31,12 +31,21 @@ export type Vault = {
   meta?: { token: string; expires: number; pages: PageInfo[] };
 };
 export type Profile = Vault & { id: string; label: string };
+export type Thread = {
+  pages?: string[];
+  title?: string;
+  id: string;
+  messages: import("../lib/admin/connections").Message[];
+  version: number;
+};
 export type Store = {
-  threads?: {
-    id: string;
-    messages: import("../lib/admin/connections").Message[];
-    version: number;
-  }[];
+  integrations?: Partial<
+    Record<
+      import("../lib/admin/infrastructure").Vendor,
+      import("./infrastructure").Integration
+    >
+  >;
+  threads?: Thread[];
   apps?: Partial<Record<Pending["network"], OAuthApp>>;
   profiles: Profile[];
 };
@@ -60,13 +69,25 @@ export function addProfile(store: Store, label: string, source?: Profile) {
   store.profiles.push(profile);
   return profile;
 }
+export function appFor(store: Store, n: Pending["network"]) {
+  return (
+    store.apps?.[n] ??
+    (n === "drive" && !configured(n) ? store.apps?.youtube : undefined)
+  );
+}
 export function overview(store: Store, current: Profile) {
   return {
     ...summary(current),
-    threads: store.threads?.map(({ id, messages, version }) => ({
+    integrations: Object.fromEntries(
+      Object.entries(store.integrations ?? {}).map(([id, value]) => [
+        id,
+        value.status,
+      ]),
+    ),
+    threads: store.threads?.map(({ id, messages, version, title }) => ({
       id,
       version,
-      title: messages[0].content.slice(0, 65),
+      title: title ?? messages[0].content.slice(0, 65),
     })),
     routes: entries(store),
     identities: store.profiles.map((p) => ({
@@ -86,7 +107,7 @@ export function overview(store: Store, current: Profile) {
           : [];
       }),
     })),
-    available: networks.filter((n) => store.apps?.[n] || configured(n)),
+    available: networks.filter((n) => appFor(store, n) || configured(n)),
     customApps: Object.keys(store.apps ?? {}),
     profile: current.id,
     profiles: store.profiles.map(({ id, label, keys, meta }) => ({
@@ -115,7 +136,11 @@ function derive(password: string, salt: Buffer) {
     ),
   );
 }
-export async function seal(path: string, password: string, value: Store) {
+export async function seal(
+  path: string,
+  password: string,
+  value: Store | import("../lib/admin/connections").Message[],
+) {
   const salt = randomBytes(16),
     iv = randomBytes(12);
   const cipher = createCipheriv(
@@ -132,11 +157,11 @@ export async function seal(path: string, password: string, value: Store) {
     "base64",
   );
 }
-export async function unseal(
+export async function unseal<T = Store>(
   path: string,
   password: string,
   encoded: string,
-): Promise<Store> {
+): Promise<T> {
   const raw = Buffer.from(encoded, "base64");
   const cipher = createDecipheriv(
     "aes-256-gcm",

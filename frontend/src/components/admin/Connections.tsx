@@ -25,9 +25,13 @@ const channels = [
   "YouTube",
 ];
 
-export default function Connections() {
+export default function Connections({
+  accounts = false,
+}: {
+  accounts?: boolean;
+}) {
   return (
-    <ConnectionVault>
+    <ConnectionVault accounts={accounts}>
       {(client) => <Providers client={client} />}
     </ConnectionVault>
   );
