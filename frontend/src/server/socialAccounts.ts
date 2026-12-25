@@ -35,6 +35,14 @@ const providers = {
     "user.info.basic",
   ],
 };
+export type OAuthApp = { id: string; secret: string };
+export function configured(n: Network) {
+  const prefix = "STELL_" + n.toUpperCase();
+  return Boolean(
+    process.env[prefix + "_CLIENT_ID"] &&
+    process.env[prefix + "_CLIENT_SECRET"],
+  );
+}
 function credentials(n: Network) {
   const prefix = "STELL_" + n.toUpperCase();
   const id = process.env[prefix + "_CLIENT_ID"],
@@ -42,8 +50,8 @@ function credentials(n: Network) {
   if (!id || !secret) throw Error("Missing OAuth client");
   return { id, secret };
 }
-export function begin(network: Network, redirect: string) {
-  const { id } = credentials(network);
+export function begin(network: Network, redirect: string, app?: OAuthApp) {
+  const { id } = app ?? credentials(network);
   const [authorize, , , scope] = providers[network];
   const state = randomBytes(32).toString("hex"),
     verifier = randomBytes(48).toString("base64url");
@@ -109,9 +117,10 @@ export async function finish(
   p: Pending,
   code: string,
   request = fetch,
+  app?: OAuthApp,
 ): Promise<Account> {
   const { network, redirect, verifier } = p;
-  const { id, secret } = credentials(network);
+  const { id, secret } = app ?? credentials(network);
   const body = new URLSearchParams({
     grant_type: "authorization_code",
     code,

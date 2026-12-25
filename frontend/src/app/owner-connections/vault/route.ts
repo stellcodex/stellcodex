@@ -50,6 +50,13 @@ const schema = z
       "disconnect",
     ]),
     network: z.enum(networks).optional(),
+    application: z
+      .object({
+        id: z.string().regex(/^[a-zA-Z0-9_.-]{3,256}$/),
+        secret: z.string().regex(/^[!-~]{8,512}$/),
+      })
+      .strict()
+      .optional(),
     generation: z
       .string()
       .regex(/^\d{13}-[a-f0-9]{24}$/)
@@ -273,7 +280,13 @@ export async function POST(req: Request) {
         if (action === "socialStart") {
           let result;
           try {
-            result = begin(network, redirect);
+            if (parsed.data.application) {
+              (store.apps ??= {})[network] = parsed.data.application;
+              for (const profile of store.profiles)
+                if (profile.authorization?.network === network)
+                  delete profile.authorization;
+            }
+            result = begin(network, redirect, store.apps?.[network]);
           } catch {
             return fail(
               "Sunucuda " + network + " OAuth uygulama bilgileri eksik.",
@@ -308,7 +321,12 @@ export async function POST(req: Request) {
           )
             return fail("Yetkilendirmeyi yeniden başlatın.", 409);
           try {
-            accounts[network] = await finish(pending, code);
+            accounts[network] = await finish(
+              pending,
+              code,
+              fetch,
+              store.apps?.[network],
+            );
           } catch {
             return fail(
               "Hesap doğrulanamadı. Uygulama izinlerini kontrol edin.",

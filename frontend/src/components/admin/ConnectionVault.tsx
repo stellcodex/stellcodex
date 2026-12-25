@@ -1,8 +1,10 @@
 "use client";
-import { useState, useEffect, type ReactNode } from "react";
+import { useRef, useState, useEffect, type ReactNode } from "react";
 import type { Service } from "@/lib/admin/connections";
 import type { PageInfo } from "@/server/connectionVault";
 type Summary = {
+  available: string[];
+  customApps: string[];
   social?: Record<string, { label: string; expires: number }>;
   profile: string;
   profiles: { id: string; label: string; count: number; meta: boolean }[];
@@ -308,25 +310,51 @@ export default function ConnectionVault({
         {error && <p role="alert">{error}</p>}
       </div>
       {client && <Profiles key={"profiles:" + info.profile} client={client} />}
-      <section className="rounded-xl border border-slate-200 bg-white p-4">
-        <h2 className="font-bold">Facebook ve Instagram</h2>
-        {client ? (
-          <Meta key={info.profile} client={client} />
-        ) : (
-          <p className="mt-1 text-slate-600">
-            Facebook Sayfalarını ve bağlı profesyonel Instagram hesaplarını
-            bağlamak için kasayı açın.
+      {client && (
+        <section
+          key={info.profile}
+          className="rounded-xl border bg-white px-4 py-3"
+        >
+          <h2 className="py-2 text-base font-bold">Sosyal medya</h2>
+          <p className="pb-3 text-slate-600">
+            Yalnızca profil bilgileri okunur. Paylaşım yapılmaz.
           </p>
-        )}
-      </section>
-      {client && <Social key={"social:" + info.profile} client={client} />}
+          <Meta client={client} />
+          <Social client={client} />
+        </section>
+      )}
       <div key={info ? "providers:" + info.profile : "closed"}>
         {children(client)}
       </div>
     </div>
   );
 }
+function useConsentTab() {
+  const popup = useRef<Window | null>(null);
+  return {
+    open() {
+      const w = window.open("about:blank", "_blank");
+      if (w) {
+        w.opener = null;
+        w.document.title = "StellCodex";
+        w.document.body.textContent = "İzin ekranı hazırlanıyor…";
+      }
+      popup.current = w;
+    },
+    navigate(url: string) {
+      const w = popup.current;
+      popup.current = null;
+      if (w && !w.closed && new URL(url).protocol === "https:")
+        w.location.replace(url);
+    },
+    cancel() {
+      popup.current?.close();
+      popup.current = null;
+    },
+  };
+}
 function Meta({ client }: { client: VaultClient }) {
+  const popup = useConsentTab();
   const { appId, pages, expires } = client.info;
   const [id, edit] = useState("");
   const [secret, hide] = useState("");
@@ -336,7 +364,15 @@ function Meta({ client }: { client: VaultClient }) {
   async function act(action: string, extra = {}) {
     wait(true);
     warn("");
+    if (action === "start" || action === "configure") popup.open();
     try {
+      if (action === "configure") {
+        await client.call({ action, ...extra });
+        hide("");
+        edit("");
+        action = "start";
+        extra = {};
+      }
       const result = await client.call({ action, ...extra });
       hide("");
       edit("");
@@ -346,6 +382,7 @@ function Meta({ client }: { client: VaultClient }) {
           : undefined,
       );
     } catch (e) {
+      popup.cancel();
       warn(e.message);
     } finally {
       wait(false);
@@ -354,6 +391,7 @@ function Meta({ client }: { client: VaultClient }) {
   useEffect(() => {
     if (!login) return;
     const channel = new BroadcastChannel("stell-meta-" + login.state);
+    popup.navigate(login.url);
     channel.onmessage = ({ data }) => {
       if (data?.state !== login.state) return;
       channel.close();
@@ -364,13 +402,34 @@ function Meta({ client }: { client: VaultClient }) {
     return () => channel.close();
   }, [login]);
   return (
-    <fieldset disabled={busy} className="mt-2 space-y-3">
-      <p>
-        Facebook ile giriş, Sayfa ve Instagram profil bilgilerini okuma izni
-        ister. Paylaşım yapmaz.
-      </p>
+    <fieldset
+      disabled={busy}
+      className="border-t border-slate-100 py-3 space-y-3"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <strong>Facebook ve Instagram</strong>
+          <p className="text-xs text-slate-600">
+            {pages
+              ? expires > Date.now()
+                ? "Meta bağlı"
+                : "İzin süresi doldu"
+              : appId
+                ? "Bağlı değil"
+                : "İlk kurulum gerekli"}
+          </p>
+        </div>
+        {appId && (
+          <button className={primary} onClick={() => act("start")}>
+            {pages ? "Yeniden bağla" : "Bağla"}
+          </button>
+        )}
+      </div>
       {!appId ? (
-        <>
+        <details>
+          <summary className="cursor-pointer text-blue-700 font-semibold">
+            Meta kurulumunu aç
+          </summary>
           <p>
             <a
               className="text-blue-700 underline"
@@ -414,13 +473,12 @@ function Meta({ client }: { client: VaultClient }) {
                 act("configure", { appId: id.trim(), secret: secret.trim() })
               }
             >
-              Uygulamayı şifreli kaydet
+              Kaydet ve Facebook ile bağlan
             </button>
           </div>
-        </>
+        </details>
       ) : (
         <>
-          <p>Meta App ID · {appId}</p>
           {pages && (
             <>
               <p>Yetki süresi · {new Date(expires).toLocaleString("tr-TR")}</p>
@@ -436,9 +494,6 @@ function Meta({ client }: { client: VaultClient }) {
             </>
           )}
           <div className="flex flex-wrap gap-2">
-            <button className={secondary} onClick={() => act("start")}>
-              {pages ? "Yetkiyi yenile" : "Meta bağlantısını başlat"}
-            </button>
             {pages && (
               <button className={secondary} onClick={() => act("refresh")}>
                 Hesapları yenile
@@ -465,7 +520,7 @@ function Meta({ client }: { client: VaultClient }) {
               rel="noopener noreferrer"
               href={login.url}
             >
-              Facebook ile devam et ↗
+              İzin sekmesi açılmadıysa buraya dokunun ↗
             </a>
           )}
         </>
@@ -513,60 +568,68 @@ function Profiles({ client }: { client: VaultClient }) {
           ))}
         </select>
       </label>
-      <p className="text-xs text-slate-600">
-        Her hesap kendi anahtarlarını ve Meta oturumunu kullanır. Hesap
-        değiştirince açık sohbetler ve kaydedilmemiş metinler temizlenir.
-      </p>
-      <div className="flex flex-wrap gap-2">
-        <input
-          className={field + " max-w-xs"}
-          value={name}
-          maxLength={60}
-          aria-label="Hesap adı"
-          placeholder="Hesap adı"
-          onChange={(e) => edit(e.target.value)}
-        />
-        <button
-          className={primary}
-          disabled={!name.trim() || profiles.length >= 25}
-          onClick={() => run("addProfile", { label: name, reuseApp: reuse })}
-        >
-          Hesap ekle
-        </button>
-        <button
-          className={secondary}
-          disabled={!name.trim()}
-          onClick={() => run("renameProfile", { label: name })}
-        >
-          Etkin hesabı yeniden adlandır
-        </button>
-        {profiles.length > 1 && !client.info.saved.length && !appId && (
-          <button
-            className="text-red-700"
-            onClick={() => {
-              if (confirm("Etkin boş hesap silinsin mi?"))
-                void run("deleteProfile");
-            }}
-          >
-            Boş hesabı sil
-          </button>
-        )}
-      </div>
-      {appId && (
-        <label className="block">
+      <details>
+        <summary className="cursor-pointer font-semibold text-blue-700">
+          Başka hesap ekle veya düzenle
+        </summary>
+        <p className="text-xs text-slate-600">
+          Her hesap kendi anahtarlarını ve Meta oturumunu kullanır. Hesap
+          değiştirince açık sohbetler ve kaydedilmemiş metinler temizlenir.
+        </p>
+        <div className="flex flex-wrap gap-2">
           <input
-            type="checkbox"
-            checked={reuse}
-            onChange={(e) => check(e.target.checked)}
-          />{" "}
-          Yeni hesapta aynı Meta uygulamasını kullan. Facebook izni ayrı alınır.
-        </label>
-      )}
+            className={field + " max-w-xs"}
+            value={name}
+            maxLength={60}
+            aria-label="Hesap adı"
+            placeholder="Hesap adı"
+            onChange={(e) => edit(e.target.value)}
+          />
+          <button
+            className={primary}
+            disabled={!name.trim() || profiles.length >= 25}
+            onClick={() => run("addProfile", { label: name, reuseApp: reuse })}
+          >
+            Hesap ekle
+          </button>
+          <button
+            className={secondary}
+            disabled={!name.trim()}
+            onClick={() => run("renameProfile", { label: name })}
+          >
+            Etkin hesabı yeniden adlandır
+          </button>
+          {profiles.length > 1 && !client.info.saved.length && !appId && (
+            <button
+              className="text-red-700"
+              onClick={() => {
+                if (confirm("Etkin boş hesap silinsin mi?"))
+                  void run("deleteProfile");
+              }}
+            >
+              Boş hesabı sil
+            </button>
+          )}
+        </div>
+        {appId && (
+          <label className="block">
+            <input
+              type="checkbox"
+              checked={reuse}
+              onChange={(e) => check(e.target.checked)}
+            />{" "}
+            Yeni hesapta aynı Meta uygulamasını kullan. Facebook izni ayrı
+            alınır.
+          </label>
+        )}
+      </details>
       {error && <p role="alert">{error}</p>}
     </fieldset>
   );
 }
 function Social({ client }: { client: VaultClient }) {
+  const popup = useConsentTab();
+  const [setup, setSetup] = useState("");
   const [login, setLogin] = useState<{
     network: string;
     url: string;
@@ -575,19 +638,22 @@ function Social({ client }: { client: VaultClient }) {
   const [busy, setBusy] = useState(false);
   const [message, show] = useState("");
   async function act(action: string, network: string, fields = {}) {
+    if (action === "socialStart") popup.open();
     setBusy(true);
     show("");
     try {
       const result = await client.call({ action, network, ...fields });
-      if (action === "socialStart")
+      if (action === "socialStart") {
+        setSetup("");
         setLogin({ network, url: result.url, state: result.state });
-      else
+      } else
         show(
           action === "socialRemove"
             ? "Hesap kasadan kaldırıldı."
             : "Hesap doğrulandı.",
         );
     } catch (e) {
+      popup.cancel();
       show(e.message);
     } finally {
       setBusy(false);
@@ -596,6 +662,7 @@ function Social({ client }: { client: VaultClient }) {
   useEffect(() => {
     if (!login) return;
     const channel = new BroadcastChannel("stell-meta-" + login.state);
+    popup.navigate(login.url);
     channel.onmessage = ({ data }) => {
       if (data?.state !== login.state) return;
       channel.close();
@@ -609,75 +676,168 @@ function Social({ client }: { client: VaultClient }) {
     };
     return () => channel.close();
   }, [login]);
+  const platforms = {
+    youtube: [
+      "YouTube",
+      "https://console.cloud.google.com/apis/credentials",
+      "YouTube Data API v3 · youtube.readonly",
+    ],
+    linkedin: [
+      "LinkedIn",
+      "https://www.linkedin.com/developers/apps",
+      "Sign In with LinkedIn · openid profile",
+    ],
+    x: ["X", "https://console.x.com/", "Web App · tweet.read users.read"],
+    tiktok: [
+      "TikTok",
+      "https://developers.tiktok.com/apps/",
+      "Login Kit Web · user.info.basic",
+    ],
+  };
   return (
-    <fieldset
-      disabled={busy}
-      className="space-y-3 rounded-xl border bg-white p-4"
-    >
-      <h2 className="font-bold">Sosyal medya hesapları</h2>
-      <p>
-        Profil bilgilerini doğrular. İkinci hesap için yeni bir kasa profili
-        ekleyin. Süresi dolan izinleri yeniden bağlayın.
-      </p>
-      {Object.entries({
-        linkedin: "LinkedIn",
-        x: "X",
-        youtube: "YouTube",
-        tiktok: "TikTok",
-      }).map(([network, name]) => {
-        const account = client.info.social?.[network];
+    <fieldset disabled={busy}>
+      {Object.entries(platforms).map(([network, [name, url, scope]]) => {
+        const account = client.info.social?.[network],
+          available = client.info.available?.includes(network);
+        const active = account && account.expires > Date.now();
+        const toggle = () => setSetup(setup === network ? "" : network);
         return (
-          <div key={network} className="flex flex-wrap items-center gap-2">
-            <strong>{name}</strong>
-            {account && (
-              <>
-                {account.label} ·{" "}
-                {account.expires <= Date.now()
-                  ? "Süresi doldu"
-                  : new Date(account.expires).toLocaleString("tr-TR") +
-                    " tarihine kadar"}
-                <button
-                  className={secondary}
-                  onClick={() => act("socialCheck", network)}
+          <div key={network} className="border-t border-slate-100 py-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex-1">
+                <strong>{name}</strong>
+                <p
+                  className={
+                    active
+                      ? "text-xs text-emerald-700"
+                      : "text-xs text-slate-600"
+                  }
                 >
-                  Test et
+                  {account
+                    ? account.label +
+                      " · " +
+                      (active ? "Bağlı" : "İzin süresi doldu")
+                    : available
+                      ? "Bağlı değil"
+                      : "İlk kurulum gerekli"}
+                </p>
+              </div>
+              {account && (
+                <>
+                  <button
+                    className={secondary}
+                    onClick={() => act("socialCheck", network)}
+                  >
+                    Test et
+                  </button>
+                  <button
+                    className={secondary}
+                    onClick={() => {
+                      if (confirm(name + " bağlantısı kasadan kaldırılsın mı?"))
+                        void act("socialRemove", network);
+                    }}
+                  >
+                    Kaldır
+                  </button>
+                </>
+              )}
+              {client.info.customApps?.includes(network) && (
+                <button className="text-blue-700" onClick={toggle}>
+                  Ayarlar
                 </button>
-                <button
-                  className={secondary}
-                  onClick={() => {
-                    if (confirm(name + " bağlantısı kasadan kaldırılsın mı?"))
-                      void act("socialRemove", network);
-                  }}
+              )}
+              <button
+                className={available ? primary : secondary}
+                disabled={!!login}
+                onClick={() =>
+                  available ? act("socialStart", network) : toggle()
+                }
+              >
+                {available
+                  ? account
+                    ? "Yeniden bağla"
+                    : "Bağla"
+                  : setup === network
+                    ? "Kapat"
+                    : "Kurulumu aç"}
+              </button>
+            </div>
+            {setup === network && (
+              <form
+                className="mt-3 space-y-3 rounded-lg bg-slate-50 p-4"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const data = new FormData(e.currentTarget);
+                  void act("socialStart", network, {
+                    application: {
+                      id: String(data.get("id")).trim(),
+                      secret: String(data.get("secret")).trim(),
+                    },
+                  });
+                }}
+              >
+                <p>
+                  Bu kasadaki tüm profiller için bir kez ayarlayın. Her hesap
+                  ayrı izin verir.
+                </p>
+                <a
+                  className="block text-blue-700 underline"
+                  href={url}
+                  target="_blank"
+                  rel="noreferrer"
                 >
-                  Kasadan kaldır
+                  {name} geliştirici panelini aç ↗
+                </a>
+                <p>Web uygulamasına bu dönüş adresini ekleyin.</p>
+                <code className="block break-all">
+                  {window.location.origin + "/owner-connections/callback"}
+                </code>
+                <p>Gerekli izinler · {scope}</p>
+                <label className="block">
+                  {network === "tiktok" ? "Client Key" : "Client ID"}
+                  <input
+                    required
+                    name="id"
+                    autoComplete="off"
+                    className={field}
+                  />
+                </label>
+                <label className="block">
+                  Client Secret
+                  <input
+                    required
+                    type="password"
+                    name="secret"
+                    autoComplete="off"
+                    className={field}
+                  />
+                </label>
+                <button disabled={!!login} className={primary}>
+                  Şifreli kaydet ve bağlan
                 </button>
-              </>
+              </form>
             )}
-            <button
-              disabled={!!login}
-              className={secondary}
-              onClick={() => act("socialStart", network)}
-            >
-              {account ? "Yeniden bağla" : "Bağla"}
-            </button>
+            {login?.network === network && (
+              <div className="mt-3">
+                <a
+                  className="text-blue-700 underline"
+                  target="_blank"
+                  rel="noreferrer"
+                  href={login.url}
+                >
+                  İzin sekmesi açılmadıysa buraya dokunun ↗
+                </a>{" "}
+                <button
+                  className={secondary}
+                  onClick={() => setLogin(undefined)}
+                >
+                  İptal
+                </button>
+              </div>
+            )}
           </div>
         );
       })}
-      {login && (
-        <p>
-          <a
-            className={primary}
-            target="_blank"
-            rel="noreferrer"
-            href={login.url}
-          >
-            {login.network} izin ekranını aç
-          </a>{" "}
-          <button className={secondary} onClick={() => setLogin(undefined)}>
-            İptal
-          </button>
-        </p>
-      )}
       <p role="status">{busy ? "Kontrol ediliyor…" : message}</p>
     </fieldset>
   );
