@@ -63,7 +63,7 @@ export type Thread = {
   version: number;
 };
 export type Store = {
-  background?: { since: number; last?: number };
+  background?: import("../lib/admin/social").WorkerLog;
   paused?: boolean;
   integrations?: Partial<
     Record<

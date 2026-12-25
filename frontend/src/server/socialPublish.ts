@@ -357,6 +357,7 @@ export async function processPost(
         post.remote = safeId((await res.json()).id);
         delete post.upload;
         post.status = "uploaded";
+        post.completed = Date.now();
       } else throw Error("upload");
     } catch {
       post.status = "uncertain";
@@ -466,6 +467,8 @@ export async function processPost(
       );
       post.status =
         n === "tiktok" ? "inbox" : n === "youtube" ? "uploading" : "published";
+      if (post.status === "published" || post.status === "inbox")
+        post.completed = Date.now();
     } catch {
       post.status = "uncertain";
     }
