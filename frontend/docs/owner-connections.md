@@ -22,7 +22,7 @@ Sağlayıcı konsollarına kullanılan alan adına karşılık gelen tam dönü�
 - https://stellcodex.com/owner-connections/callback
 - https://www.stellcodex.com/owner-connections/callback
 
-Dağıtımdan sonra Bağlantılar bölümünde mevcut kasayı açın. Her ek hesap için yeni profil oluşturun. İzin ekranını aynı tarayıcıda açın ve panel sekmesini açık tutun. Hesap adını ve son kullanma zamanını doğrulayın. Yeni dört bağlantı profil okur, paylaşım yapmaz. Süre dolunca yeniden yetkilendirin. Kasadan kaldırmak sağlayıcıdaki izni iptal etmez. Gerekirse sağlayıcının bağlı uygulamalar bölümünden erişimi iptal edin.
+Dağıtımdan sonra Bağlantılar bölümünde mevcut kasayı açın. Her ek hesap için yeni profil oluşturun. İzin ekranını aynı tarayıcıda açın ve panel sekmesini açık tutun. Hesap adını ve son kullanma zamanını doğrulayın. Varsayılan bağlantı hesap bilgilerini okur. Yayın ve Meta yorum izinleri ayrıca seçilir. Sağlayıcı yenileme izni vermediyse süre sonunda yeniden yetkilendirin. Kasadan kaldırmak sağlayıcıdaki izni iptal etmez. Gerekirse sağlayıcının bağlı uygulamalar bölümünden erişimi iptal edin.
 
 Yapay zekâ sağlayıcısını seçip o sağlayıcının API anahtarını doğrulayarak kaydedin. Qwen için Singapur bölgesi anahtarı gerekir. Model listesinin alınması ücretli sohbet kotasını doğrulamaz.
 
@@ -55,3 +55,28 @@ Hizmet hesapları aynı ürün sahibi kasasındaki tüm profiller için ortaktı
 Google Drive için Google Cloud projesinde Drive API'yi açın. Kayıtlı YouTube OAuth uygulaması varsa ilk bağlantıda onun istemci bilgileri kullanılabilir. Google Drive izni ayrıdır. Alternatif olarak STELL_DRIVE_CLIENT_ID ve STELL_DRIVE_CLIENT_SECRET kullanılabilir. Google Drive kartındaki izin ekranı drive.file ve çevrimdışı erişim ister. Uygulama yalnızca kullanıcı adı ve depolama kotasını okur. Dosyalara yazmaz. Etkin profilin Drive kontrolü günlük sınırına tabidir. Google test modunda yenileme izinleri erken sona erebilir.
 
 Arşiv sayfaları özel Blob deposunda owner-chats/v1 altında tutulur. Yedekleme ve geri yükleme sırasında kasa dosyalarıyla birlikte saklayın. Yazma yarıda kalırsa dizine eklenmemiş şifreli parçalar kalabilir. Depolama tüketimini takip edin.
+
+## Sosyal Medya
+
+Yönetim → Sosyal Medya bölümünde etkin profili seçin. İlk kurulum için sağlayıcının geliştirici uygulaması ve aşağıdaki dönüş adresi gerekir. Aynı alan adındaki sekmeyi açık tutun.
+
+    https://stellcodex.com/owner-connections/callback
+
+www alanını kullanıyorsanız o adresi de ayrıca tanımlayın. Uygulama sırlarını yalnızca kasa formuna girin. Profil takibi için temel izinler yeterlidir. Yayın ya da yorum okuma gerekiyorsa ilgili seçeneği işaretleyip izin ekranını tamamlayın. Eski bir okuma izni kendiliğinden yazma iznine dönüşmez.
+
+| Kanal | Ek izin ve kapsam |
+|---|---|
+| Facebook | Sayfa gönderisi için pages_manage_posts, yorum okumak için pages_read_user_content |
+| Instagram | Facebook Sayfasına bağlı profesyonel hesap, instagram_content_publish ile açık HTTPS JPEG, yorumlar için instagram_manage_comments |
+| LinkedIn | Share on LinkedIn ve w_member_social ile kişisel metin gönderisi |
+| X | tweet.write ile metin gönderisi, tweet.read ile bahsetmeler. API planına göre ücret ve kotalar uygulanır. |
+| TikTok | video.upload ve onaylı alan adından video aktarımı. Metni kopyalayıp TikTok gelen kutusundaki bildirimi açın ve yayını tamamlayın. |
+| YouTube | youtube.upload ile en fazla 256 MB MP4. Doğrulanmamış projelerde görünürlük gizli kalabilir. İşleme ve kitle ayarlarını Studio’da kontrol edin. |
+
+İçerik hazırla bölümünde taslak oluşturun. Kayıt almak paylaşım başlatmaz. Hedefi onay kuyruğunda seçip metni ve medyayı gözden geçirin. Medya adresi içeriğinin onaydan sonra değişmemesine dikkat edin. Tekrar gönderim gerekiyorsa önce ilgili platformu kontrol edin. Yerel kayıt kaldırılırsa platformdaki içerik kalır. Her profilde 100 yerel içerik kaydı tutulabilir.
+
+Takvimde sadece açıkça zamanlanmış içerikler gönderilebilir. Panel etkin profilde, kasa açık ve sekme görünür olmalıdır. Son tarih 15 dakika geçmişse yayın atlanır. YouTube için dosya seçimi ve elle başlatma gerekir. Gönderim başlamadan plan iptal edilebilir. Tarayıcı kapalıyken çalışacak bir sunucu zamanlayıcısı yoktur.
+
+Kasa açık ve görünürken bağlı profiller yaklaşık altı saatte bir denetlenir. Sağlayıcı yenileme belirteci vermişse süre sonuna yaklaşınca yenileme denenir. Günlük sınır, izin iptali, uygulama değişikliği veya yenileme süresinin bitmesi yeni onay gerektirebilir. Cihaz hatırlama süresi ile sağlayıcı izin süreleri ayrıdır.
+
+Yorumlar ve bahsetmeler ekranı kullanıcı isteğiyle son etkileşimleri okur. Özel mesajlar, otomatik yanıtlar ve genel sosyal medya dinlemesi yoktur. Raporlar yerel kayıtları ve varsa X / YouTube profil ölçümlerini içerir.

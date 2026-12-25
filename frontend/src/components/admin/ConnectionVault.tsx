@@ -2,10 +2,15 @@
 import { useRef, useState, useEffect, type ReactNode } from "react";
 import type { Service } from "@/lib/admin/connections";
 import type { PageInfo } from "@/server/connectionVault";
+import SocialCenter from "./SocialCenter";
 import ServiceAccounts from "./ServiceAccounts";
 import AccountRouting from "./AccountRouting";
 import type { Entry } from "@/lib/admin/routing";
 type Summary = {
+  posts?: Omit<import("@/lib/admin/social").Post, "upload">[];
+  inbox?: { author: string; text: string; time: string }[];
+  metaComments?: boolean;
+  metaPublishing?: boolean;
   integrations?: Partial<
     Record<
       import("@/lib/admin/infrastructure").Vendor,
@@ -31,6 +36,13 @@ type Summary = {
     label: string;
     accounts: {
       platform: string;
+      name?: string;
+      instagram?: string;
+      checked?: number;
+      failed?: number;
+      renewable?: boolean;
+      refreshExpires?: number;
+      metrics?: string;
       expires: number;
       limit: number;
       used: number;
@@ -42,7 +54,13 @@ type Summary = {
   customApps: string[];
   social?: Record<
     string,
-    { label: string; expires: number; renewable?: boolean }
+    {
+      label: string;
+      expires: number;
+      renewable?: boolean;
+      subject?: string;
+      publishing?: boolean;
+    }
   >;
   profile: string;
   profiles: { id: string; label: string; count: number; meta: boolean }[];
@@ -96,8 +114,10 @@ async function post(body: Record<string, unknown>, signal?: AbortSignal) {
 export default function ConnectionVault({
   children,
   accounts = false,
+  socialMode = false,
 }: {
   accounts?: boolean;
+  socialMode?: boolean;
   children: (client?: VaultClient) => ReactNode;
 }) {
   const [versions, setVersions] = useState<string[]>([]);
@@ -426,10 +446,19 @@ export default function ConnectionVault({
       </div>
 
       {client && (
-        <AccountRouting
-          accounts={accounts}
-          key={"routing:" + info.profile}
+        <div hidden={socialMode}>
+          <AccountRouting
+            accounts={accounts}
+            key={"routing:" + info.profile}
+            client={client}
+          />
+        </div>
+      )}
+      {client && (
+        <SocialCenter
+          key={"social:" + info.profile}
           client={client}
+          visible={socialMode}
         />
       )}
       {client && accounts && <ServiceAccounts client={client} />}
@@ -443,15 +472,15 @@ export default function ConnectionVault({
             Google Drive ve sosyal medya
           </h2>
           <p className="pb-3 text-slate-600">
-            Profil bilgileri okunur. Desteklenen izinler kontrolde yenilenir.
-            Paylaşım yapılmaz.
+            Hesap izni vermek paylaşım yapmaz. Yayın izni isteğe bağlıdır. Her
+            gönderiyi Sosyal Medya bölümünde ayrı onaylayın.
           </p>
           <Meta client={client} />
           <Social client={client} />
         </section>
       )}
       <div
-        hidden={accounts}
+        hidden={accounts || socialMode}
         key={info ? "providers:" + info.profile : "closed"}
       >
         {children(client)}
@@ -486,6 +515,8 @@ function useConsentTab() {
 function Meta({ client }: { client: VaultClient }) {
   const popup = useConsentTab();
   const { appId, pages, expires } = client.info;
+  const [comments, allowComments] = useState(!!client.info.metaComments);
+  const [publishing, allow] = useState(!!client.info.metaPublishing);
   const [id, edit] = useState("");
   const [secret, hide] = useState("");
   const [busy, wait] = useState(false);
@@ -503,7 +534,11 @@ function Meta({ client }: { client: VaultClient }) {
         action = "start";
         extra = {};
       }
-      const result = await client.call({ action, ...extra });
+      const result = await client.call({
+        action,
+        ...extra,
+        ...(action === "start" ? { publishing, comments } : {}),
+      });
       hide("");
       edit("");
       link(
@@ -534,6 +569,7 @@ function Meta({ client }: { client: VaultClient }) {
   return (
     <fieldset
       disabled={busy}
+      id="connect-meta"
       className="border-t border-slate-100 py-3 space-y-3"
     >
       <div className="flex items-center justify-between gap-2">
@@ -555,6 +591,24 @@ function Meta({ client }: { client: VaultClient }) {
           </button>
         )}
       </div>
+      <label className="block">
+        <input
+          type="checkbox"
+          checked={publishing}
+          onChange={(e) => allow(e.target.checked)}
+        />{" "}
+        Bağlarken Facebook Sayfası ve Instagram profesyonel hesabı için yayın
+        izni iste (pages_manage_posts, instagram_content_publish)
+      </label>
+      <label className="block">
+        <input
+          type="checkbox"
+          checked={comments}
+          onChange={(e) => allowComments(e.target.checked)}
+        />{" "}
+        Bağlarken Meta yorum izni iste (pages_read_user_content,
+        instagram_manage_comments)
+      </label>
       {!appId ? (
         <details>
           <summary className="cursor-pointer text-blue-700 font-semibold">
@@ -768,6 +822,13 @@ function Profiles({ client }: { client: VaultClient }) {
 function Social({ client }: { client: VaultClient }) {
   const popup = useConsentTab();
   const [setup, setSetup] = useState("");
+  const [writeMode, setWriteMode] = useState<Record<string, boolean>>({});
+  const extraScopes = {
+    youtube: "youtube.upload",
+    x: "tweet.write",
+    linkedin: "w_member_social",
+    tiktok: "video.upload",
+  };
   const [login, setLogin] = useState<{
     network: string;
     url: string;
@@ -780,7 +841,18 @@ function Social({ client }: { client: VaultClient }) {
     setBusy(true);
     show("");
     try {
-      const result = await client.call({ action, network, ...fields });
+      const result = await client.call({
+        action,
+        network,
+        ...fields,
+        ...(action === "socialStart"
+          ? {
+              publishing:
+                writeMode[network] ??
+                !!client.info.social?.[network]?.publishing,
+            }
+          : {}),
+      });
       if (action === "socialStart") {
         setSetup("");
         setLogin({ network, url: result.url, state: result.state });
@@ -849,7 +921,11 @@ function Social({ client }: { client: VaultClient }) {
         const active = account && account.expires > Date.now();
         const toggle = () => setSetup(setup === network ? "" : network);
         return (
-          <div key={network} className="border-t border-slate-100 py-3">
+          <div
+            id={"connect-" + network}
+            key={network}
+            className="border-t border-slate-100 py-3"
+          >
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex-1">
                 <strong>{name}</strong>
@@ -913,6 +989,22 @@ function Social({ client }: { client: VaultClient }) {
                     : "Kurulumu aç"}
               </button>
             </div>
+            {network !== "drive" && (
+              <label className="my-2 block text-xs">
+                <input
+                  type="checkbox"
+                  checked={writeMode[network] ?? !!account?.publishing}
+                  onChange={(e) =>
+                    setWriteMode({ ...writeMode, [network]: e.target.checked })
+                  }
+                />{" "}
+                Bağlarken{" "}
+                {network === "tiktok"
+                  ? "TikTok gelen kutusuna yükleme"
+                  : "yayınlama"}{" "}
+                izni iste · {extraScopes[network]}
+              </label>
+            )}
             {setup === network && (
               <form
                 className="mt-3 space-y-3 rounded-lg bg-slate-50 p-4"
