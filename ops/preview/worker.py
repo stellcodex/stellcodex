@@ -1,4 +1,4 @@
-import base64, hashlib, os, ssl, subprocess, time, urllib.request
+import base64, hashlib, os, tempfile, subprocess, time, urllib.request
 
 role = os.environ["CAD_ROLE"]
 key = os.environ["CREDENTIALS_DIRECTORY"] + "/key"
@@ -8,7 +8,6 @@ def call(action, body=b""):
     stamp = str(int(time.time()*1000))
     digest = hashlib.sha256(body).hexdigest()
     message = f"{role}:{stamp}:{action}:{digest}".encode()
-    import tempfile
     with tempfile.TemporaryFile() as source:
         source.write(message)
         source.seek(0)
@@ -29,7 +28,14 @@ while True:
             raise ValueError()
         out = b""
         try:
-            out = subprocess.check_output(["node","convert.cjs",pack],input=data,timeout=55,stderr=subprocess.DEVNULL)
+            if pack=="gzip" and os.path.isfile("ocp/bin/python"):
+                with tempfile.TemporaryDirectory() as folder:
+                    src, dst = folder+"/in.step", folder+"/out.stl"
+                    subprocess.run(["ocp/bin/python","native.py",pack,src,dst],input=data,
+                                   timeout=88,check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                    out = subprocess.check_output(["node","simplify.cjs",dst],timeout=12,stderr=subprocess.DEVNULL)
+            else:
+                out = subprocess.check_output(["node","convert.cjs",pack],input=data,timeout=55,stderr=subprocess.DEVNULL)
         except subprocess.SubprocessError:
             pass
         finally:

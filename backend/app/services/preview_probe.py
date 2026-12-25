@@ -37,7 +37,7 @@ async def probe(slot: str, request: Request):
     from app.services.scan import safe_upload
     import hmac
     config = os.getenv("STEP_PROBE_WINDOW","").split(":")
-    if len(config) != 4 or time.time() > int(config[0]) or slot not in ("1","2") or slot in used:
+    if len(config) != 5 or time.time() > int(config[0]) or slot not in ("1","2") or slot in used:
         raise HTTPException(404)
     token = request.headers.get("x-probe","")
     if not hmac.compare_digest(hashlib.sha256(token.encode()).hexdigest(),config[int(slot)]):
@@ -48,7 +48,7 @@ async def probe(slot: str, request: Request):
         if len(buf)>20971520:
             raise HTTPException(413)
     data = bytes(buf)
-    if hashlib.sha256(data).hexdigest()!=config[3] or slot in used:
+    if hashlib.sha256(data).hexdigest()!=config[2+int(slot)] or slot in used:
         raise HTTPException(403)
     used.add(slot)
     size, _ = await run_in_threadpool(inspect_step,data)
