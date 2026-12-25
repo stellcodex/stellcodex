@@ -24,6 +24,7 @@ from app.models.user import RevokedToken, User
 from app.queue import get_queue, redis_conn
 from app.security.deps import require_role, Principal
 from app.security.jwt import create_user_token
+from app.services.runtime_metrics import runtime_metrics
 from app.services.audit import log_event
 from app.services.orchestra_client import proxy_orchestra
 
@@ -108,6 +109,11 @@ def _approval_session_or_404(db: Session, approval_id: str) -> OrchestratorSessi
     if session is None:
         raise HTTPException(status_code=404, detail="Approval not found")
     return session
+
+
+@router.get("/resources")
+def admin_resources():
+    return runtime_metrics()
 
 
 @router.get("/health")

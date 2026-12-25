@@ -28,12 +28,15 @@ const channels = [
 export default function Connections({
   accounts = false,
   socialMode = false,
+  aiMode, manage,
 }: {
   accounts?: boolean;
   socialMode?: boolean;
+  aiMode: boolean;
+  manage: () => void;
 }) {
   return (
-    <ConnectionVault accounts={accounts} socialMode={socialMode}>
+    <ConnectionVault aiMode={aiMode} manage={manage} accounts={accounts} socialMode={socialMode}>
       {(client) => <Providers client={client} />}
     </ConnectionVault>
   );

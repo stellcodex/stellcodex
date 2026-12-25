@@ -70,10 +70,11 @@ function encoded(blob: Blob) {
 }
 export default function SocialCenter({
   client,
-  visible,
+  visible, connect,
 }: {
   client: VaultClient;
   visible: boolean;
+  connect: (network:string)=>void;
 }) {
   const { info } = client;
   const profile = info.identities.find((p) => p.id === info.profile);
@@ -103,6 +104,12 @@ export default function SocialCenter({
     [filter, filterBy] = useState("");
   const active = posts.find((p) => p.id === review && p.status === "draft");
   const account = active && info.social?.[active.channel];
+  const selectedAccount = info.social?.[channel];
+  const readyToPublish = platform(channel) === "meta"
+    ? info.metaPublishing && info.expires > Date.now() &&
+      info.pages?.some(page => channel === "facebook" || page.instagramId)
+    : selectedAccount?.publishing && selectedAccount.subject &&
+      (selectedAccount.renewable || selectedAccount.expires > Date.now());
   const destinations =
     active && platform(active.channel) === "meta"
       ? info.metaPublishing && info.expires > Date.now()
@@ -421,7 +428,7 @@ export default function SocialCenter({
     <fieldset disabled={busy} className="min-w-0 space-y-4">
       <div className={card}>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-bold">{profile?.label} · Sosyal medya</h2>
+          <h2 className="text-lg font-bold">{profile?.label} · StellSosyal</h2>
           <span>
             {count} taslak ·{" "}
             {posts.filter((p) => p.status === "published").length} doğrulanmış
@@ -463,11 +470,12 @@ export default function SocialCenter({
             {info.background ? "Durdur" : "7/24 başlat"}
           </button>
         </div>
-        <nav className="mt-3 flex flex-wrap gap-2">
-          {tabs.map((label, i) => (
+        <nav aria-label="StellSosyal" className="mt-4 grid gap-3">
+          {[[0,1,3,2,4],[9,10,6,7,5,8]].map((group,index)=><div key={index} className="flex flex-wrap gap-2">
+          {group.map(i => (
             <button
               type="button"
-              key={label}
+              key={i}
               className={tab === i ? primary : secondary}
               aria-pressed={tab === i}
               onClick={() => {
@@ -477,9 +485,9 @@ export default function SocialCenter({
                 filterBy("");
               }}
             >
-              {label}
+              {tabs[i]}{i===3 ? " ("+count+")":""}
             </button>
-          ))}
+          ))}</div>)}
         </nav>
         {note && (
           <p
@@ -610,9 +618,19 @@ export default function SocialCenter({
                       </button>
                     </>
                   )}
+                  {label && writing && <button type="button" className={primary} onClick={()=>{
+                    if (channel!==n && (editing || text || media || file || copies.length)) {
+                      show("Açık taslağı önce kaydedin ve yeni içerik başlatın.");
+                      go(1);
+                      return;
+                    }
+                    choose(n);
+                    show("");
+                    go(1);
+                  }}>İçerik hazırla</button>}
                   <div className="flex flex-wrap gap-4">
-                    <a
-                      href={"#connect-" + k}
+                    <button type="button"
+                      onClick={()=>connect(k)}
                       className="font-semibold text-blue-700"
                     >
                       {a
@@ -624,7 +642,7 @@ export default function SocialCenter({
                             )
                           ? "Hesabı bağla"
                           : "Uygulama kurulumuna git"}
-                    </a>
+                    </button>
                     <a
                       href={portals[n]}
                       target="_blank"
@@ -674,16 +692,16 @@ export default function SocialCenter({
                       </button>
                     </>
                   )}
-                  <a
+                  <button type="button"
                     className="block font-semibold text-blue-700"
-                    href={"#connect-" + network}
+                    onClick={()=>connect(network)}
                   >
                     {a
                       ? "İzinleri yönet"
                       : info.available?.includes(network)
                         ? "Hesabı bağla"
                         : "Uygulama kurulumuna git"}
-                  </a>
+                  </button>
                 </article>
               );
             })}
@@ -797,6 +815,14 @@ export default function SocialCenter({
             }
           }}
         >
+          <div className="rounded-xl bg-slate-50 p-4">
+            <strong>{channelNames[channel]} · {profile?.label}</strong>
+            <p className="mt-1">Kaydettiğiniz içerik onay kuyruğuna eklenir. Yayın ve zamanlama için hedef hesabı seçip ayrıca onay verin.</p>
+            {!readyToPublish && <div className="mt-2 text-amber-900">
+              Bu kanal için yayın hedefi bulunamadı. Taslak hazırlayabilirsiniz.
+              <button type="button" className={secondary+" ml-2"} onClick={()=>connect(platform(channel))}>Bağlantı ve izinleri aç</button>
+            </div>}
+          </div>
           <details>
             <summary className="cursor-pointer">
               Şifreli kurtarma kopyaları ({info.recovery?.length ?? 0})
@@ -1315,13 +1341,13 @@ export default function SocialCenter({
               {active?.id === p.id && (
                 <div className="space-y-3 rounded-xl bg-blue-50 p-4">
                   {!destinations.length ? (
-                    <a
+                    <button type="button"
                       className="text-blue-800 underline"
-                      href={"#connect-" + platform(p.channel)}
+                      onClick={()=>connect(platform(p.channel))}
                     >
                       Yayın iznini seçip hesabı bağlayın veya yeniden
                       yetkilendirin
-                    </a>
+                    </button>
                   ) : (
                     <>
                       <label>

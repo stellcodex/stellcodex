@@ -134,11 +134,15 @@ export default function ConnectionVault({
   children,
   accounts = false,
   socialMode = false,
+  aiMode, manage,
 }: {
   accounts?: boolean;
   socialMode?: boolean;
+  aiMode: boolean;
+  manage: () => void;
   children: (client?: VaultClient) => ReactNode;
 }) {
+  const [socialKeys, setSocialKeys] = useState(false);
   const [versions, setVersions] = useState<string[]>([]);
   const [generation, select] = useState("");
   const [reset, resetting] = useState(false);
@@ -474,8 +478,13 @@ export default function ConnectionVault({
         {error && <p role="alert">{error}</p>}
       </div>
 
+      {client && <Profiles key={"profiles:" + info.profile} client={client} />}
+      {client && !accounts && !aiMode && !socialMode && <nav className="flex flex-wrap gap-2">
+        <button className={!socialKeys?primary:secondary} aria-pressed={!socialKeys} onClick={()=>setSocialKeys(false)}>Yapay zekâ API’leri</button>
+        <button className={socialKeys?primary:secondary} aria-pressed={socialKeys} onClick={()=>setSocialKeys(true)}>Sosyal hesaplar ve Drive</button>
+      </nav>}
       {client && (
-        <div hidden={socialMode}>
+        <div hidden={!aiMode && !accounts}>
           <AccountRouting
             accounts={accounts}
             key={"routing:" + info.profile}
@@ -488,12 +497,16 @@ export default function ConnectionVault({
           key={"social:" + info.profile}
           client={client}
           visible={socialMode}
+          connect={(network)=>{
+            setSocialKeys(true);
+            manage();
+            requestAnimationFrame(()=>document.getElementById("connect-"+network)?.scrollIntoView({block:"center"}));
+          }}
         />
       )}
       {client && accounts && <ServiceAccounts client={client} />}
-      {client && <Profiles key={"profiles:" + info.profile} client={client} />}
       {client && (
-        <section
+        <section hidden={accounts || aiMode || socialMode || !socialKeys}
           key={info.profile}
           className="rounded-xl border bg-white px-4 py-3"
         >
@@ -502,14 +515,14 @@ export default function ConnectionVault({
           </h2>
           <p className="pb-3 text-slate-600">
             Hesap izni vermek paylaşım yapmaz. Yayın izni isteğe bağlıdır. Her
-            gönderiyi Sosyal Medya bölümünde ayrı onaylayın.
+            gönderiyi StellSosyal bölümünde ayrı onaylayın.
           </p>
           <Meta client={client} />
           <Social client={client} />
         </section>
       )}
       <div
-        hidden={accounts || socialMode}
+        hidden={accounts || socialMode || aiMode || socialKeys}
         key={info ? "providers:" + info.profile : "closed"}
       >
         {children(client)}
