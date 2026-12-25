@@ -3,7 +3,7 @@ import { put } from "@vercel/blob";
 import { authorize, ready } from "@/server/socialRuntime";
 import { tick } from "@/server/socialWorker";
 export const maxDuration = 60;
-export const POST = handleCallback<{ id: string; ticket: string }>(
+const callback = handleCallback<{ id: string; ticket: string }>(
   async (message) => {
     if (
       !ready() ||
@@ -30,3 +30,7 @@ export const POST = handleCallback<{ id: string; ticket: string }>(
         : { afterSeconds: Math.min(60, 5 * m.deliveryCount) },
   },
 );
+
+export async function POST(request: Request) {
+  return callback(request);
+}
