@@ -477,6 +477,7 @@ export default function ConnectionVault({
       {client && (
         <div hidden={socialMode}>
           <AccountRouting
+            paused={socialMode}
             accounts={accounts}
             key={"routing:" + info.profile}
             client={client}
