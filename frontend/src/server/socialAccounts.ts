@@ -1,0 +1,146 @@
+import { randomBytes, createHash } from "node:crypto";
+export const networks = ["linkedin", "x", "youtube", "tiktok"] as const;
+type Network = (typeof networks)[number];
+export type Account = { token: string; label: string; expires: number };
+export type Pending = {
+  network: Network;
+  state: string;
+  verifier: string;
+  redirect: string;
+  expires: number;
+};
+const providers = {
+  linkedin: [
+    "https://www.linkedin.com/oauth/v2/authorization",
+    "https://www.linkedin.com/oauth/v2/accessToken",
+    "https://api.linkedin.com/v2/userinfo",
+    "openid profile",
+  ],
+  x: [
+    "https://x.com/i/oauth2/authorize",
+    "https://api.x.com/2/oauth2/token",
+    "https://api.x.com/2/users/me",
+    "users.read tweet.read",
+  ],
+  youtube: [
+    "https://accounts.google.com/o/oauth2/v2/auth",
+    "https://oauth2.googleapis.com/token",
+    "https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",
+    "https://www.googleapis.com/auth/youtube.readonly",
+  ],
+  tiktok: [
+    "https://www.tiktok.com/v2/auth/authorize/",
+    "https://open.tiktokapis.com/v2/oauth/token/",
+    "https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name",
+    "user.info.basic",
+  ],
+};
+function credentials(n: Network) {
+  const prefix = "STELL_" + n.toUpperCase();
+  const id = process.env[prefix + "_CLIENT_ID"],
+    secret = process.env[prefix + "_CLIENT_SECRET"];
+  if (!id || !secret) throw Error("Missing OAuth client");
+  return { id, secret };
+}
+export function begin(network: Network, redirect: string) {
+  const { id } = credentials(network);
+  const [authorize, , , scope] = providers[network];
+  const state = randomBytes(32).toString("hex"),
+    verifier = randomBytes(48).toString("base64url");
+  const query = new URLSearchParams({
+    [network === "tiktok" ? "client_key" : "client_id"]: id,
+    redirect_uri: redirect,
+    response_type: "code",
+    scope,
+    state,
+  });
+  if (network === "youtube" || network === "x") {
+    query.set("code_challenge_method", "S256");
+    query.set(
+      "code_challenge",
+      createHash("sha256").update(verifier).digest("base64url"),
+    );
+  }
+  if (network === "youtube") query.set("prompt", "select_account");
+  return {
+    url: authorize + "?" + query,
+    pending: {
+      network,
+      state,
+      verifier,
+      redirect,
+      expires: Date.now() + 600000,
+    },
+  };
+}
+async function read(url: string, options: RequestInit, request: typeof fetch) {
+  const res = await request(url, {
+    ...options,
+    cache: "no-store",
+    redirect: "error",
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!res.ok) throw Error("OAuth request failed");
+  return res.json();
+}
+export async function identity(
+  network: Network,
+  token: string,
+  request = fetch,
+) {
+  const data = await read(
+    providers[network][2],
+    { headers: { Authorization: "Bearer " + token } },
+    request,
+  );
+  const label =
+    network === "x"
+      ? data.data?.username
+      : network === "linkedin"
+        ? data.name
+        : network === "youtube"
+          ? data.items?.[0]?.snippet?.title
+          : data.data?.user?.display_name;
+  if (typeof label !== "string" || !label.trim())
+    throw Error("Missing identity");
+  return label.slice(0, 150);
+}
+export async function finish(
+  p: Pending,
+  code: string,
+  request = fetch,
+): Promise<Account> {
+  const { network, redirect, verifier } = p;
+  const { id, secret } = credentials(network);
+  const body = new URLSearchParams({
+    grant_type: "authorization_code",
+    code,
+    redirect_uri: redirect,
+  });
+  const headers: Record<string, string> = {
+    "Content-Type": "application/x-www-form-urlencoded",
+  };
+  if (network === "x")
+    headers.Authorization =
+      "Basic " + Buffer.from(id + ":" + secret).toString("base64");
+  else {
+    body.set(network === "tiktok" ? "client_key" : "client_id", id);
+    body.set("client_secret", secret);
+  }
+  if (network === "x" || network === "youtube")
+    body.set("code_verifier", verifier);
+  const result = await read(
+    providers[network][1],
+    { method: "POST", body, headers },
+    request,
+  );
+  const token = result.access_token,
+    ttl = Number(result.expires_in);
+  if (typeof token !== "string" || !token || !Number.isFinite(ttl) || ttl <= 0)
+    throw Error("Invalid grant");
+  return {
+    token,
+    expires: Date.now() + ttl * 1000,
+    label: await identity(network, token, request),
+  };
+}

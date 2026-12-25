@@ -1,7 +1,7 @@
 // No account mutation here. Only the initiating owner panel can complete the exchange.
 export function GET() {
   return new Response(
-    `<!doctype html><html lang="tr"><meta charset="utf-8"><title>Meta bağlantısı</title><p>Bu sekmeyi kapatıp Bağlantılar panelindeki sonucu kontrol edin.</p><script>
+    `<!doctype html><html lang="tr"><meta charset="utf-8"><title>Hesap bağlantısı</title><p>Bu sekmeyi kapatıp Bağlantılar panelindeki sonucu kontrol edin.</p><script>
  const params=new URLSearchParams(location.search);
  history.replaceState(null,"",location.pathname);
  const state=params.get("state");

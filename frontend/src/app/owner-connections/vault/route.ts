@@ -5,6 +5,7 @@ import {
   put,
   BlobPreconditionFailedError,
 } from "@vercel/blob";
+import { begin, finish, identity, networks } from "@/server/socialAccounts";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { ids } from "@/lib/admin/connections";
@@ -25,6 +26,10 @@ const schema = z
   .object({
     action: z.enum([
       "status",
+      "socialStart",
+      "socialFinish",
+      "socialCheck",
+      "socialRemove",
       "addProfile",
       "renameProfile",
       "selectProfile",
@@ -41,6 +46,7 @@ const schema = z
       "refresh",
       "disconnect",
     ]),
+    network: z.enum(networks).optional(),
     profile: z
       .string()
       .regex(/^[a-f0-9]{32}$/)
@@ -100,7 +106,9 @@ function unavailable(stage: string, error: unknown) {
   return fail(
     timeout
       ? "Kasa isteği zaman aşımına uğradı. Yeniden deneyin."
-      : "Kasa durumuna erişilemedi. Lütfen tekrar deneyin.",
+      : stage === "session"
+        ? "Oturum servisine erişilemedi."
+        : "Özel kasa deposuna erişilemedi. Vercel Blob bağlantısını ve izinlerini kontrol edin.",
     503,
   );
 }
@@ -112,7 +120,11 @@ export async function POST(req: Request) {
   } catch (error) {
     return unavailable("session", error);
   }
-  if (!owner) return new Response(null, { status: 403 });
+  if (!owner)
+    return fail(
+      "Ürün sahibi oturumu doğrulanamadı. Google ile yeniden giriş yapın.",
+      403,
+    );
   const text = await req.text();
   if (text.length > 120000) return fail("İstek çok büyük.", 413);
   const parsed = schema.safeParse(
@@ -133,6 +145,13 @@ export async function POST(req: Request) {
     state,
     code,
   } = parsed.data;
+  const origin = new URL(req.url).origin;
+  const redirect = origin + "/owner-connections/callback";
+  if (
+    ["start", "finish", "socialStart", "socialFinish"].includes(action) &&
+    !["https://stellcodex.com", "https://www.stellcodex.com"].includes(origin)
+  )
+    return fail("Yetkilendirme için StellCodex alan adını kullanın.", 403);
   const path = vaultPath(String(owner));
   try {
     if (action === "status") {
@@ -141,6 +160,16 @@ export async function POST(req: Request) {
         return json({ exists: true });
       } catch (error) {
         if (error instanceof BlobNotFoundError) return json({ exists: false });
+        // Private reads may still work if the metadata endpoint is unavailable.
+        try {
+          const existing = await bounded(3500, (abortSignal) =>
+            get(path, { access: "private", useCache: false, abortSignal }),
+          );
+          if (existing?.stream) {
+            void existing.stream.cancel().catch(() => {});
+            return json({ exists: true });
+          }
+        } catch {}
         return unavailable("metadata", error);
       }
     }
@@ -189,6 +218,63 @@ export async function POST(req: Request) {
         : store.profiles.find((p) => p.id === profile);
     if (!vault) return fail("Hesap bulunamadı. Kasayı yeniden açın.", 409);
     switch (action) {
+      case "socialStart":
+      case "socialFinish":
+      case "socialCheck":
+      case "socialRemove": {
+        const { network } = parsed.data;
+        if (!network) return fail("Platform seçin.");
+        const accounts = (vault.social ??= {});
+        const current = accounts[network];
+        if (action === "socialStart") {
+          let result;
+          try {
+            result = begin(network, redirect);
+          } catch {
+            return fail(
+              "Sunucuda " + network + " OAuth uygulama bilgileri eksik.",
+              503,
+            );
+          }
+          vault.authorization = result.pending;
+          await write();
+          return json({ url: result.url, state: result.pending.state });
+        }
+        if (action === "socialRemove") {
+          delete accounts[network];
+          if (vault.authorization?.network === network)
+            delete vault.authorization;
+        } else if (action === "socialCheck") {
+          if (!current || current.expires <= Date.now())
+            return fail("Hesabı tekrar bağlayın.");
+          try {
+            current.label = await identity(network, current.token);
+          } catch {
+            return fail("Hesap doğrulanamadı. İzinleri kontrol edin.", 502);
+          }
+        } else {
+          const pending = vault.authorization;
+          if (
+            !pending ||
+            pending.network !== network ||
+            pending.redirect !== redirect ||
+            pending.state !== state ||
+            pending.expires <= Date.now() ||
+            !code
+          )
+            return fail("Yetkilendirmeyi yeniden başlatın.", 409);
+          try {
+            accounts[network] = await finish(pending, code);
+          } catch {
+            return fail(
+              "Hesap doğrulanamadı. Uygulama izinlerini kontrol edin.",
+              502,
+            );
+          }
+          delete vault.authorization;
+        }
+        break;
+      }
       case "addProfile": {
         const created =
           label && addProfile(store, label, reuseApp ? vault : undefined);
@@ -216,6 +302,7 @@ export async function POST(req: Request) {
           store.profiles.length <= 1 ||
           Object.keys(vault.keys).length ||
           vault.app ||
+          Object.keys(vault.social ?? {}).length ||
           vault.meta
         )
           return fail(
@@ -269,13 +356,16 @@ export async function POST(req: Request) {
         const nonce = randomBytes(32).toString("hex");
         vault.pending = { state: nonce, expires: Date.now() + 600000 };
         await write();
-        return json({ url: loginUrl(vault.app.id, nonce), state: nonce });
+        return json({
+          url: loginUrl(vault.app.id, nonce, redirect),
+          state: nonce,
+        });
       }
       case "finish":
         if (!state || !code || !vault.app || !validState(vault, state))
           return fail("Yetkilendirme geçersiz veya süresi doldu.", 409);
         try {
-          vault.meta = await exchange(vault.app, code);
+          vault.meta = await exchange(vault.app, code, fetch, redirect);
         } catch {
           return fail(
             "Meta bağlantısı kurulamadı. Uygulama bilgilerini, izinleri ve seçili Facebook Sayfasını kontrol edin.",

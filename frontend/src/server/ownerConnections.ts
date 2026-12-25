@@ -8,6 +8,7 @@ const bases = {
   mistral: "https://api.mistral.ai/v1",
   groq: "https://api.groq.com/openai/v1",
   openrouter: "https://openrouter.ai/api/v1",
+  qwen: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
   xai: "https://api.x.ai/v1",
 };
 const model = z
