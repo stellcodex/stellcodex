@@ -43,6 +43,15 @@ require.cache[pkg].exports = {
     return { stream, blob: { etag: mode === "no-etag" ? "" : "v1" } };
   },
   put: async (key, body, opts) => {
+    if (mode === "race" || mode === "occupied") {
+      const current = await vault.unseal(key, password, data);
+      current.profiles[0].label = "Concurrent edit";
+      if (mode === "occupied")
+        current.profiles[0].keys.mistral = "other-existing-key";
+      data = await vault.seal(key, password, current);
+      mode = "updated";
+      throw new sdk.BlobPreconditionFailedError();
+    }
     if (key.includes(".versions/") || key.startsWith("owner-devices/")) {
       assert.equal(opts.access, "private");
       assert.equal(opts.addRandomSuffix, false);
@@ -330,6 +339,21 @@ async function call(scenario, action, code, fields = {}, cookie = true) {
     },
   );
   assert.deepEqual(result.models, ["qwen-plus"]);
+  let validations = 0;
+  global.fetch = async (url) => {
+    if (String(url).endsWith("/auth/me")) return authFetch();
+    validations++;
+    return Response.json({ data: [{ id: "example" }] });
+  };
+  const save = { ...fields, key: "example-synthetic-key", service: "qwen" };
+  await call("race", "save", 200, save);
+  await call("occupied", "save", 409, { ...save, service: "mistral" });
+  const updated = (await vault.unseal(path, password, data)).profiles[0];
+  assert.equal(updated.keys.qwen, save.key);
+  assert.equal(updated.keys.mistral, "other-existing-key");
+  assert.equal(updated.keys.openai, "synthetic-openai");
+  assert.equal(updated.label, "Concurrent edit");
+  assert.equal(validations, 2);
   console.log("OK: isolated storage, both synthetic keys preserved");
 })().catch((e) => {
   console.error(e);
