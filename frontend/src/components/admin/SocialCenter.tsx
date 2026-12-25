@@ -428,7 +428,16 @@ export default function SocialCenter({
     <fieldset disabled={busy} className="min-w-0 space-y-4">
       <div className={card}>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-bold">{profile?.label} · StellSosyal</h2>
+          <label className="flex min-w-0 flex-wrap items-center gap-2 font-semibold">
+            Profil
+            <select value={info.profile} className="min-w-0 rounded-lg border px-3" onChange={e=>{
+              if (!(text || media || title || editing || copies.length || file) ||
+                confirm("Profil değişince kaydedilmemiş içerik kapanır. Devam edilsin mi?"))
+                void run({action:"selectProfile",profile:e.target.value});
+            }}>
+              {info.identities.map(p=><option key={p.id} value={p.id}>{p.label} · {p.accounts.reduce((sum,a)=>sum+Object.values(a.targets??{}).reduce<number>((x,y)=>x+Number(y),0),0)} hedef</option>)}
+            </select>
+          </label>
           <span>
             {count} taslak ·{" "}
             {posts.filter((p) => p.status === "published").length} doğrulanmış
@@ -470,24 +479,18 @@ export default function SocialCenter({
             {info.background ? "Durdur" : "7/24 başlat"}
           </button>
         </div>
-        <nav aria-label="StellSosyal" className="mt-4 grid gap-3">
-          {[[0,1,3,2,4],[9,10,6,7,5,8]].map((group,index)=><div key={index} className="flex flex-wrap gap-2">
-          {group.map(i => (
-            <button
-              type="button"
-              key={i}
-              className={tab === i ? primary : secondary}
-              aria-pressed={tab === i}
-              onClick={() => {
-                close();
-                go(i);
-                show("");
-                filterBy("");
-              }}
-            >
+        <nav aria-label="StellSosyal" className="mt-3 flex flex-wrap items-center gap-2">
+          {[0,1,3,2,4].map(i => (
+            <button type="button" key={i} className={tab === i ? primary : secondary}
+              aria-pressed={tab === i} onClick={()=>{close(); go(i); show(""); filterBy("");}}>
               {tabs[i]}{i===3 ? " ("+count+")":""}
             </button>
-          ))}</div>)}
+          ))}
+          <select aria-label="Diğer sosyal araçlar" className="rounded-lg border px-3"
+            value={tab>=5?tab:""} onChange={e=>{close();go(Number(e.target.value));show("");filterBy("");}}>
+            <option value="" disabled>Diğer araçlar</option>
+            {[9,10,6,7,5,8].map(i=><option key={i} value={i}>{tabs[i]}</option>)}
+          </select>
         </nav>
         {note && (
           <p
@@ -500,50 +503,7 @@ export default function SocialCenter({
       </div>
       {tab === 0 && (
         <>
-          <section className={card}>
-            <h3 className="font-bold">Tüm profillerde sosyal hesaplar</h3>
-            <p className="text-xs mb-3">
-              Kasa kayıtları gösterilir. Aynı hesap farklı profillerde yer
-              alabilir. Stell AI anahtarları bu sayılara dahil değildir.
-            </p>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {info.identities.map((p) => {
-                const list = profileNetworks.flatMap((n) => {
-                  const count = p.accounts.find(
-                    (a) => a.platform === platform(n),
-                  )?.targets?.[n];
-                  return count
-                    ? [{ ...channelNames, ...profileOnly }[n] + " × " + count]
-                    : [];
-                });
-                return (
-                  <button
-                    key={p.id}
-                    className="rounded-lg border p-2 text-left break-words disabled:bg-blue-50"
-                    disabled={p.id === info.profile}
-                    onClick={() => {
-                      if (
-                        !text.trim() ||
-                        confirm(
-                          "Profil değiştirilsin mi? Önce kurtarma kopyasının kaydedildiğini kontrol edin.",
-                        )
-                      )
-                        run({ action: "selectProfile", profile: p.id });
-                    }}
-                  >
-                    <strong>
-                      {p.label}
-                      {p.id === info.profile ? " · Etkin" : ""}
-                    </strong>
-                    <span className="block text-sm">
-                      {list.join(" · ") || "Sosyal hedef kaydı yok"}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {channels.map((n) => {
               const k = platform(n),
                 a = accounts.find((x) => x.platform === k);
@@ -655,8 +615,6 @@ export default function SocialCenter({
                 </article>
               );
             })}
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
             {Object.entries(profileOnly).map(([network, name]) => {
               const a = accounts.find((x) => x.platform === network);
               return (
@@ -707,11 +665,7 @@ export default function SocialCenter({
             })}
           </div>
           <p className="text-sm">
-            Sunucu etkinse yenileme izinleri tarayıcıdan bağımsız kullanılır.
-            Bağlantı kontrolü için “Kontrol et”i seçip isteği onaylayın. API
-            kullanımı ücretli olabilir. Facebook ve Instagram aynı Meta
-            bağlantısını kullanır. Yenileme izni verilirse erişim gerektiğinde
-            yenilenir. İzin iptali veya süre sonu yeni onay gerektirebilir.
+            Facebook ve Instagram aynı Meta bağlantısını kullanır. Kontroller API ücreti oluşturabilir.
           </p>
           <details className={card}>
             <summary className="cursor-pointer font-semibold">

@@ -47,10 +47,11 @@ function Providers({ client }: { client?: VaultClient }) {
   const all: Provider[] = ["stell", ...ids];
   return (
     <section className="rounded-xl border border-slate-200 bg-white px-4 py-3">
-      <h2 className="py-2 text-base font-bold">Yapay zekâ</h2>
+
       {!client && (
         <p className="text-slate-600">Kalıcı bağlantılar için kasayı açın.</p>
       )}
+      <div className="grid items-start gap-x-6 lg:grid-cols-2">
       {all.map((id) => {
         const ready =
           id === "stell" ||
@@ -58,7 +59,7 @@ function Providers({ client }: { client?: VaultClient }) {
           client?.info.saved.some((x) => x === id);
         const open = selected === id;
         return (
-          <div key={id} className="border-t border-slate-100">
+          <div key={id} className={open?"min-w-0 lg:col-span-2":"min-w-0 border-t border-slate-100"}>
             <button
               type="button"
               className="flex w-full items-center gap-3 py-3 text-left hover:bg-slate-50"
@@ -108,7 +109,7 @@ function Providers({ client }: { client?: VaultClient }) {
             </div>
           </div>
         );
-      })}
+      })}</div>
     </section>
   );
 }
