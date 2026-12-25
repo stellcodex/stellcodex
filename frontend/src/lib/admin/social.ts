@@ -27,6 +27,7 @@ export type Post = Draft & {
   id: string;
   created: number;
   status:
+    | "blocked"
     | "draft"
     | "scheduled"
     | "sending"
@@ -36,6 +37,7 @@ export type Post = Draft & {
     | "uncertain"
     | "uploaded";
   scheduledFor?: string;
+  nativeSchedule?: boolean;
   destination?: string;
   approved?: number;
   remote?: string;

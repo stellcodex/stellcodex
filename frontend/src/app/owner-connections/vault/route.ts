@@ -1,3 +1,12 @@
+import {
+  namespace,
+  revisions,
+  decode,
+  encode,
+  ready,
+} from "@/server/socialRuntime";
+import { register, unregister, queue } from "@/server/socialQueue";
+import { listenInput, listenAction } from "@/server/socialListening";
 import { readInbox } from "@/server/socialInbox";
 import { postInput, processPost } from "@/server/socialPublish";
 import { vendors } from "@/lib/admin/infrastructure";
@@ -6,7 +15,6 @@ import { archive } from "@/server/chatArchive";
 import { executeTool, toolSchema } from "@/server/aiTools";
 import { providerBalance } from "@/server/providerBalance";
 import {
-  del,
   head,
   list,
   BlobNotFoundError,
@@ -20,7 +28,7 @@ import {
   checkIdentity,
   networks,
 } from "@/server/socialAccounts";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { ids } from "@/lib/admin/connections";
 import { studioOwner } from "@/lib/server/studioOwner";
@@ -35,7 +43,6 @@ import {
   overview,
   vaultPath,
   seal,
-  unseal,
   validState,
 } from "@/server/connectionVault";
 import { exchange, loginUrl, pages } from "@/server/metaConnections";
@@ -60,6 +67,9 @@ const schema = z
       "checkNext",
       "socialMaintain",
       "socialPost",
+      "workerOn",
+      "workerOff",
+      "listen",
       "socialInbox",
       "socialLimit",
       "resetVault",
@@ -84,7 +94,9 @@ const schema = z
       "refresh",
       "disconnect",
     ]),
+    listen: listenInput.optional(),
     post: postInput.optional(),
+    engage: z.boolean().optional(),
     comments: z.boolean().optional(),
     feed: z.enum(["youtube", "x", "instagram", "facebook"]).optional(),
     pageId: z.string().regex(/^\d+$/).optional(),
@@ -361,38 +373,9 @@ export async function POST(req: Request) {
       }
     }
     if (!password) return fail("Kasa parolası gerekiyor.");
-    // Each vault generation has an independent sequence outside .versions/.
-    // Two writers starting from the same revision must claim the same slot.
-    const log =
-      "owner-revisions/v1/" +
-      createHash("sha256").update(path).digest("hex") +
-      "/";
-    const slot = (n: number) =>
-      n === 0 ? path : log + String(n).padStart(12, "0") + ".bin";
-    const read = () =>
-      bounded(10000, async (abortSignal) => {
-        let cursor: string | undefined,
-          version = 0;
-        do {
-          const page = await list({ prefix: log, cursor, abortSignal });
-          for (const b of page.blobs) {
-            const match = b.pathname.slice(log.length).match(/^(\d{12})\.bin$/);
-            if (match) version = Math.max(version, Number(match[1]));
-          }
-          cursor = page.hasMore ? page.cursor : undefined;
-        } while (cursor);
-        const file = slot(version);
-        const blob = await get(file, {
-          access: "private",
-          useCache: false,
-          abortSignal,
-        });
-        if (!blob && !version) return null;
-        if (!blob?.stream) throw Error("Missing vault stream");
-        const encrypted = await new Response(blob.stream).text();
-        if (!encrypted) throw Error("Empty vault");
-        return { encrypted, version, file };
-      });
+    const runtimeId = namespace(path),
+      rev = revisions(runtimeId, path);
+    const read = () => bounded(10000, (signal) => rev.read(signal));
     let item;
     try {
       item = await read();
@@ -404,41 +387,24 @@ export async function POST(req: Request) {
     let store: Store = { profiles: [] };
     if (item) {
       try {
-        store = await unseal(item.file, password, item.encrypted);
+        store = await decode(item.file, runtimeId, item.encrypted, password);
       } catch {
         return fail("Kasa açılamadı. Parolayı kontrol edin.", 403);
       }
     }
     const write = async () => {
       const version = item ? item.version + 1 : 0;
-      const file = slot(version);
-      const encrypted = await seal(file, password, store);
-      await put(file, encrypted, {
-        access: "private",
-        addRandomSuffix: false,
-        contentType: "text/plain",
-        allowOverwrite: false,
-      });
-      let confirmed = await read();
-      for (const delay of [150, 450]) {
-        if (confirmed && confirmed.version >= version) break;
-        await new Promise((resolve) => setTimeout(resolve, delay));
-        confirmed = await read();
-      }
-      if (
-        !confirmed ||
-        confirmed.file !== file ||
-        confirmed.encrypted !== encrypted
-      )
-        throw new BlobPreconditionFailedError();
-      item = confirmed;
-      // Retain the original and two newest snapshots. A stale writer
-      // cannot displace a higher revision, even if a pruned slot is recreated.
-      if (version > 2) {
-        const old = slot(version - 2);
-        await del(old).catch(() => {});
-      }
+      item = await rev.save(
+        version,
+        await encode(rev.slot(version), runtimeId, store, password),
+      );
     };
+    async function enable() {
+      if (!ready()) throw Error("Worker unavailable");
+      await register(runtimeId);
+      store.background ??= { since: Date.now() };
+      delete store.paused;
+    }
     const { profile, label, reuseApp } = parsed.data;
     if (action === "create") addProfile(store, "Ana hesap");
     const vault =
@@ -446,6 +412,22 @@ export async function POST(req: Request) {
         ? store.profiles[0]
         : store.profiles.find((p) => p.id === profile);
     if (!vault) return fail("Hesap bulunamadı. Kasayı yeniden açın.", 409);
+    if (
+      (action === "resume" || action === "unlock") &&
+      !store.paused &&
+      !store.background &&
+      ready() &&
+      store.profiles.some(
+        (p) => p.meta || Object.keys(p.social ?? {}).some((n) => n !== "drive"),
+      )
+    ) {
+      try {
+        await enable();
+        await write();
+      } catch {
+        delete store.background;
+      }
+    }
     if (action === "refresh" || action === "socialCheck") {
       const network = action === "refresh" ? "meta" : parsed.data.network;
       if (!network) return fail("Platform seçin.");
@@ -696,9 +678,67 @@ export async function POST(req: Request) {
           );
         }
       }
+      case "workerOn": {
+        await enable();
+        await write();
+        return json({
+          ...overview(store, vault),
+          notice: "Arka plan başlatıldı.",
+        });
+      }
+      case "workerOff": {
+        delete store.background;
+        store.paused = true;
+        for (const p of store.profiles)
+          for (const post of p.posts ?? [])
+            if (post.status === "scheduled") {
+              post.status = "draft";
+              delete post.approved;
+              delete post.scheduledFor;
+              delete post.destination;
+            }
+        await write();
+        await unregister(runtimeId).catch(() => {});
+        return json({
+          ...overview(store, vault),
+          notice: "Arka plan durduruldu. Planlar taslaklara döndü.",
+        });
+      }
+      case "listen": {
+        if (!parsed.data.listen) return fail("İşlem eksik.");
+        try {
+          const result = await listenAction(
+            store,
+            vault,
+            parsed.data.listen,
+            write,
+          );
+          return json({ ...overview(store, vault), ...result });
+        } catch {
+          return fail(
+            "İşlem doğrulanamadı. API iznini ve kotayı kontrol edin. Yanıt gönderdiyseniz tekrar denemeden önce platformu kontrol edin.",
+            422,
+          );
+        }
+      }
       case "socialPost": {
         const input = parsed.data.post;
         if (!input) return fail("İşlem eksik.");
+        if (input.kind === "publish" && input.schedule) {
+          const post = vault.posts?.find(
+            (p) => p.id === input.id && p.status === "draft",
+          );
+          if (!post?.planned || post.planned <= Date.now())
+            return fail("İleri bir tarih seçin.");
+          if (post.channel !== "youtube") {
+            if (!store.background) await enable();
+            await queue(
+              runtimeId,
+              Math.max(Date.now() + 10000, post.planned),
+              post.id + "-" + post.planned,
+            );
+          }
+        }
         const result = await processPost(store, vault, input, write);
         return json({ ...overview(store, vault), ...result });
       }
@@ -832,6 +872,7 @@ export async function POST(req: Request) {
               redirect,
               appFor(store, network),
               parsed.data.publishing,
+              parsed.data.engage,
             );
           } catch {
             return fail(
@@ -845,6 +886,9 @@ export async function POST(req: Request) {
         }
         if (action === "socialRemove") {
           delete accounts[network];
+          vault.interactions = vault.interactions?.filter(
+            (i) => i.source !== network,
+          );
           if (vault.authorization?.network === network)
             delete vault.authorization;
         } else if (action === "socialCheck") {
@@ -987,7 +1031,12 @@ export async function POST(req: Request) {
               const fresh = await read();
               if (!fresh) throw error;
               item = fresh;
-              store = await unseal(fresh.file, password, fresh.encrypted);
+              store = await decode(
+                fresh.file,
+                runtimeId,
+                fresh.encrypted,
+                password,
+              );
               continue;
             }
           }
@@ -1011,6 +1060,7 @@ export async function POST(req: Request) {
         if (!vault.app) return fail("Meta uygulaması gerekli.");
         const nonce = randomBytes(32).toString("hex");
         vault.pending = {
+          messages: parsed.data.engage,
           comments: parsed.data.comments,
           publishing: parsed.data.publishing,
           state: nonce,
@@ -1024,6 +1074,7 @@ export async function POST(req: Request) {
             redirect,
             parsed.data.publishing,
             parsed.data.comments,
+            parsed.data.engage,
           ),
           state: nonce,
         });
@@ -1034,6 +1085,7 @@ export async function POST(req: Request) {
         try {
           vault.meta = {
             ...(await exchange(vault.app, code, fetch, redirect)),
+            messages: vault.pending?.messages,
             comments: vault.pending?.comments,
             publishing: vault.pending?.publishing,
           };
@@ -1063,9 +1115,23 @@ export async function POST(req: Request) {
         break;
       case "disconnect":
         delete vault.meta;
+        vault.interactions = vault.interactions?.filter(
+          (i) => !["facebook", "instagram"].includes(i.source),
+        );
         delete vault.pending;
         delete vault.app;
         break;
+    }
+    if (
+      (action === "finish" ||
+        (action === "socialFinish" && parsed.data.network !== "drive")) &&
+      !store.paused &&
+      !store.background &&
+      ready()
+    ) {
+      try {
+        await enable();
+      } catch {}
     }
     await write();
     if (action === "create") return opened(overview(store, vault));

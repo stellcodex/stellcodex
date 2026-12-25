@@ -9,6 +9,7 @@ export function loginUrl(
   redirect = callback,
   publishing = false,
   comments = false,
+  messages = false,
 ) {
   return (
     "https://www.facebook.com/" +
@@ -22,6 +23,9 @@ export function loginUrl(
       scope:
         "pages_show_list,pages_read_engagement,instagram_basic" +
         (publishing ? ",pages_manage_posts,instagram_content_publish" : "") +
+        (messages
+          ? ",pages_messaging,instagram_manage_messages,pages_manage_engagement"
+          : "") +
         (comments ? ",pages_read_user_content,instagram_manage_comments" : ""),
     })
   );

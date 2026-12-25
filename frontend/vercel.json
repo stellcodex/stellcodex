@@ -1,0 +1,12 @@
+{
+  "functions": {
+    "src/app/owner-connections/jobs/route.ts": {
+      "experimentalTriggers": [
+        { "type": "queue/v2beta", "topic": "stell-social" }
+      ]
+    }
+  },
+  "crons": [
+    { "path": "/owner-connections/heartbeat", "schedule": "13 3 * * *" }
+  ]
+}

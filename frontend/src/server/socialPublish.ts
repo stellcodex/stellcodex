@@ -186,7 +186,12 @@ async function send(
           },
           body: JSON.stringify({
             snippet: { title: post.title, description: text, categoryId: "22" },
-            status: { privacyStatus: post.visibility },
+            status: post.nativeSchedule
+              ? {
+                  privacyStatus: "private",
+                  publishAt: new Date(post.planned).toISOString(),
+                }
+              : { privacyStatus: post.visibility },
           }),
           redirect: "error",
           cache: "no-store",
@@ -349,16 +354,26 @@ export async function processPost(
       token = a.token;
       post.destination = a.label;
     }
-    if (input.kind === "publish" && input.schedule) {
-      if (n === "youtube" || !post.planned || post.planned <= Date.now())
+    if (input.kind === "publish" && input.schedule && n === "youtube") {
+      if (
+        post.visibility !== "public" ||
+        !post.planned ||
+        post.planned <= Date.now()
+      )
+        return {
+          error:
+            "YouTube zamanlaması için ileri bir saat ve herkese açık görünürlük seçin.",
+        };
+      post.nativeSchedule = true;
+    } else if (input.kind === "publish" && input.schedule) {
+      if (!post.planned || post.planned <= Date.now())
         return { error: "Bu içerik için gelecekte bir zaman seçin." };
       post.scheduledFor = subject;
       post.status = "scheduled";
       post.approved = Date.now();
       await write();
       return {
-        notice:
-          "Onaylandı. Gönderim için plan saatinde bu profili ve sekmeyi açık tutun.",
+        notice: "Onaylandı. Zamanlanmış iş sunucu kuyruğuna alındı.",
       };
     }
     if (input.kind === "publish") post.approved = Date.now();
