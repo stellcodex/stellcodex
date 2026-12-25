@@ -43,6 +43,7 @@
     "@react-three/fiber": "^9.5.0",
     "@uiw/react-codemirror": "^4.25.15",
     "@vercel/blob": "^3.0.1",
+    "@vercel/queue": "^0.12.1",
     "@vercel/sandbox": "^5.4.1",
     "aws4fetch": "^1.0.20",
     "clsx": "^2.1.1",

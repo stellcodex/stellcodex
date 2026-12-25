@@ -9,6 +9,11 @@ import type { Entry } from "@/lib/admin/routing";
 type Summary = {
   posts?: Omit<import("@/lib/admin/social").Post, "upload">[];
   inbox?: { author: string; text: string; time: string }[];
+  syncing?: { last: number; failed?: boolean; cursor: number };
+  interactions?: import("@/lib/admin/listening").Interaction[];
+  background?: { since: number; last?: number };
+  monitor?: import("@/lib/admin/listening").Monitor;
+  metaMessages?: boolean;
   metaComments?: boolean;
   metaPublishing?: boolean;
   integrations?: Partial<
@@ -59,6 +64,7 @@ type Summary = {
       expires: number;
       renewable?: boolean;
       subject?: string;
+      engage?: boolean;
       publishing?: boolean;
     }
   >;
@@ -516,6 +522,7 @@ function Meta({ client }: { client: VaultClient }) {
   const popup = useConsentTab();
   const { appId, pages, expires } = client.info;
   const [comments, allowComments] = useState(!!client.info.metaComments);
+  const [engage, setEngage] = useState(!!client.info.metaMessages);
   const [publishing, allow] = useState(!!client.info.metaPublishing);
   const [id, edit] = useState("");
   const [secret, hide] = useState("");
@@ -537,7 +544,7 @@ function Meta({ client }: { client: VaultClient }) {
       const result = await client.call({
         action,
         ...extra,
-        ...(action === "start" ? { publishing, comments } : {}),
+        ...(action === "start" ? { publishing, comments, engage } : {}),
       });
       hide("");
       edit("");
@@ -608,6 +615,16 @@ function Meta({ client }: { client: VaultClient }) {
         />{" "}
         Bağlarken Meta yorum izni iste (pages_read_user_content,
         instagram_manage_comments)
+      </label>
+      <label className="block">
+        <input
+          type="checkbox"
+          checked={engage}
+          onChange={(e) => setEngage(e.target.checked)}
+        />{" "}
+        Messenger ve Instagram mesajlarını okuma ve Facebook yorumlarını
+        yanıtlama izinlerini iste (pages_messaging, instagram_manage_messages,
+        pages_manage_engagement)
       </label>
       {!appId ? (
         <details>
@@ -822,6 +839,7 @@ function Profiles({ client }: { client: VaultClient }) {
 function Social({ client }: { client: VaultClient }) {
   const popup = useConsentTab();
   const [setup, setSetup] = useState("");
+  const [engagement, permit] = useState<Record<string, boolean>>({});
   const [writeMode, setWriteMode] = useState<Record<string, boolean>>({});
   const extraScopes = {
     youtube: "youtube.upload",
@@ -847,6 +865,8 @@ function Social({ client }: { client: VaultClient }) {
         ...fields,
         ...(action === "socialStart"
           ? {
+              engage:
+                engagement[network] ?? !!client.info.social?.[network]?.engage,
               publishing:
                 writeMode[network] ??
                 !!client.info.social?.[network]?.publishing,
@@ -989,6 +1009,20 @@ function Social({ client }: { client: VaultClient }) {
                     : "Kurulumu aç"}
               </button>
             </div>
+            {["youtube", "x"].includes(network) && (
+              <label className="block text-xs">
+                <input
+                  type="checkbox"
+                  checked={engagement[network] ?? !!account?.engage}
+                  onChange={(e) =>
+                    permit({ ...engagement, [network]: e.target.checked })
+                  }
+                />{" "}
+                {network === "x"
+                  ? "Özel mesajları okuma izni (dm.read)"
+                  : "Yorum yanıtları için genişletilmiş izin (youtube.force-ssl)"}
+              </label>
+            )}
             {network !== "drive" && (
               <label className="my-2 block text-xs">
                 <input

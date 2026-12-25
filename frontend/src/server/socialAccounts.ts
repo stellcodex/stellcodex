@@ -8,6 +8,7 @@ export const networks = [
 ] as const;
 export type Network = (typeof networks)[number];
 export type Account = {
+  engage?: boolean;
   publishing?: boolean;
   checked?: number;
   failed?: number;
@@ -22,6 +23,7 @@ export type Account = {
   expires: number;
 };
 export type Pending = {
+  engage?: boolean;
   publishing?: boolean;
   network: Network;
   state: string;
@@ -88,6 +90,7 @@ export function begin(
   redirect: string,
   app?: OAuthApp,
   publishing = false,
+  engage = false,
 ) {
   publishing = publishing && network !== "drive";
   const { id } = app ?? credentials(network);
@@ -103,6 +106,15 @@ export function begin(
       : scope,
     state,
   });
+  if (engage && (network === "x" || network === "youtube"))
+    query.set(
+      "scope",
+      query.get("scope") +
+        " " +
+        (network === "x"
+          ? "dm.read"
+          : "https://www.googleapis.com/auth/youtube.force-ssl"),
+    );
   if (network === "drive" || network === "youtube" || network === "x") {
     query.set("code_challenge_method", "S256");
     query.set(
@@ -118,6 +130,7 @@ export function begin(
     url: authorize + "?" + query,
     pending: {
       publishing,
+      engage,
       network,
       state,
       verifier,
@@ -229,6 +242,16 @@ export async function finish(
   const account: Account = {
     ...grant,
     label: "",
+    engage:
+      p.engage &&
+      (!grant.scope ||
+        grant.scope
+          .split(/[ ,]+/)
+          .includes(
+            network === "x"
+              ? "dm.read"
+              : "https://www.googleapis.com/auth/youtube.force-ssl",
+          )),
     checked: Date.now(),
     publishing:
       !!p.publishing &&

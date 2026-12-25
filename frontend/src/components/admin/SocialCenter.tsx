@@ -1,4 +1,5 @@
 "use client";
+import Listening from "./Listening";
 import SocialCalendar from "./SocialCalendar";
 import { useEffect, useRef, useState } from "react";
 import type { VaultClient } from "./ConnectionVault";
@@ -17,6 +18,7 @@ const field = "mt-1 w-full rounded-lg border border-slate-300 bg-white p-2";
 const card = "rounded-xl border border-slate-200 bg-white p-4";
 const names = {
   draft: "Onay bekliyor",
+  blocked: "Gönderilemedi · izinleri kontrol edin",
   scheduled: "Onaylandı · zamanlandı",
   sending: "Gönderim başladı · sonucu kontrol edin",
   published: "Yayınlandı",
@@ -42,7 +44,8 @@ const tabs = [
   "Onay kuyruğu",
   "Yayın geçmişi",
   "Raporlar",
-  "Yorumlar ve bahsetmeler",
+  "Birleşik kutu",
+  "Marka ve rakip takibi",
 ];
 const date = (n: number) =>
   new Date(n).toLocaleString("tr-TR", {
@@ -68,11 +71,6 @@ export default function SocialCenter({
   const profile = info.identities.find((p) => p.id === info.profile);
   const accounts = profile?.accounts ?? [];
   const posts = info.posts ?? [];
-  const [feed, setFeed] = useState("youtube"),
-    [page, setPage] = useState(""),
-    [query, search] = useState(""),
-    [rowsInbox, saveRows] =
-      useState<{ author: string; text: string; time: string }[]>();
   const [tab, go] = useState(0),
     [channel, choose] = useState<Channel>("instagram"),
     [text, edit] = useState(""),
@@ -174,7 +172,12 @@ export default function SocialCenter({
     const dispatched = new Set<string>();
     async function tick() {
       const { client, busy } = state.current;
-      if (busy || locked.current || document.visibilityState !== "visible")
+      if (
+        client.info.background ||
+        busy ||
+        locked.current ||
+        document.visibilityState !== "visible"
+      )
         return;
       const now = Date.now();
       const next = client.info.posts?.find(
@@ -321,6 +324,40 @@ export default function SocialCenter({
             yayın
           </span>
         </div>
+        <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg bg-slate-50 p-3">
+          <div className="flex-1">
+            <strong>
+              {info.background ? "7/24 · Sunucu kuyruğu" : "Arka plan kapalı"}
+            </strong>
+            <p className="text-xs">
+              {info.background?.last
+                ? "Son çalışma · " + date(info.background.last)
+                : info.background
+                  ? "İlk çalışma bekleniyor."
+                  : "Bağlı sosyal hesapların yenilenmesi ve onaylı işler için etkinleştirin."}
+            </p>
+          </div>
+          <button
+            className={secondary}
+            onClick={() => run({ action: "selectProfile" })}
+          >
+            Durumu yenile
+          </button>
+          <button
+            className={secondary}
+            onClick={() => {
+              if (
+                !info.background ||
+                confirm(
+                  "Tüm profiller için sunucu durdurulsun ve bekleyen planlar taslağa dönsün mü?",
+                )
+              )
+                run({ action: info.background ? "workerOff" : "workerOn" });
+            }}
+          >
+            {info.background ? "Durdur" : "7/24 başlat"}
+          </button>
+        </div>
         <nav className="mt-3 flex flex-wrap gap-2">
           {tabs.map((label, i) => (
             <button
@@ -446,10 +483,12 @@ export default function SocialCenter({
             })}
           </div>
           <p className="text-sm">
-            Kasa açık ve sekme görünürken bağlı profiller yaklaşık 6 saatte bir
-            kontrol edilir. API kullanımı ücretli olabilir. Facebook ve
-            Instagram aynı Meta bağlantısını kullanır. Yenileme izni verilirse
-            süre bitimine yakın veya paneli tekrar açtığınızda yenilenir.
+            Sunucu etkinse yenileme izinleri tarayıcıdan bağımsız kullanılır.
+            Açık panelde profil bilgileri ayrıca yaklaşık 6 saatte bir kontrol
+            edilir. API kullanımı ücretli olabilir. Facebook ve Instagram aynı
+            Meta bağlantısını kullanır. Yenileme izni verilirse erişim
+            gerektiğinde yenilenir. İzin iptali veya süre sonu yeni onay
+            gerektirebilir.
           </p>
           <details className={card}>
             <summary className="cursor-pointer font-semibold">
@@ -607,9 +646,9 @@ export default function SocialCenter({
           )}
           <p>
             Tarih eklemek paylaşımı başlatmaz. Onay kuyruğunda ayrıca zamanlama
-            onayı verin. Plan saatinde etkin profil, kasa ve tarayıcı sekmesi
-            açık ve görünür olmalıdır. 15 dakikadan fazla geciken içerik
-            gönderilmez. YouTube için dosya seçip elle yükleyin.
+            onayı verin. Sunucu, tarayıcı kapalıyken de onaylanan planları
+            işler. 15 dakikadan fazla geciken içerik gönderilmez. YouTube için
+            videoyu plan saatinden önce yükleyin.
           </p>
           <button
             className={primary}
@@ -699,7 +738,7 @@ export default function SocialCenter({
                     <span>
                       {p.planned + 900000 < Date.now()
                         ? "Süre geçti. İptal edip yeni zaman seçin."
-                        : "Plan saatinde bu profil ve sekme açık kalmalı."}
+                        : "Sunucuda planlandı · tarayıcı kapatılabilir."}
                     </span>
                   </>
                 )}
@@ -824,22 +863,27 @@ export default function SocialCenter({
                             ? "Onayla ve yükle"
                             : "Onayla ve şimdi yayınla"}
                       </button>
-                      {p.planned > Date.now() && p.channel !== "youtube" && (
-                        <div className="mt-3">
-                          <p>
-                            Plan saatinde bu profil, kasa ve sekme açık ve
-                            görünür olmalı. En fazla 15 dakika gecikmeyle
-                            gönderilir.
-                          </p>
-                          <button
-                            disabled={!destination}
-                            className={secondary}
-                            onClick={() => publish(true)}
-                          >
-                            Onayla ve zamanla · {date(p.planned)}
-                          </button>
-                        </div>
-                      )}
+                      {p.planned > Date.now() &&
+                        (p.channel !== "youtube" ||
+                          p.visibility === "public") && (
+                          <div className="mt-3">
+                            <p>
+                              {p.channel === "youtube"
+                                ? "Önce yüklemeyi tamamlayın. YouTube belirtilen saatte herkese açar. İptal için YouTube Studio kullanın."
+                                : "Sunucu plan saatinde çalışır. 15 dakikadan fazla geciken içerik gönderilmez."}
+                            </p>
+                            <button
+                              disabled={
+                                !destination ||
+                                (p.channel === "youtube" && !file)
+                              }
+                              className={secondary}
+                              onClick={() => publish(true)}
+                            >
+                              Onayla ve zamanla · {date(p.planned)}
+                            </button>
+                          </div>
+                        )}
                     </>
                   )}
                   <button className={secondary} onClick={close}>
@@ -851,110 +895,8 @@ export default function SocialCenter({
           ))}
         </>
       )}
-      {tab === 6 && (
-        <div className={card + " space-y-3"}>
-          <h3 className="font-bold">Son etkileşimler</h3>
-          <p>
-            Meta için son 10 içerikten en fazla beşer yorum, YouTube için son 30
-            yorum ve X için son 30 bahsetme sorgulanır. API ücreti oluşabilir.
-            Özel mesajlar okunmaz.
-          </p>
-          <select
-            aria-label="Akış"
-            className={field}
-            value={feed}
-            onChange={(e) => {
-              setFeed(e.target.value);
-              setPage("");
-              saveRows(undefined);
-              search("");
-            }}
-          >
-            {["youtube", "facebook", "instagram", "x"].map((n) => (
-              <option key={n} value={n}>
-                {channelNames[n]}
-              </option>
-            ))}
-          </select>
-          {["instagram", "facebook"].includes(feed) && (
-            <select
-              className={field}
-              aria-label="Sayfa"
-              value={page}
-              onChange={(e) => {
-                setPage(e.target.value);
-                saveRows(undefined);
-              }}
-            >
-              <option value="">Sayfa seçin</option>
-              {info.pages
-                ?.filter((p) => feed === "facebook" || p.instagramId)
-                .map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {feed === "facebook" ? p.name : p.instagram}
-                  </option>
-                ))}
-            </select>
-          )}
-          <button
-            className={primary}
-            disabled={
-              ["instagram", "facebook"].includes(feed)
-                ? !page || !info.metaComments
-                : !info.social?.[feed]?.subject
-            }
-            onClick={async () => {
-              wait(true);
-              show("");
-              saveRows(undefined);
-              try {
-                saveRows(
-                  (
-                    await client.call({
-                      action: "socialInbox",
-                      feed,
-                      pageId: page || undefined,
-                    })
-                  ).inbox,
-                );
-              } catch (e) {
-                show(e.message);
-              } finally {
-                wait(false);
-              }
-            }}
-          >
-            Akışı getir
-          </button>
-          <p>
-            Seçim etkin değilse bağlantıyı doğrulayın. Meta için yorum izni
-            gereklidir. LinkedIn ve TikTok etkileşimlerini platformlarından
-            yönetebilirsiniz.
-          </p>
-          {rowsInbox && (
-            <>
-              <input
-                placeholder="İsim veya metin ara"
-                className={field}
-                value={query}
-                onChange={(e) => search(e.target.value)}
-              />
-              {!rowsInbox.length && <p>Sonuç yok.</p>}
-              {rowsInbox
-                .filter((r) =>
-                  (r.author + " " + r.text)
-                    .toLocaleLowerCase("tr")
-                    .includes(query.toLocaleLowerCase("tr")),
-                )
-                .map((r, i) => (
-                  <article key={i} className="border-t py-2 break-words">
-                    <strong>{r.author}</strong> <span>{r.time}</span>
-                    <p>{r.text}</p>
-                  </article>
-                ))}
-            </>
-          )}
-        </div>
+      {(tab === 6 || tab === 7) && (
+        <Listening client={client} watch={tab === 7} />
       )}
       {tab === 5 && (
         <div className={card}>
