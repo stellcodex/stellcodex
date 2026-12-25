@@ -25,7 +25,7 @@ async def preview(data, compressed):
     waiting[job] = dict(data=data, compressed=compressed, future=future,
                         start=time.monotonic(), owner=None)
     try:
-        return await asyncio.wait_for(future, 70)
+        return await asyncio.wait_for(future, 115 if compressed else 70)
     except asyncio.TimeoutError:
         return None
     finally:
