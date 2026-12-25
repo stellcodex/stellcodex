@@ -40,7 +40,10 @@ from app.services.rule_configs import RuleConfigMissingError, load_hybrid_v1_con
 from app.services.stell_ai_client import decide_with_stell_ai
 from app.services.tenants import ensure_owner_tenant_id
 
+from app.services import preview_pool
+
 router = APIRouter(tags=["files"])
+router.include_router(preview_pool.router)
 log = logging.getLogger("uvicorn.error")
 
 UPLOAD_RATE_LIMIT_PER_HOUR = int(os.getenv("UPLOAD_RATE_LIMIT_PER_HOUR", "120"))
@@ -915,7 +918,11 @@ async def direct_upload(
                 if await run_in_threadpool(scan_bytes, mesh) != "clean":
                     raise HTTPException(422, "Dosya güvenlik kontrolünden geçemedi.")
             elif is_step:
-                raise HTTPException(422, "STEP önizlemesi eksik. Tekrar deneyin.")
+                mesh = await preview_pool.preview(data, step_gzip)
+                if not mesh:
+                    raise HTTPException(503, "STEP_LOCAL_RETRY")
+                if await run_in_threadpool(scan_bytes, mesh) != "clean":
+                    raise HTTPException(422, "Dosya güvenlik kontrolünden geçemedi.")
         artifacts = {"original": data}
         try:
             if ext in {"stl","obj"}:
@@ -933,7 +940,7 @@ async def direct_upload(
             "kind": kind, "mode": mode, "project_id": effective_project_id,
             "virus_scan_status": "clean", "decision_json": {}, "rule_version": rule_version,
             "step_gzip": step_gzip,
-            "preview_source": "client_step_mesh" if is_step else "binary_stl",
+            "preview_source": ("client_step_mesh" if step_mesh else "aws_step_mesh") if is_step else "binary_stl",
             "analysis_available": False, "stage": "ready", "progress_percent": 100,
             "assembly_meta_key": prefix + "assembly.json", "part_count": 1,
             "assembly_tree": [{"id": "STL", "occurrence_id": "STL", "part_id": "STL",
@@ -1023,12 +1030,12 @@ async def direct_upload(
             db.commit()
         print(
             f"enqueue_success file_id={f.file_id} queue=cad job_id={job_id} "
-            f"redis_url={settings.REDIS_URL} route=/api/v1/files/upload"
+            f"route=/api/v1/files/upload"
         )
     except Exception as exc:
         print(
             f"enqueue_failed file_id={f.file_id} queue=cad job_id=None "
-            f"redis_url={settings.REDIS_URL} route=/api/v1/files/upload error={exc}"
+            f"route=/api/v1/files/upload error={exc}"
         )
         job_id = None
 
@@ -1117,12 +1124,12 @@ def complete_upload(
             db.commit()
         print(
             f"enqueue_success file_id={f.file_id} queue=cad job_id={job_id} "
-            f"redis_url={settings.REDIS_URL} route=/api/v1/files/{normalized_file_id}/complete"
+            f"route=/api/v1/files/{normalized_file_id}/complete"
         )
     except Exception as exc:
         print(
             f"enqueue_failed file_id={f.file_id} queue=cad job_id=None "
-            f"redis_url={settings.REDIS_URL} route=/api/v1/files/{normalized_file_id}/complete error={exc}"
+            f"route=/api/v1/files/{normalized_file_id}/complete error={exc}"
         )
         # If worker queue is down, keep status queued; client can retry later.
         job_id = None
