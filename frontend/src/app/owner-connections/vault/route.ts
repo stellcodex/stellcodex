@@ -34,6 +34,7 @@ import { ids } from "@/lib/admin/connections";
 import { studioOwner } from "@/lib/server/studioOwner";
 import { device, remember, restore, forget } from "@/server/deviceSession";
 import { routeChat } from "@/server/usageRouting";
+import { compose, studioInput } from "@/server/socialStudio";
 import { tasks, type Task, periodCounters } from "@/lib/admin/routing";
 import { connect, input, model as modelId } from "@/server/ownerConnections";
 import {
@@ -56,6 +57,7 @@ const schema = z
       "prepareProfiles",
       "setPolicy",
       "automatic",
+      "socialStudio",
       "tool",
       "openThread",
       "deleteThread",
@@ -95,6 +97,7 @@ const schema = z
       "disconnect",
     ]),
     listen: listenInput.optional(),
+    studio: studioInput.optional(),
     post: postInput.optional(),
     engage: z.boolean().optional(),
     comments: z.boolean().optional(),
@@ -786,6 +789,10 @@ export async function POST(req: Request) {
           });
         }
         return json(overview(store, vault));
+      }
+      case "socialStudio": {
+        const result = await compose(store, vault, parsed.data.studio, write);
+        return json({ ...overview(store, vault), ...result });
       }
       case "automatic":
       case "chat": {
