@@ -263,8 +263,22 @@ async function call(scenario, action, code, fields = {}, cookie = true) {
       choices: [{ message: { content: "answer" } }],
     });
   };
-  const reply = await (await call("auto", "automatic", 200, auto)).json();
+  const reply = await (
+    await call("auto", "automatic", 200, {
+      ...auto,
+      thread: "227d11f8-c385-4d89-a681-b6f1c6f4ced1",
+      revision: 0,
+    })
+  ).json();
   assert.equal(reply.reply, "answer");
+  assert.equal(reply.revision, 1);
+  const thread = reply.threads[0].id;
+  const openedThread = await (
+    await call("history", "openThread", 200, { ...fields, thread })
+  ).json();
+  assert.equal(openedThread.thread.messages[1].content, "answer");
+  await call("stale", "automatic", 409, { ...auto, thread, revision: 0 });
+  await call("delete", "deleteThread", 200, { ...fields, thread, revision: 1 });
   assert.equal(reply.routes[0].meter.day.tokens, 42);
   assert(!JSON.stringify(reply).includes("synthetic-"));
   assert((await (await call("limit", "automatic", 200, auto)).json()).error);

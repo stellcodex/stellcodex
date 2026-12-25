@@ -76,6 +76,7 @@ export async function connect(
   data: z.infer<typeof input>,
   request = fetch,
   timeout = 55000,
+  listUserModels = false,
 ): Promise<{
   reply?: string;
   models?: string[];
@@ -122,7 +123,8 @@ export async function connect(
               : { max_tokens: 4096 }),
           },
     );
-  } else if (service === "openrouter") path = "/key";
+  } else if (service === "openrouter")
+    path = listUserModels ? "/models/user" : "/key";
   else if (google) path += "?pageSize=1000";
   const response = await request(bases[service] + path, {
     headers,
@@ -158,7 +160,8 @@ export async function connect(
   }
   const result = await response.json();
   if (data.action === "models") {
-    if (service === "openrouter" && result.data) return { models: [] };
+    if (service === "openrouter" && !listUserModels && result.data)
+      return { models: [] };
     const rows = google ? result.models : result.data;
     if (!Array.isArray(rows)) return { error: "Model listesi alınamadı." };
     const models: string[] = rows

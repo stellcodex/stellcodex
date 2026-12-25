@@ -1,7 +1,8 @@
 "use client";
+import AiWorkbench, { Voice } from "./AiWorkbench";
 import { useState } from "react";
 import type { VaultClient } from "./ConnectionVault";
-import { services } from "@/lib/admin/connections";
+import { services, type Message } from "@/lib/admin/connections";
 import { detectTask, tasks, type Entry, type Task } from "@/lib/admin/routing";
 const field =
   "block mt-1 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2";
@@ -58,20 +59,124 @@ export default function AccountRouting({ client }: { client: VaultClient }) {
     [prompt, edit] = useState(""),
     [busy, wait] = useState(false),
     [note, show] = useState(""),
-    [reply, answer] = useState(""),
+    [history, setHistory] = useState<Message[]>([]),
+    [economy, setEconomy] = useState(false),
     [source, via] = useState("");
+  const [thread, pick] = useState(""),
+    [revision, rev] = useState(0),
+    [cloud, sync] = useState(true);
   const enabled = routes.filter((x) => x.policy.enabled);
+  const messages: Message[] = [{ role: "user", content: prompt.trim() }];
+  for (let i = history.length - 2; i >= 0 && messages.length < 11; i -= 2) {
+    const pair = history.slice(i, i + 2);
+    if (JSON.stringify([...pair, ...messages]).length > 108000) break;
+    messages.unshift(...pair);
+  }
+  async function refreshAccounts() {
+    wait(true);
+    const failed: string[] = [];
+    let updated = 0;
+    try {
+      for (const e of routes) {
+        if (e.service !== "deepseek" && e.service !== "openrouter") continue;
+        show(e.label + " · " + services[e.service][0] + " sorgulanıyor…");
+        try {
+          await client.call({
+            action: "balance",
+            target: e.profile,
+            service: e.service,
+          });
+          updated++;
+        } catch {
+          failed.push(services[e.service][0] + " · " + e.label);
+        }
+      }
+      show(
+        updated +
+          " ölçüm güncellendi." +
+          (failed.length ? " Okunamadı: " + failed.join(", ") : ""),
+      );
+    } finally {
+      wait(false);
+    }
+  }
+  function report() {
+    const rows = routes.map(({ label, service, policy, meter }) => ({
+      label,
+      service,
+      model: policy.model,
+      usdPerMillion: policy.rate || null,
+      dayLimit: policy.daily || null,
+      monthLimit: policy.monthly || null,
+      today: meter.day,
+      month: meter.month,
+      lastReportedWindow: meter.quota ?? null,
+      lastBalanceOrKeyLimit: meter.balance ?? null,
+    }));
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(
+      new Blob(
+        [
+          JSON.stringify(
+            {
+              exportedAt: new Date().toISOString(),
+              scope:
+                "StellCodex UTC, tahmini USD, boş alanlar bilinmiyor veya sınırsız",
+              rows,
+            },
+            null,
+            2,
+          ),
+        ],
+        { type: "application/json" },
+      ),
+    );
+    a.download = "stell-kullanim.json";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
   async function run(data: Record<string, unknown>) {
     wait(true);
     show("");
     if (data.action === "automatic") {
-      answer("");
       via("");
     }
     try {
-      const result = await client.call(data);
+      const id = thread || crypto.randomUUID();
+      const result = await client.call(
+        data.action === "automatic" && cloud
+          ? { ...data, thread: id, revision }
+          : data,
+      );
+      if (result.revision) {
+        pick(id);
+        rev(result.revision);
+      } else if (result.reply && cloud) sync(false);
+      if (result.thread) {
+        pick(result.thread.id);
+        rev(result.thread.version);
+        sync(true);
+        setHistory(result.thread.messages);
+        edit("");
+        via("");
+        show("");
+        return;
+      }
+      if (data.action === "deleteThread" && data.thread === thread) {
+        setHistory([]);
+        pick("");
+        rev(0);
+      }
+
       if (result.attempts) via(result.attempts.join(" → "));
-      if (result.reply) answer(result.reply);
+      if (result.reply) {
+        setHistory([
+          ...history,
+          { role: "user", content: prompt.trim() },
+          { role: "assistant", content: result.reply },
+        ]);
+        edit("");
+      }
       show(result.notice ?? (result.reply ? "" : "Ayar kaydedildi."));
     } catch (e) {
       show(e.message);
@@ -88,9 +193,132 @@ export default function AccountRouting({ client }: { client: VaultClient }) {
         Otomatik seçim · {enabled.length}/{routes.length} bağlantı
       </h2>
       <p>
-        Önce iş için tercih ettiğiniz hesaplar, ardından önerilen servisler ve
-        daha az kullanılan hesaplar seçilir.
+        Standart seçimde önce iş için tercih ettiğiniz hesaplar, ardından
+        önerilen servisler ve daha az kullanılan hesaplar seçilir.
       </p>
+      <AiWorkbench client={client} />
+      <details>
+        <summary className="cursor-pointer font-semibold text-blue-700">
+          Hesaplar, kalan haklar ve maliyetler ({routes.length})
+        </summary>
+        <div className="my-3 flex flex-wrap gap-3">
+          <button type="button" className={primary} onClick={refreshAccounts}>
+            DeepSeek ve OpenRouter ölçümlerini yenile
+          </button>
+          <button
+            type="button"
+            className="font-semibold text-blue-700"
+            onClick={report}
+          >
+            Kullanım raporunu indir
+          </button>
+        </div>
+        <p className="mb-3 text-xs">
+          Raporda hesap adları ve son ölçümler bulunur. Anahtar ve sohbet
+          içeriği eklenmez. Diğer sağlayıcıların faturaları kendi panellerinde
+          görünür.
+        </p>
+        <p role="status">{note}</p>
+        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+          {routes.map((e) => {
+            const { day, month, balance } = e.meter;
+            const left = (limit: number, count: number) =>
+              limit ? Math.max(0, limit - count) : "sınırsız";
+            return (
+              <article
+                key={e.profile + e.service}
+                className="rounded-lg border border-slate-200 p-3 text-sm"
+              >
+                <strong>
+                  {services[e.service][0]} · {e.label}
+                </strong>
+                <p className="break-all">
+                  {e.policy.model} · {e.policy.enabled ? "Otomatik" : "Manuel"}
+                </p>
+                <p>
+                  Site hakkı · Bugün {left(e.policy.daily, day.requests)} · Bu
+                  ay {left(e.policy.monthly, month.requests)}
+                </p>
+                <Usage entry={e} />
+                <p>
+                  {e.policy.rate
+                    ? e.policy.rate + " USD / milyon token"
+                    : "Birim fiyat girilmedi"}
+                </p>
+                {balance && (
+                  <p>
+                    {balance.text} ·{" "}
+                    {new Date(balance.at).toLocaleString("tr-TR")}{" "}
+                    {balance.empty &&
+                      balance.at + 300000 > Date.now() &&
+                      "· Yetersiz limit, 5 dakika beklemede"}
+                  </p>
+                )}
+                {e.service === "deepseek" || e.service === "openrouter" ? (
+                  <button
+                    type="button"
+                    className="font-semibold text-blue-700"
+                    onClick={() =>
+                      run({
+                        action: "balance",
+                        target: e.profile,
+                        service: e.service,
+                      })
+                    }
+                  >
+                    {e.service === "deepseek"
+                      ? "Bakiyeyi sorgula"
+                      : "Anahtar limitini sorgula"}
+                  </button>
+                ) : (
+                  <p>Sağlayıcı bakiyesi okunmuyor.</p>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      </details>
+      <details>
+        <summary className="cursor-pointer text-blue-700">
+          API özellikleri ve tarifeler
+        </summary>
+        <p>
+          Bağlantı kartlarında anahtar doğrulama, model listeleme ve manuel
+          metin sohbeti kullanılabilir. Otomatik sohbette iş seçimi, yedek
+          sağlayıcı, istek sınırları, bildirilen tokenlar ve tahmini maliyet
+          izlenir.
+        </p>
+        <p>
+          Belge, web, Python ve görsel araçları OpenAI, video ise Gemini
+          hesabını kullanır. Dikte ve sesli okuma tarayıcıya bağlıdır. Vektör
+          işlemleri ayrı bir entegrasyon gerektirir.
+        </p>
+        {Array.from(new Set(routes.map((e) => e.service))).map((id) => (
+          <p key={id}>
+            {services[id][0]} ·{" "}
+            <a
+              className="text-blue-700 underline"
+              target="_blank"
+              rel="noreferrer"
+              href={
+                {
+                  openai: "https://platform.openai.com/docs/pricing",
+                  gemini: "https://ai.google.dev/gemini-api/docs/pricing",
+                  deepseek: "https://api-docs.deepseek.com/quick_start/pricing",
+                  openrouter: "https://openrouter.ai/models",
+                  qwen: "https://www.alibabacloud.com/help/en/model-studio/model-pricing",
+                  groq: "https://groq.com/pricing",
+                  mistral: "https://mistral.ai/pricing",
+                  anthropic: "https://www.anthropic.com/pricing",
+                  xai: "https://docs.x.ai/docs/models",
+                }[id]
+              }
+            >
+              Model ve fiyat bilgisi ↗
+            </a>
+          </p>
+        ))}
+      </details>
       <details open={(routes.length > 0 && !enabled.length) || undefined}>
         <summary className="cursor-pointer font-semibold text-blue-700">
           Gelişmiş ayarlar ve kullanım
@@ -189,8 +417,145 @@ export default function AccountRouting({ client }: { client: VaultClient }) {
           </details>
         ))}
       </details>
+      <details>
+        <summary className="cursor-pointer font-semibold text-blue-700">
+          Şifreli sohbet arşivi ({client.info.threads?.length || 0})
+        </summary>
+        {client.info.threads?.map((t) => (
+          <div key={t.id} className="flex justify-between gap-2 border-b py-2">
+            <button
+              className="truncate text-left"
+              onClick={() => {
+                if (
+                  (!prompt && !(!cloud && history.length)) ||
+                  confirm("Kaydedilmemiş içerik kapatılsın mı?")
+                )
+                  run({ action: "openThread", thread: t.id });
+              }}
+            >
+              {t.id === thread ? "● " : ""}
+              {t.title}
+            </button>
+            <button
+              className="text-red-700"
+              onClick={() => {
+                if (confirm("Bu sohbet arşivden silinsin mi?"))
+                  run({
+                    action: "deleteThread",
+                    thread: t.id,
+                    revision: t.version,
+                  });
+              }}
+            >
+              Sil
+            </button>
+          </div>
+        ))}
+      </details>
       {enabled.length > 0 && (
         <>
+          <label className="block">
+            <input
+              type="checkbox"
+              checked={economy}
+              onChange={(e) => setEconomy(e.target.checked)}
+            />{" "}
+            Ekonomik seçim · En düşük kayıtlı fiyat iş tercihinden önce gelir.
+            Fiyatı bilinmeyenler son sırada.
+          </label>
+          {history.map((m, i) => (
+            <div
+              key={i}
+              className="whitespace-pre-wrap break-words rounded-lg bg-blue-50 p-3"
+            >
+              <strong>{m.role === "user" ? "Siz" : "Asistan"}</strong>
+              <p>{m.content}</p>
+            </div>
+          ))}
+          <button
+            type="button"
+            className="text-blue-700"
+            onClick={() => {
+              pick("");
+              rev(0);
+              sync(true);
+              setHistory([]);
+              edit("");
+              via("");
+              show("");
+            }}
+          >
+            Yeni sohbet
+          </button>
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <button
+              className="text-blue-700 disabled:opacity-50"
+              type="button"
+              disabled={!history.length}
+              onClick={() => {
+                const link = document.createElement("a");
+                link.href = URL.createObjectURL(
+                  new Blob([JSON.stringify(history)], {
+                    type: "application/json",
+                  }),
+                );
+                link.download = "stell-sohbet-" + Date.now() + ".json";
+                link.click();
+                setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+              }}
+            >
+              Sohbeti indir (şifresiz JSON)
+            </button>
+            <label>
+              Stell sohbeti aç
+              <input
+                type="file"
+                accept=".json"
+                disabled={!!history.length || !!prompt}
+                onChange={async (event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  if (!file) return;
+                  wait(true);
+                  try {
+                    if (file.size > 16000000) throw Error();
+                    const list = JSON.parse(await file.text());
+                    if (
+                      !Array.isArray(list) ||
+                      !list.length ||
+                      list.length % 2 ||
+                      list.length > 20000 ||
+                      !list.every(
+                        (m, i) =>
+                          m?.role === (i % 2 ? "assistant" : "user") &&
+                          typeof m.content === "string" &&
+                          m.content.trim() &&
+                          m.content.length <= 32000,
+                      )
+                    )
+                      throw Error();
+                    sync(false);
+                    setHistory(
+                      list.map(({ role, content }) => ({ role, content })),
+                    );
+                    show(
+                      "Sohbet açıldı. Göndermeden önce içeriği kontrol edin.",
+                    );
+                  } catch {
+                    show(
+                      "Geçersiz Stell sohbeti veya dosya çok büyük (16 MB).",
+                    );
+                  } finally {
+                    wait(false);
+                  }
+                }}
+              />
+            </label>
+            <p>
+              Dosya açmak için önce yeni sohbet başlatın. İndirdiğiniz dosyayı
+              güvenli bir yerde saklayın.
+            </p>
+          </div>
           <label className="block">
             İş türü
             <select
@@ -216,9 +581,23 @@ export default function AccountRouting({ client }: { client: VaultClient }) {
               onChange={(e) => edit(e.target.value)}
             />
           </label>
+          <Voice edit={edit} reply={history.at(-1)?.content} />
+          <label className="block">
+            <input
+              type="checkbox"
+              disabled={!!history.length}
+              checked={cloud}
+              onChange={(e) => sync(e.target.checked)}
+            />{" "}
+            Şifreli kasaya kaydet
+          </label>
           <p className="text-xs text-slate-600">
-            Mesajınız kota veya hizmet hatasında en fazla üç farklı sağlayıcıya
-            gönderilebilir. Ücret oluşabilir. İzin verilenler ·{" "}
+            {cloud
+              ? "Otomatik sohbet kasaya kaydedilir (toplam 1 MB)."
+              : "Bu sohbet yalnızca açık panelde tutulur."}{" "}
+            Son {Math.floor(messages.length / 2)} soru ve yanıt (en fazla 5
+            çift) ile mesajınız kota veya hizmet hatasında en fazla üç farklı
+            sağlayıcıya gönderilebilir. Ücret oluşabilir. İzin verilenler ·{" "}
             {enabled
               .map((e) => services[e.service][0] + " (" + e.label + ")")
               .join(", ")}
@@ -230,18 +609,14 @@ export default function AccountRouting({ client }: { client: VaultClient }) {
               run({
                 action: "automatic",
                 task: task === "auto" ? detectTask(prompt) : task,
-                messages: [{ role: "user", content: prompt.trim() }],
+                messages,
+                economy,
               })
             }
           >
             Gönder
           </button>
           {source && <p className="break-words text-xs">{source}</p>}
-          {reply && (
-            <p className="whitespace-pre-wrap break-words rounded-lg bg-blue-50 p-3">
-              {reply}
-            </p>
-          )}
         </>
       )}
       <details>

@@ -25,6 +25,7 @@ type Counter = {
   priced: number;
 };
 export type Meter = {
+  balance?: { at: number; empty: boolean; text: string };
   quota?: { remaining: number; limit: number; reset: number };
   day: Counter;
   month: Counter;
@@ -44,6 +45,7 @@ export function periodCounters(m: Meter | undefined, now = Date.now()): Meter {
       ? { ...old }
       : { period, requests: 0, tokens: 0, cost: 0, measured: 0, priced: 0 };
   return {
+    balance: m?.balance,
     day: counter(m?.day, iso.slice(0, 10)),
     month: counter(m?.month, iso.slice(0, 7)),
     blockedUntil: m?.blockedUntil ?? 0,

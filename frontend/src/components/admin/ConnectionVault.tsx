@@ -5,6 +5,18 @@ import type { PageInfo } from "@/server/connectionVault";
 import AccountRouting from "./AccountRouting";
 import type { Entry } from "@/lib/admin/routing";
 type Summary = {
+  threads?: { id: string; version: number; title: string }[];
+  thread?: {
+    id: string;
+    version: number;
+    messages: import("@/lib/admin/connections").Message[];
+  };
+  revision?: number;
+  image?: string;
+  job?: string;
+  asset?: string;
+  sources?: string[];
+  video?: Blob;
   routes: Entry[];
   identities: {
     id: string;
@@ -51,6 +63,8 @@ async function post(body: Record<string, unknown>, signal?: AbortSignal) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+  if (res.ok && res.headers.get("Content-Type")?.startsWith("video/mp4"))
+    return { video: await res.blob() };
   const result = await res.json().catch(() => null);
   if (!result || !res.ok || (result.error && !result.saved))
     throw Error(
