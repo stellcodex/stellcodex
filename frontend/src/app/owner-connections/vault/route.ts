@@ -1,3 +1,6 @@
+import { vendors } from "@/lib/admin/infrastructure";
+import { inspectAccount } from "@/server/infrastructure";
+import { archive } from "@/server/chatArchive";
 import { executeTool, toolSchema } from "@/server/aiTools";
 import { providerBalance } from "@/server/providerBalance";
 import {
@@ -25,6 +28,7 @@ import { tasks, type Task, periodCounters } from "@/lib/admin/routing";
 import { connect, input, model as modelId } from "@/server/ownerConnections";
 import {
   type Store,
+  appFor,
   addProfile,
   overview,
   vaultPath,
@@ -47,6 +51,10 @@ const schema = z
       "openThread",
       "deleteThread",
       "balance",
+      "measure",
+      "infraConnect",
+      "infraRemove",
+      "infraCheck",
       "checkNext",
       "socialLimit",
       "resetVault",
@@ -98,6 +106,28 @@ const schema = z
       .optional(),
     tool: toolSchema.optional(),
     thread: z.string().uuid().optional(),
+    vendor: z.enum(vendors).optional(),
+    credential: z
+      .object({
+        token: z
+          .string()
+          .min(8)
+          .max(4096)
+          .regex(/^[!-~]+$/),
+        accessId: z
+          .string()
+          .regex(/^[A-Z0-9]{16,128}$/)
+          .optional(),
+        session: z
+          .string()
+          .max(8192)
+          .regex(/^[!-~]+$/)
+          .optional(),
+      })
+      .strict()
+      .optional(),
+    manual: z.boolean().optional(),
+    before: z.number().int().positive().optional(),
     revision: z.number().int().nonnegative().optional(),
     economy: z.boolean().optional(),
     task: z.enum(Object.keys(tasks) as Task[]).optional(),
@@ -420,11 +450,111 @@ export async function POST(req: Request) {
       (vault.readUsage ??= {})[network] = meter;
       await write();
     }
+    const chats = archive(path, password);
     switch (action) {
       case "prepareProfiles": {
         for (let i = 1; store.profiles.length < 10 && i <= 25; i++)
           addProfile(store, "Hesap " + i, reuseApp ? vault : undefined);
         break;
+      }
+      case "infraConnect":
+      case "infraRemove":
+      case "infraCheck": {
+        const { vendor, credential } = parsed.data;
+        if (!vendor) return fail("Hizmet seçin.");
+        const all = (store.integrations ??= {});
+        if (action === "infraRemove") {
+          delete all[vendor];
+          break;
+        }
+        if (action === "infraConnect" && all[vendor])
+          return fail("Hesap zaten bağlı.", 409);
+        const c = action === "infraConnect" ? credential : all[vendor];
+        if (!c) return fail("Önce hesabı bağlayın.");
+        try {
+          const status = await inspectAccount(vendor, c);
+          all[vendor] = { ...c, status };
+        } catch {
+          if (action === "infraCheck" && all[vendor]) {
+            all[vendor].status.failed = Date.now();
+            await write();
+            return json({
+              ...overview(store, vault),
+              error: "Doğrulama başarısız. Önceki bağlantı korundu.",
+            });
+          }
+          return fail(
+            "Hesap doğrulanamadı. Yetki ve anahtar türünü kontrol edin.",
+            422,
+          );
+        }
+        break;
+      }
+      case "measure": {
+        const jobs: (() => Promise<void>)[] = [];
+        const failed: string[] = [];
+        let changed = 0;
+        for (const p of store.profiles) {
+          for (const service of ["deepseek", "openrouter"] as const) {
+            const token = p.keys[service];
+            const m = periodCounters(p.usage?.[service]);
+            if (
+              !token ||
+              (!parsed.data.manual &&
+                m.balance &&
+                Date.now() - m.balance.at < 290000)
+            )
+              continue;
+            jobs.push(async () => {
+              try {
+                m.balance = await providerBalance(service, token);
+                (p.usage ??= {})[service] = m;
+                changed++;
+              } catch {
+                failed.push(p.label + " · " + service);
+              }
+            });
+          }
+        }
+        for (const vendor of vendors) {
+          const c = store.integrations?.[vendor];
+          if (
+            !c ||
+            (!parsed.data.manual &&
+              Date.now() - Math.max(c.status.at, c.status.failed ?? 0) <
+                3600000)
+          )
+            continue;
+          jobs.push(async () => {
+            try {
+              c.status = await inspectAccount(vendor, c);
+            } catch {
+              c.status.failed = Date.now();
+              failed.push(vendor);
+            }
+            changed++;
+          });
+        }
+        const deadline = Date.now() + 25000;
+        const worker = async () => {
+          while (jobs.length && Date.now() < deadline) {
+            const job = jobs.shift();
+            if (job) await job();
+          }
+        };
+        await Promise.all(Array.from({ length: 6 }, worker));
+        if (changed) await write();
+        return json({
+          ...overview(store, vault),
+          notice:
+            "Son kontrol · " +
+            new Date().toLocaleTimeString("tr-TR", {
+              timeZone: "Europe/Istanbul",
+            }) +
+            " TSİ" +
+            (failed.length ? " · Okunamadı: " + failed.join(", ") : "") +
+            (jobs.length ? " · Kalan hesaplar sonraki kontrolde" : ""),
+        });
       }
       case "balance": {
         if (service !== "deepseek" && service !== "openrouter")
@@ -496,7 +626,7 @@ export async function POST(req: Request) {
             p.social[platform].label = await checkIdentity(
               platform,
               p.social[platform],
-              store.apps?.[platform],
+              appFor(store, platform),
               write,
             );
         } catch {
@@ -528,11 +658,33 @@ export async function POST(req: Request) {
       case "deleteThread": {
         const thread = store.threads?.find((t) => t.id === parsed.data.thread);
         if (!thread) return fail("Sohbet bulunamadı.");
-        if (action === "openThread") return json({ thread });
+        if (action === "openThread") {
+          if (
+            parsed.data.before !== undefined &&
+            thread.version !== parsed.data.revision
+          )
+            return fail("Sohbet değişti. Yeniden açın.", 409);
+          try {
+            return json({
+              thread: await chats.open(thread, parsed.data.before),
+            });
+          } catch {
+            return fail("Sohbet sayfası okunamadı. Tekrar deneyin.", 503);
+          }
+        }
         if (thread.version !== parsed.data.revision)
           return fail("Sohbet değişti. Yeniden açın.", 409);
         store.threads = store.threads.filter((t) => t !== thread);
         await write();
+        try {
+          await chats.remove(thread);
+        } catch {
+          return json({
+            ...overview(store, vault),
+            notice:
+              "Kayıt kaldırıldı. Şifreli parçaların silinmesi tamamlanamadı.",
+          });
+        }
         return json(overview(store, vault));
       }
       case "automatic":
@@ -563,35 +715,30 @@ export async function POST(req: Request) {
             })
             .safeParse(messages?.at(-1));
           if (last.success) {
-            const thread = {
-              id,
-              version: (revision ?? 0) + 1,
-              messages: [
-                ...(existing?.messages ?? []),
-                last.data,
-                { role: "assistant" as const, content: result.reply },
-              ],
-            };
-            const next = [
-              thread,
-              ...(store.threads ?? []).filter((t) => t.id !== id),
-            ];
-            if (Buffer.byteLength(JSON.stringify(next)) <= 1000000) {
-              store.threads = next;
-              try {
-                await write();
-                return json({
-                  ...overview(store, vault),
-                  ...result,
-                  revision: thread.version,
-                });
-              } catch {}
+            try {
+              await chats.append(
+                existing ?? { id, version: 0, messages: [] },
+                [last.data, { role: "assistant", content: result.reply }],
+                async (next) => {
+                  store.threads = [
+                    next,
+                    ...(store.threads ?? []).filter((t) => t.id !== id),
+                  ];
+                  await write();
+                },
+              );
+              return json({
+                ...overview(store, vault),
+                ...result,
+                revision: (revision ?? 0) + 1,
+              });
+            } catch {
+              return json({
+                ...result,
+                notice:
+                  "Yanıt alındı ancak arşiv kaydı doğrulanamadı. Tekrar göndermeden önce arşivi kontrol edin.",
+              });
             }
-            return json({
-              ...result,
-              notice:
-                "Buluta kaydedilemedi. Geçmişi indirin. Arşiv sınırı 1 MB.",
-            });
           }
         }
         return json({ ...overview(store, vault), ...result });
@@ -613,7 +760,13 @@ export async function POST(req: Request) {
                 if (profile.authorization?.network === network)
                   delete profile.authorization;
             }
-            result = begin(network, redirect, store.apps?.[network]);
+            if (
+              network === "drive" &&
+              !store.apps?.drive &&
+              appFor(store, network)
+            )
+              (store.apps ??= {}).drive = appFor(store, network);
+            result = begin(network, redirect, appFor(store, network));
           } catch {
             return fail(
               "Sunucuda " + network + " OAuth uygulama bilgileri eksik.",
@@ -635,7 +788,7 @@ export async function POST(req: Request) {
             current.label = await checkIdentity(
               network,
               current,
-              store.apps?.[network],
+              appFor(store, network),
               write,
             );
           } catch {
@@ -657,7 +810,7 @@ export async function POST(req: Request) {
               pending,
               code,
               fetch,
-              store.apps?.[network],
+              appFor(store, network),
             );
           } catch {
             return fail(
