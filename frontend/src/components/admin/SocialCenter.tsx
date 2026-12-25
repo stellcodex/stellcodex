@@ -89,6 +89,8 @@ export default function SocialCenter({
     [campaign, setCampaign] = useState(""),
     [repeat, setRepeat] = useState(1),
     [gap, setGap] = useState(7),
+    [variants, variant] = useState<Partial<Record<Channel, string>>>({}),
+    [backupNote, backup] = useState(""),
     [plan, when] = useState(""),
     [review, select] = useState(""),
     [target, dest] = useState(""),
@@ -217,10 +219,51 @@ export default function SocialCenter({
     const timer = setInterval(tick, 15000);
     return () => clearInterval(timer);
   }, []);
+  const recoveryId = useRef<string>(undefined);
+  const saved = useRef("");
+  const copies = Object.entries(variants) as [Channel, string][];
+  const totalDrafts = repeat * (copies.length + 1);
+  const snapshot = JSON.stringify({
+    draft: {
+      channel,
+      text,
+      title: channel === "youtube" ? title : undefined,
+      visibility: channel === "youtube" ? privacy : undefined,
+      media: ["instagram", "tiktok"].includes(channel) ? media : undefined,
+      campaign: campaign.trim() || undefined,
+      planned: plan ? Date.parse(plan + "+03:00") : undefined,
+    },
+    variants,
+  });
+  useEffect(() => {
+    if (!visible || tab !== 1 || busy || snapshot === saved.current) return;
+    if (!text.trim() && !title.trim() && !media.trim() && !copies.length) {
+      backup("");
+      return;
+    }
+    backup("Kurtarma kopyası bekliyor…");
+    const timer = setTimeout(async () => {
+      const id = (recoveryId.current ??= crypto.randomUUID());
+      try {
+        await state.current.client.call({
+          action: "socialPost",
+          post: { kind: "recoverable", id, ...JSON.parse(snapshot) },
+        });
+        if (recoveryId.current === id) {
+          saved.current = snapshot;
+          backup("Kurtarma kopyası kaydedildi · " + date(Date.now()));
+        }
+      } catch {
+        backup("Kurtarma kopyası kaydedilemedi. Taslağı elle kaydedin.");
+      }
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [snapshot, visible, tab, busy]);
   if (!visible) return null;
   function loadDraft(
     d: import("@/lib/admin/social").Draft,
     source?: (typeof posts)[number],
+    restored?: import("@/lib/admin/social").Recovery,
   ) {
     if (
       text.trim() &&
@@ -228,6 +271,10 @@ export default function SocialCenter({
     )
       return;
     close();
+    variant(restored?.variants ?? {});
+    backup("");
+    saved.current = "";
+    recoveryId.current = restored?.id;
     setRepeat(1);
     edit(d.text);
     attach(d.media || "");
@@ -236,7 +283,7 @@ export default function SocialCenter({
     choose(d.channel);
     setCampaign(d.campaign || "");
     when(
-      source && d.planned
+      (source || restored) && d.planned
         ? new Date(d.planned + 10800000).toISOString().slice(0, 16)
         : "",
     );
@@ -622,18 +669,30 @@ export default function SocialCenter({
               visibility: channel === "youtube" ? privacy : undefined,
               campaign: campaign.trim() || undefined,
             };
-            const items = Array.from({ length: repeat }, (_, i) => ({
-              ...draft,
-              planned: draft.planned
+            const items = Array.from({ length: repeat }, (_, i) => {
+              const planned = draft.planned
                 ? draft.planned + i * gap * 86400000
-                : undefined,
-            }));
+                : undefined;
+              return [
+                { ...draft, planned },
+                ...copies.map(([channel, text]) => ({
+                  channel,
+                  text,
+                  planned,
+                  campaign: draft.campaign,
+                })),
+              ];
+            }).flat();
             const post = editing
               ? { kind: "revise", ...editing, draft }
-              : repeat > 1
+              : items.length > 1
                 ? { kind: "batch", items }
                 : { kind: "save", ...draft };
             if (await run({ action: "socialPost", post })) {
+              recoveryId.current = undefined;
+              saved.current = "";
+              backup("");
+              variant({});
               setEditing(undefined);
               setCampaign("");
               setRepeat(1);
@@ -647,6 +706,55 @@ export default function SocialCenter({
             }
           }}
         >
+          <details>
+            <summary className="cursor-pointer">
+              Şifreli kurtarma kopyaları ({info.recovery?.length ?? 0})
+            </summary>
+            <p>
+              Yazmaya 5 saniye ara verince bir kopya saklanır. En son 5 kopyayı
+              yeni taslak olarak açabilirsiniz. Tekrar ayarları ve video dosyası
+              saklanmaz.
+            </p>
+            {info.recovery?.map((r) => (
+              <div key={r.id} className="border-t py-2 break-words">
+                <p>
+                  {date(r.at)} · {channelNames[r.draft.channel]} ·{" "}
+                  {r.draft.text.slice(0, 100)}
+                </p>
+                <button
+                  type="button"
+                  className={secondary}
+                  onClick={() => loadDraft(r.draft, undefined, r)}
+                >
+                  Kopyayı aç
+                </button>
+                <button
+                  type="button"
+                  className={secondary}
+                  onClick={() => {
+                    if (
+                      confirm("Yalnızca bu kurtarma kopyası kaldırılsın mı?")
+                    ) {
+                      if (recoveryId.current === r.id) {
+                        saved.current = snapshot;
+                        backup("");
+                        recoveryId.current = undefined;
+                      }
+                      run({
+                        action: "socialPost",
+                        post: { kind: "discardRecovery", id: r.id },
+                      });
+                    }
+                  }}
+                >
+                  Kopyayı kaldır
+                </button>
+              </div>
+            ))}
+          </details>
+          <p role="status" className="text-xs">
+            {backupNote}
+          </p>
           <div className="grid gap-3 sm:grid-cols-2">
             <label>
               Platform
@@ -654,6 +762,9 @@ export default function SocialCenter({
                 className={field}
                 value={channel}
                 onChange={(e) => {
+                  if (copies.length && !confirm("Ek metinler temizlensin mi?"))
+                    return;
+                  variant({});
                   choose(e.target.value as Channel);
                   attach("");
                 }}
@@ -797,6 +908,56 @@ export default function SocialCenter({
               />
             </label>
           )}
+          {!editing && (
+            <section className="space-y-2">
+              <strong>Diğer platformlara ayrı metin hazırla</strong>
+              <p className="text-xs">
+                Metin kopyaları bağımsız taslaklar olarak saklanır. Görsel ve
+                video aktarılmaz.
+              </p>
+              {(["x", "facebook", "linkedin"] as const)
+                .filter((n) => n !== channel)
+                .map((n) => (
+                  <div key={n}>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={variants[n] !== undefined}
+                        onChange={(e) => {
+                          const copy = { ...variants };
+                          if (e.target.checked) copy[n] = text;
+                          else delete copy[n];
+                          variant(copy);
+                        }}
+                      />{" "}
+                      {channelNames[n]}
+                    </label>
+                    {variants[n] !== undefined && (
+                      <>
+                        <textarea
+                          className={field}
+                          required
+                          rows={3}
+                          aria-label={channelNames[n] + " metni"}
+                          value={variants[n]}
+                          onChange={(e) =>
+                            variant({ ...variants, [n]: e.target.value })
+                          }
+                        />
+                        <p>
+                          {variants[n].length} / {maxText[n]} karakter
+                        </p>
+                      </>
+                    )}
+                  </div>
+                ))}
+              {totalDrafts > 12 && (
+                <p role="alert">
+                  Tek işlemde en fazla 12 taslak kaydedilebilir.
+                </p>
+              )}
+            </section>
+          )}
           <p>
             Tarih eklemek paylaşımı başlatmaz. Onay kuyruğunda ayrıca zamanlama
             onayı verin. Sunucu, tarayıcı kapalıyken de onaylanan planları
@@ -808,13 +969,15 @@ export default function SocialCenter({
             disabled={
               !text.trim() ||
               text.length > maxText[channel] ||
+              totalDrafts > 12 ||
+              copies.some(([n, t]) => !t.trim() || t.length > maxText[n]) ||
               (repeat > 1 && !plan)
             }
           >
             {editing
               ? "Değişiklikleri kaydet"
-              : repeat > 1
-                ? repeat + " taslak oluştur"
+              : totalDrafts > 1
+                ? totalDrafts + " taslak oluştur"
                 : "Taslağı kaydet"}
           </button>
         </form>

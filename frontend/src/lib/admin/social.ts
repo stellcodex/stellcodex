@@ -24,6 +24,12 @@ export type Draft = {
   title?: string;
   visibility?: "private" | "public" | "unlisted";
 };
+export type Recovery = {
+  id: string;
+  at: number;
+  draft: Draft;
+  variants: Partial<Record<Channel, string>>;
+};
 export type Post = Draft & {
   id: string;
   created: number;
