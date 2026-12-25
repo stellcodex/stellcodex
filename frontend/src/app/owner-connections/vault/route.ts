@@ -8,7 +8,7 @@ import {
 import { register, unregister, queue } from "@/server/socialQueue";
 import { listenInput, listenAction } from "@/server/socialListening";
 import { readInbox } from "@/server/socialInbox";
-import { postInput, processPost, revoke } from "@/server/socialPublish";
+import { postInput, processPost, revoke, conflicts } from "@/server/socialPublish";
 import { vendors } from "@/lib/admin/infrastructure";
 import { inspectAccount } from "@/server/infrastructure";
 import { archive } from "@/server/chatArchive";
@@ -725,6 +725,10 @@ export async function POST(req: Request) {
           );
           if (!post?.planned || post.planned <= Date.now())
             return fail("İleri bir tarih seçin.");
+          if (input.revision !== (post.revision ?? post.id))
+            return fail("Taslak değişti. Tekrar inceleyin.");
+          if (conflicts(store, post, input.destination))
+            return fail("Bu hesapta aynı dakikaya planlanmış bir yayın var.");
           if (post.channel !== "youtube") {
             if (!store.background) await enable();
             await queue(

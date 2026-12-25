@@ -1,5 +1,5 @@
 "use client";
-import {WorkerPanel,ActivityReport} from "./SocialInsights";
+import { WorkerPanel, ActivityReport } from "./SocialInsights";
 import Listening from "./Listening";
 import SocialCalendar from "./SocialCalendar";
 import { useEffect, useRef, useState } from "react";
@@ -82,6 +82,10 @@ export default function SocialCenter({
     [privacy, visibility] = useState("private"),
     [query, search] = useState(""),
     [status, setStatus] = useState(""),
+    [editing, setEditing] = useState<{ id: string; revision: string }>(),
+    [campaign, setCampaign] = useState(""),
+    [repeat, setRepeat] = useState(1),
+    [gap, setGap] = useState(7),
     [plan, when] = useState(""),
     [review, select] = useState(""),
     [target, dest] = useState(""),
@@ -211,6 +215,35 @@ export default function SocialCenter({
     return () => clearInterval(timer);
   }, []);
   if (!visible) return null;
+  function loadDraft(
+    d: import("@/lib/admin/social").Draft,
+    source?: (typeof posts)[number],
+  ) {
+    if (
+      text.trim() &&
+      !confirm("Düzenleyicideki kaydedilmemiş metin değiştirilsin mi?")
+    )
+      return;
+    close();
+    setRepeat(1);
+    edit(d.text);
+    attach(d.media || "");
+    name(d.title || "");
+    visibility(d.visibility || "private");
+    choose(d.channel);
+    setCampaign(d.campaign || "");
+    when(
+      source && d.planned
+        ? new Date(d.planned + 10800000).toISOString().slice(0, 16)
+        : "",
+    );
+    setEditing(
+      source
+        ? { id: source.id, revision: source.revision ?? source.id }
+        : undefined,
+    );
+    go(1);
+  }
   function close() {
     select("");
     dest("");
@@ -337,7 +370,7 @@ export default function SocialCenter({
     .filter(
       (p) =>
         (!query.trim() ||
-          [p.title, p.text, p.destination, p.remote]
+          [p.title, p.text, p.destination, p.remote, p.campaign]
             .join(" ")
             .toLocaleLowerCase("tr")
             .includes(query.trim().toLocaleLowerCase("tr"))) &&
@@ -575,22 +608,33 @@ export default function SocialCenter({
           className={card + " space-y-4"}
           onSubmit={async (e) => {
             e.preventDefault();
-            if (
-              await run({
-                action: "socialPost",
-                post: {
-                  kind: "save",
-                  channel,
-                  text,
-                  planned: plan ? Date.parse(plan + "+03:00") : undefined,
-                  media: ["instagram", "tiktok"].includes(channel)
-                    ? media
-                    : undefined,
-                  title: channel === "youtube" ? title : undefined,
-                  visibility: channel === "youtube" ? privacy : undefined,
-                },
-              })
-            ) {
+            const draft = {
+              channel,
+              text,
+              planned: plan ? Date.parse(plan + "+03:00") : undefined,
+              media: ["instagram", "tiktok"].includes(channel)
+                ? media
+                : undefined,
+              title: channel === "youtube" ? title : undefined,
+              visibility: channel === "youtube" ? privacy : undefined,
+              campaign: campaign.trim() || undefined,
+            };
+            const items = Array.from({ length: repeat }, (_, i) => ({
+              ...draft,
+              planned: draft.planned
+                ? draft.planned + i * gap * 86400000
+                : undefined,
+            }));
+            const post = editing
+              ? { kind: "revise", ...editing, draft }
+              : repeat > 1
+                ? { kind: "batch", items }
+                : { kind: "save", ...draft };
+            if (await run({ action: "socialPost", post })) {
+              setEditing(undefined);
+              setCampaign("");
+              setRepeat(1);
+              search("");
               edit("");
               name("");
               attach("");
@@ -628,6 +672,71 @@ export default function SocialCenter({
               />
             </label>
           </div>
+          <label className="block">
+            Kampanya adı · isteğe bağlı
+            <input
+              className={field}
+              value={campaign}
+              maxLength={80}
+              onChange={(e) => setCampaign(e.target.value)}
+            />
+          </label>
+          {editing ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <strong>Taslak düzenleniyor</strong>
+              <button
+                type="button"
+                className={secondary}
+                onClick={() => setEditing(undefined)}
+              >
+                Yeni kopya olarak devam et
+              </button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-3">
+              <label>
+                Taslak sayısı
+                <select
+                  className={field}
+                  value={repeat}
+                  onChange={(e) => setRepeat(Number(e.target.value))}
+                >
+                  {Array.from({ length: 12 }, (_, i) => (
+                    <option key={i} value={i + 1}>
+                      {i + 1}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {repeat > 1 && (
+                <label>
+                  Tekrar aralığı
+                  <select
+                    className={field}
+                    value={gap}
+                    onChange={(e) => setGap(Number(e.target.value))}
+                  >
+                    {[1, 2, 3, 7, 14, 28].map((n) => (
+                      <option key={n} value={n}>
+                        {n} gün
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+          )}
+          {repeat > 1 && (
+            <p>
+              {plan
+                ? "Son taslak · " +
+                  date(
+                    Date.parse(plan + "+03:00") + (repeat - 1) * gap * 86400000,
+                  )
+                : "İlk tarihi seçin."}{" "}
+              Her taslak ayrı onay gerektirir.
+            </p>
+          )}
           {channel === "youtube" && (
             <>
               <label>
@@ -693,9 +802,17 @@ export default function SocialCenter({
           </p>
           <button
             className={primary}
-            disabled={!text.trim() || text.length > maxText[channel]}
+            disabled={
+              !text.trim() ||
+              text.length > maxText[channel] ||
+              (repeat > 1 && !plan)
+            }
           >
-            Taslağı kaydet
+            {editing
+              ? "Değişiklikleri kaydet"
+              : repeat > 1
+                ? repeat + " taslak oluştur"
+                : "Taslağı kaydet"}
           </button>
         </form>
       )}
@@ -721,7 +838,7 @@ export default function SocialCenter({
             type="search"
             className={field}
             aria-label="İçerik ara"
-            placeholder="Metin, başlık, hesap veya kayıt numarası ara"
+            placeholder="Metin, başlık, kampanya, hesap veya kayıt numarası ara"
             value={query}
             onChange={(e) => {
               search(e.target.value);
@@ -745,7 +862,42 @@ export default function SocialCenter({
                 ))}
             </select>
           )}
-          {tab === 2 && <SocialCalendar rows={rows} />}
+          {tab === 2 && (
+            <SocialCalendar
+              rows={rows}
+              onMove={(p, planned) => {
+                if (
+                  !busy &&
+                  confirm(
+                    "Taslak " +
+                      date(planned) +
+                      " tarihine taşınsın mı? Yayın yapılmaz.",
+                  )
+                ) {
+                  close();
+                  const { channel, text, title, media, visibility, campaign } =
+                    p;
+                  run({
+                    action: "socialPost",
+                    post: {
+                      kind: "revise",
+                      id: p.id,
+                      revision: p.revision ?? p.id,
+                      draft: {
+                        channel,
+                        text,
+                        title,
+                        media,
+                        visibility,
+                        campaign,
+                        planned,
+                      },
+                    },
+                  });
+                }
+              }}
+            />
+          )}
           {!rows.length && (
             <p className={card}>
               {query || filter || (tab === 4 && status)
@@ -804,6 +956,34 @@ export default function SocialCenter({
                   ))}
                 </details>
               )}
+              {p.campaign && <p>Kampanya · {p.campaign}</p>}
+              {!!p.versions?.length && (
+                <details>
+                  <summary className="cursor-pointer">
+                    Önceki sürümler · en son 5
+                  </summary>
+                  {p.versions.map((v, i) => (
+                    <div key={i} className="border-t py-2">
+                      <p>
+                        {date(v.at)} · {channelNames[v.channel]} · {v.title}{" "}
+                        {v.campaign}
+                      </p>
+                      <p className="whitespace-pre-wrap">{v.text}</p>
+                      {v.media && <p>{v.media}</p>}
+                      <button
+                        className={secondary}
+                        onClick={() =>
+                          loadDraft(v, p.status === "draft" ? p : undefined)
+                        }
+                      >
+                        {p.status === "draft"
+                          ? "Düzenleyiciye yükle"
+                          : "Yeni taslağa kopyala"}
+                      </button>
+                    </div>
+                  ))}
+                </details>
+              )}
               {p.remote && <p>Platform kayıt numarası · {p.remote}</p>}
               <div className="flex flex-wrap gap-2">
                 {(p.status === "scheduled" || p.status === "blocked") && (
@@ -839,19 +1019,12 @@ export default function SocialCenter({
                     İncele ve onayla
                   </button>
                 )}
-                <button
-                  className={secondary}
-                  onClick={() => {
-                    close();
-                    edit(p.text);
-                    attach(p.media || "");
-                    name(p.title || "");
-                    visibility(p.visibility || "private");
-                    choose(p.channel);
-                    when("");
-                    go(1);
-                  }}
-                >
+                {p.status === "draft" && (
+                  <button className={secondary} onClick={() => loadDraft(p, p)}>
+                    Taslağı düzenle
+                  </button>
+                )}
+                <button className={secondary} onClick={() => loadDraft(p)}>
                   Kopyasını düzenle
                 </button>
                 <button
@@ -984,10 +1157,10 @@ export default function SocialCenter({
       {(tab === 6 || tab === 7) && (
         <Listening client={client} watch={tab === 7} />
       )}
-      {tab === 8 && <WorkerPanel info={info}/>}
+      {tab === 8 && <WorkerPanel info={info} />}
       {tab === 5 && (
         <div className={card}>
-          <ActivityReport info={info}/>
+          <ActivityReport info={info} />
           <h3 className="font-bold">Bu profilin kayıtları</h3>
           {channels.map((n) => (
             <div className="border-b py-3" key={n}>
