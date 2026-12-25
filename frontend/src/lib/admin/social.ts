@@ -16,6 +16,7 @@ export const channelNames: Record<Channel, string> = {
   tiktok: "TikTok",
 };
 export type Draft = {
+  campaign?: string;
   planned?: number;
   channel: Channel;
   text: string;
@@ -26,6 +27,7 @@ export type Draft = {
 export type Post = Draft & {
   id: string;
   created: number;
+  versions?: (Draft & { at: number })[];
   completed?: number;
   status:
     | "blocked"

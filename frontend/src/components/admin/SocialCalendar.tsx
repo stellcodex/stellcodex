@@ -3,8 +3,10 @@ import { useState } from "react";
 import { channelNames, type Post } from "@/lib/admin/social";
 export default function SocialCalendar({
   rows,
+  onMove,
 }: {
   rows: Omit<Post, "upload">[];
+  onMove?: (post: Omit<Post, "upload">, planned: number) => void;
 }) {
   const dayMs = 86400000;
   const localDay = (ms: number) => Math.floor((ms + 3 * 3600000) / dayMs);
@@ -89,6 +91,22 @@ export default function SocialCalendar({
           return (
             <div
               key={i}
+              onDragOver={(e) => {
+                if (e.dataTransfer.types.includes("application/x-stell-draft"))
+                  e.preventDefault();
+              }}
+              onDrop={(e) => {
+                const item = rows.find(
+                  (r) =>
+                    r.status === "draft" &&
+                    r.id ===
+                      e.dataTransfer.getData("application/x-stell-draft"),
+                );
+                if (!item) return;
+                e.preventDefault();
+                const delta = date - localDay(item.planned);
+                if (delta) onMove?.(item, item.planned + delta * dayMs);
+              }}
               className={
                 "min-h-16 min-w-0 rounded-md border p-1 sm:min-h-24 " +
                 (date === today
@@ -108,6 +126,14 @@ export default function SocialCalendar({
               {posts.map((p) => (
                 <a
                   key={p.id}
+                  draggable={!!onMove && p.status === "draft"}
+                  onDragStart={(e) => {
+                    if (p.status === "draft") {
+                      e.dataTransfer.clearData();
+                      e.dataTransfer.setData("application/x-stell-draft", p.id);
+                      e.dataTransfer.effectAllowed = "move";
+                    }
+                  }}
                   href={"#post-" + p.id}
                   title={p.text}
                   className={
@@ -132,8 +158,9 @@ export default function SocialCalendar({
         })}
       </div>
       <p className="mt-3 text-xs">
-        Sarı · Taslak　 Mavi · Zamanlandı　 Gri · İşlem kaydı　 Saat dilimi ·{" "}
-        {Intl.DateTimeFormat().resolvedOptions().timeZone}
+        Sarı · Taslak　 Mavi · Zamanlandı　 Gri · İşlem kaydı　 Türkiye saati.
+        Bir taslağı başka güne sürükleyebilir veya aşağıdaki listeden
+        düzenleyebilirsiniz.
       </p>
     </section>
   );

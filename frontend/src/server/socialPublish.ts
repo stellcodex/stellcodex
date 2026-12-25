@@ -3,25 +3,40 @@ import { z } from "zod";
 import { channels, chunkSize, maxText, type Post } from "../lib/admin/social";
 import { appFor, type Profile, type Store } from "./connectionVault";
 import { renewAccess } from "./socialAccounts";
+const draftFields = z
+  .object({
+    campaign: z.string().trim().min(1).max(80).optional(),
+    planned: z.number().int().min(1).max(8640000000000000).optional(),
+    channel: z.enum(channels),
+    text: z.string().trim().min(1).max(5000),
+    title: z.string().trim().min(1).max(100).optional(),
+    media: z
+      .string()
+      .url()
+      .max(2048)
+      .refine((x) => {
+        if (!URL.canParse(x)) return false;
+        const url = new URL(x);
+        return url.protocol === "https:" && !url.username && !url.password;
+      })
+      .optional(),
+    visibility: z.enum(["private", "public", "unlisted"]).optional(),
+  })
+  .strict();
 export const postInput = z.discriminatedUnion("kind", [
+  draftFields.extend({ kind: z.literal("save") }),
   z
     .object({
-      kind: z.literal("save"),
-      planned: z.number().int().min(1).max(8640000000000000).optional(),
-      channel: z.enum(channels),
-      text: z.string().trim().min(1).max(5000),
-      title: z.string().trim().min(1).max(100).optional(),
-      media: z
-        .string()
-        .url()
-        .max(2048)
-        .refine((x) => {
-          if (!URL.canParse(x)) return false;
-          const url = new URL(x);
-          return url.protocol === "https:" && !url.username && !url.password;
-        })
-        .optional(),
-      visibility: z.enum(["private", "public", "unlisted"]).optional(),
+      kind: z.literal("batch"),
+      items: z.array(draftFields).min(1).max(12),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("revise"),
+      id: z.string().uuid(),
+      revision: z.string().uuid(),
+      draft: draftFields,
     })
     .strict(),
   z.object({ kind: z.literal("dispatch"), id: z.string().uuid() }).strict(),
@@ -217,6 +232,17 @@ async function send(
     }
   }
 }
+export function conflicts(store: Store, post: Post, destination: string) {
+  return store.profiles.some((profile) =>
+    profile.posts?.some(
+      (other) =>
+        other.status === "scheduled" &&
+        other.scheduledFor === destination &&
+        other.channel === post.channel &&
+        Math.floor(other.planned / 60000) === Math.floor(post.planned / 60000),
+    ),
+  );
+}
 export function revoke(post: Post) {
   (post.history ??= []).push({
     at: Date.now(),
@@ -273,26 +299,63 @@ export async function processPost(
   request = fetch,
 ) {
   const posts = (p.posts ??= []);
-  if (input.kind === "save") {
-    const { kind, ...draft } = input;
-    if (
-      input.text.length > maxText[input.channel] ||
-      (["instagram", "tiktok"].includes(input.channel) && !input.media) ||
-      (input.channel === "youtube" && (!input.title || !input.visibility))
-    )
-      return { error: "Metin, medya veya görünürlük alanını kontrol edin." };
-    if (posts.length >= 100)
-      return {
-        error: "Bu profilde 100 kayıt var. Önce eski bir yerel kaydı kaldırın.",
+  if (
+    input.kind === "save" ||
+    input.kind === "batch" ||
+    input.kind === "revise"
+  ) {
+    const drafts =
+      input.kind === "batch"
+        ? input.items
+        : input.kind === "revise"
+          ? [input.draft]
+          : [draftFields.strip().parse(input)];
+    for (const d of drafts) {
+      if (
+        d.text.length > maxText[d.channel] ||
+        (["instagram", "tiktok"].includes(d.channel) && !d.media) ||
+        (d.channel === "youtube" && (!d.title || !d.visibility))
+      )
+        return { error: "Metin, medya veya görünürlük alanını kontrol edin." };
+    }
+    if (input.kind === "revise") {
+      const index = posts.findIndex((x) => x.id === input.id);
+      const current = posts[index];
+      if (
+        !current ||
+        current.status !== "draft" ||
+        input.revision !== (current.revision ?? current.id)
+      )
+        return { error: "Taslak değişti. Planlıysa önce onayı geri çekin." };
+      const previous = {
+        ...draftFields.strip().parse(current),
+        at: Date.now(),
       };
-    posts.unshift({
-      ...draft,
-      id: randomUUID(),
-      created: Date.now(),
-      status: "draft",
-    });
+      posts[index] = {
+        ...input.draft,
+        id: current.id,
+        created: current.created,
+        status: "draft",
+        revision: randomUUID(),
+        history: current.history,
+        versions: [previous, ...(current.versions ?? [])].slice(0, 5),
+      };
+    } else {
+      if (posts.length + drafts.length > 100)
+        return { error: "Bu işlem profilin 100 kayıt sınırını aşar." };
+      posts.unshift(
+        ...drafts.map((d) => ({
+          ...d,
+          id: randomUUID(),
+          created: Date.now(),
+          status: "draft" as const,
+        })),
+      );
+    }
     await write();
-    return { notice: "Taslak kaydedildi. Paylaşım yapılmadı." };
+    return {
+      notice: drafts.length + " taslak kaydedildi. Paylaşım yapılmadı.",
+    };
   }
   const post = posts.find((x) => x.id === input.id);
   if (!post) return { error: "Kayıt bulunamadı." };
