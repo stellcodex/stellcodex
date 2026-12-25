@@ -184,7 +184,32 @@ async function call(scenario, action, code, fields = {}, cookie = true) {
     process.env[prefix + "_CLIENT_ID"] = "test-id";
     process.env[prefix + "_CLIENT_SECRET"] = "test-secret";
     const args = { ...fields, network };
+    if (network === "youtube") {
+      delete process.env[prefix + "_CLIENT_ID"];
+      delete process.env[prefix + "_CLIENT_SECRET"];
+      await call(network, "socialStart", 503, args);
+      const setup = await (
+        await call(network, "socialStart", 200, {
+          ...args,
+          application: {
+            id: "demo.apps.googleusercontent.com",
+            secret: "synthetic-secret",
+          },
+        })
+      ).json();
+      assert(!JSON.stringify(setup).includes("synthetic-secret"));
+      const overview = await (
+        await call(network, "unlock", 200, { password })
+      ).json();
+      assert(overview.available.includes(network));
+      assert(!JSON.stringify(overview).includes("synthetic-secret"));
+    }
     const start = await (await call(network, "socialStart", 200, args)).json();
+    if (network === "youtube")
+      assert.equal(
+        new URL(start.url).searchParams.get("client_id"),
+        "demo.apps.googleusercontent.com",
+      );
     assert.equal(
       new URL(start.url).searchParams.get("redirect_uri"),
       "https://stellcodex.com/owner-connections/callback",

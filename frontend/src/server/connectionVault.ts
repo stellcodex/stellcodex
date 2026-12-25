@@ -8,7 +8,13 @@ import {
 import type { Service } from "../lib/admin/connections";
 
 export type PageInfo = { id: string; name: string; instagram?: string };
-import type { Account, Pending } from "./socialAccounts";
+import {
+  configured,
+  networks,
+  type OAuthApp,
+  type Account,
+  type Pending,
+} from "./socialAccounts";
 export type Vault = {
   social?: Partial<Record<Pending["network"], Account>>;
   authorization?: Pending;
@@ -18,7 +24,10 @@ export type Vault = {
   meta?: { token: string; expires: number; pages: PageInfo[] };
 };
 export type Profile = Vault & { id: string; label: string };
-export type Store = { profiles: Profile[] };
+export type Store = {
+  apps?: Partial<Record<Pending["network"], OAuthApp>>;
+  profiles: Profile[];
+};
 export function addProfile(store: Store, label: string, source?: Profile) {
   if (
     store.profiles.length >= 25 ||
@@ -42,6 +51,8 @@ export function addProfile(store: Store, label: string, source?: Profile) {
 export function overview(store: Store, current: Profile) {
   return {
     ...summary(current),
+    available: networks.filter((n) => store.apps?.[n] || configured(n)),
+    customApps: Object.keys(store.apps ?? {}),
     profile: current.id,
     profiles: store.profiles.map(({ id, label, keys, meta }) => ({
       id,

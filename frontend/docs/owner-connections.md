@@ -4,7 +4,9 @@
 
 ## OAuth kurulumu
 
-Sunucu ortamına aşağıdaki çiftleri ekleyin. Değerleri tarayıcıya, kaynak koduna veya sohbetlere koymayın.
+Bağlantılar bölümünde ilgili hizmet için **Kurulumu aç** seçeneğiyle uygulama bilgilerini bir kez girin. Bilgiler bu kasadaki tüm profillerde kullanılır. Her hesabın ayrı izin vermesi gerekir. Kurulumdan sonra **Bağla** izin sekmesini açar. Tarayıcı engellerse paneldeki izin bağlantısını kullanın. Uygulama bilgilerini değiştirmek için Ayarlar bölümünü açın.
+
+Alternatif olarak sunucu ortamına aşağıdaki çiftleri ekleyebilirsiniz. Kasadaki uygulama bilgileri önceliklidir. Gizli değerleri kaynak koduna veya sohbete yazmayın.
 
 | Platform | İstemci | Gizli değer | İzinler |
 | --- | --- | --- | --- |
