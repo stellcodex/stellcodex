@@ -106,6 +106,13 @@ const { sentiment } = require("../src/lib/admin/listening");
     "blocked",
   );
   assert.equal(full.profiles[0].posts[0].status, "published");
+  assert.equal(full.background.events.length, 2);
+  assert.deepEqual(
+    full.background.events.map((e) => e.ok),
+    [true, false],
+  );
+  assert(full.background.next > full.background.last);
+  assert(full.background.success && full.profiles[0].posts[0].completed);
   assert.equal(full.profiles[0].keys.openai, "hidden-key");
   assert.equal(full.profiles[0].social.drive.token, "hidden-drive");
   p.monitor = { terms: ["brand"], enabled: true, sources: ["x"], rows: [] };

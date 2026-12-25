@@ -11,7 +11,7 @@ type Summary = {
   inbox?: { author: string; text: string; time: string }[];
   syncing?: { last: number; failed?: boolean; cursor: number };
   interactions?: import("@/lib/admin/listening").Interaction[];
-  background?: { since: number; last?: number };
+  background?: import("@/lib/admin/social").WorkerLog;
   monitor?: import("@/lib/admin/listening").Monitor;
   metaMessages?: boolean;
   metaComments?: boolean;

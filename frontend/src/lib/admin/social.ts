@@ -26,6 +26,7 @@ export type Draft = {
 export type Post = Draft & {
   id: string;
   created: number;
+  completed?: number;
   status:
     | "blocked"
     | "draft"
@@ -62,3 +63,19 @@ export const maxText = {
   youtube: 5000,
 };
 export const chunkSize = 2 * 1024 * 1024;
+
+export type WorkerLog = {
+  since: number;
+  last?: number;
+  success?: number;
+  next?: number;
+  events?: { at: number; task: string; ok: boolean; detail?: string }[];
+};
+export function recentProbe(value: number, now = Date.now()) {
+  return (
+    Number.isSafeInteger(value) &&
+    value > 0 &&
+    value <= now &&
+    now - value <= 26 * 3600000
+  );
+}
