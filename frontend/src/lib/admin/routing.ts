@@ -24,7 +24,12 @@ type Counter = {
   measured: number;
   priced: number;
 };
-export type Meter = { day: Counter; month: Counter; blockedUntil?: number };
+export type Meter = {
+  quota?: { remaining: number; limit: number; reset: number };
+  day: Counter;
+  month: Counter;
+  blockedUntil?: number;
+};
 export type Entry = {
   profile: string;
   label: string;
