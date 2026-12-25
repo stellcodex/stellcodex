@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import * as React from "react";
-import { uploadFile } from "@/lib/api/files";
+import { getFileStatus, uploadFile } from "@/lib/api/files";
 import { listProjects } from "@/lib/api/projects";
 import type { RawProject } from "@/lib/contracts/projects";
 
@@ -18,6 +18,17 @@ export function ViewerUpload({ fixedProject, onAccepted }: { fixedProject?: { id
   const [error, setError] = React.useState("");
   const [receipt, setReceipt] = React.useState<string | null>(null);
   const uploadLock = React.useRef(false);
+  const [stage,setStage] = React.useState("");
+  React.useEffect(() => {
+    if (!receipt || stage !== "queued") return;
+    let active = true;
+    const timer = window.setInterval(async () => {
+      if (document.hidden) return;
+      const status = await getFileStatus(receipt).catch(() => null);
+      if (active && status && ["succeeded", "failed"].includes(status.state)) setStage(status.state);
+    }, 4000);
+    return () => { active = false; clearInterval(timer); };
+  },[receipt,stage]);
   const fileInput = React.useRef<HTMLInputElement>(null);
 
   React.useEffect(() => {
@@ -41,6 +52,7 @@ export function ViewerUpload({ fixedProject, onAccepted }: { fixedProject?: { id
     setProgress(0);
     try {
       const result = await uploadFile(file, { projectId: targetProjectId, onProgress: ({ progress: percent }) => setProgress((old) => Math.max(old, percent)) });
+      setStage(result.processing ? "queued" : result.viewerReady ? "succeeded" : "");
       setReceipt(result.file_id);
       setFile(null);
       if (fileInput.current) fileInput.current.value = "";
@@ -76,9 +88,9 @@ export function ViewerUpload({ fixedProject, onAccepted }: { fixedProject?: { id
           <button className="min-h-11 w-fit rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white disabled:opacity-50" disabled={!file || !targetProjectId || busy} type="submit">Yüklemeyi başlat</button>
         </form>
       ) : null}
-      {busy ? <p className="mt-3 text-sm" role="status">{!progress && file && /\.ste?p$/i.test(file.name) ? "STEP modeli hazırlanıyor. Büyük modeller birkaç dakika sürebilir…" : progress >= 100 ? "Dosya gönderildi. Sunucu yanıtı bekleniyor." : `Dosya gönderiliyor: %${progress}`}</p> : null}
+      {busy ? <p className="mt-3 text-sm" role="status">{!progress && file && /\.ste?p$/i.test(file.name) ? "STEP dosyası gönderime hazırlanıyor…" : progress >= 100 ? "Dosya gönderildi. Sunucu yanıtı bekleniyor." : `Dosya gönderiliyor: %${progress}`}</p> : null}
       {error ? <p className="mt-3 break-words text-sm text-red-800" role="alert">{error}</p> : null}
-      {receipt ? <p className="mt-3 text-sm" role="status">Dosya alındı. Model henüz hazır olmayabilir. <Link className="font-semibold underline" href={`/files/${encodeURIComponent(receipt)}`}>Dosyanın durumunu aç</Link></p> : null}
+      {receipt ? <p className="mt-3 text-sm" role="status">{stage === "queued" ? "Dosya kaydedildi. Önizleme sunucuda hazırlanıyor." : stage === "failed" ? "Dosya kaydedildi ancak önizleme hazırlanamadı." : "Dosya alındı."} {stage === "succeeded" ? <Link className="font-semibold underline" href={`/files/${encodeURIComponent(receipt)}/viewer`}>3B modeli aç</Link> : <Link className="font-semibold underline" href={`/files/${encodeURIComponent(receipt)}`}>Dosyanın durumunu aç</Link>}</p> : null}
     </section>
   );
 }

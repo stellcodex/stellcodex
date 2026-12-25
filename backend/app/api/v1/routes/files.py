@@ -44,9 +44,6 @@ from app.services import preview_pool
 
 router = APIRouter(tags=["files"])
 router.include_router(preview_pool.router)
-if os.getenv("STEP_PROBE_WINDOW"):
-    from app.services import preview_probe
-    router.include_router(preview_probe.router)
 log = logging.getLogger("uvicorn.error")
 
 UPLOAD_RATE_LIMIT_PER_HOUR = int(os.getenv("UPLOAD_RATE_LIMIT_PER_HOUR", "120"))
@@ -882,7 +879,7 @@ async def direct_upload(
     owner_sub = principal.owner_sub or principal.user_id or ""
     if not owner_sub:
         raise HTTPException(status_code=401, detail="Unauthorized")
-    tenant_id = ensure_owner_tenant_id(db, owner_sub)
+    tenant_id = None if compact else ensure_owner_tenant_id(db, owner_sub)
     bucket = settings.s3_bucket
     key = _safe_object_key(owner_sub)
     kind, mode = _derive_kind_mode(upload.filename)
@@ -920,12 +917,7 @@ async def direct_upload(
                 mesh = await step_mesh.read(MAX_MESH + 1)
                 if await run_in_threadpool(scan_bytes, mesh) != "clean":
                     raise HTTPException(422, "Dosya güvenlik kontrolünden geçemedi.")
-            elif is_step:
-                mesh = await preview_pool.preview(data, step_gzip)
-                if not mesh:
-                    raise HTTPException(503, "STEP_LOCAL_RETRY")
-                if await run_in_threadpool(scan_bytes, mesh) != "clean":
-                    raise HTTPException(422, "Dosya güvenlik kontrolünden geçemedi.")
+        deferred = is_step and step_mesh is None
         artifacts = {"original": data}
         try:
             if ext in {"stl","obj"}:
@@ -950,7 +942,11 @@ async def direct_upload(
                                "name": "STEP" if is_step else "STL", "kind": "part", "gltf_nodes": ["STL"], "children": []}],
             "preview_jpg_keys": [prefix + str(i) + ".jpg" for i in range(3)],
         }
-        if stored_only:
+        if deferred:
+            file_meta.pop("assembly_meta_key",None)
+            file_meta.pop("preview_jpg_keys",None)
+            file_meta.update(step_pending=True,stage="queued",progress_percent=5)
+        elif stored_only:
             content_type = "application/octet-stream"
             file_meta = {"kind":"file","mode":"download","project_id":effective_project_id,
                          "virus_scan_status":"clean","decision_json":{}, "stored_only":True,
@@ -988,24 +984,33 @@ async def direct_upload(
         updated_at=_now(),
     )
     if compact:
-        if effective_project_id != "default":
-            from sqlalchemy import text as sql_text
-            db.execute(sql_text("SELECT pg_advisory_xact_lock(73194282)"))
-            if (not db.query(Project).filter_by(id=project_uuid, owner_id=str(principal.user_id)).first()
-                    or effective_project_id in drive.hidden_folders(db, str(principal.user_id))):
-                raise HTTPException(409, "Hedef klasör artık kullanılabilir değil.")
-        if not stored_only:
-            f.gltf_key = prefix + "model.glb"
-            f.thumbnail_key = prefix + "0.png"
-        f.status = "ready"
-        db.add(f)
-        db.flush()
-        cad_objects.save(db, f.file_id, {prefix + name: blob for name, blob in artifacts.items()})
-        sync_current_file_version(db, f, created_by_user_id=principal.user_id)
-        log_event(db, "upload.created", actor_user_id=principal.user_id, file_id=f.file_id,
-                  data={"filename": f.original_filename, "size_bytes": size_bytes, "project_id": effective_project_id})
-        db.commit()
-        return _serialize_file_out(f)
+        def persist():
+            f.tenant_id = ensure_owner_tenant_id(db, owner_sub)
+            if effective_project_id != "default":
+                from sqlalchemy import text as sql_text
+                db.execute(sql_text("SELECT pg_advisory_xact_lock(73194282)"))
+                if (not db.query(Project).filter_by(id=project_uuid, owner_id=str(principal.user_id)).first()
+                        or effective_project_id in drive.hidden_folders(db, str(principal.user_id))):
+                    raise HTTPException(409, "Hedef klasör artık kullanılabilir değil.")
+            if not stored_only:
+                f.gltf_key = prefix + "model.glb"
+                f.thumbnail_key = prefix + "0.png"
+            f.status = "queued" if deferred else "ready"
+            db.add(f)
+            db.flush()
+            cad_objects.save(db, f.file_id, {prefix + name: blob for name, blob in artifacts.items()})
+            sync_current_file_version(db, f, created_by_user_id=principal.user_id)
+            log_event(db, "upload.created", actor_user_id=principal.user_id, file_id=f.file_id,
+                      data={"filename": f.original_filename, "size_bytes": size_bytes, "project_id": effective_project_id})
+            receipt = _serialize_file_out(f)
+            db.commit()
+            return receipt
+
+        receipt = await run_in_threadpool(persist)
+        if deferred:
+            from app.services.step_jobs import submit
+            submit(receipt.file_id)
+        return receipt
 
     db.add(f)
     db.commit()
@@ -1546,7 +1551,8 @@ def download_content(
     if not f:
         raise HTTPException(status_code=404, detail="File not found")
     _assert_file_access(f, principal)
-    if f.status != "ready":
+    original_saved = f.bucket == "postgres-cad-v1" and any((f.meta or {}).get(k) for k in ("step_pending","step_failed"))
+    if f.status != "ready" and not original_saved:
         raise HTTPException(status_code=409, detail="File not ready")
 
     if f.bucket == "postgres-cad-v1":

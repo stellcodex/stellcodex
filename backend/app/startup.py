@@ -145,3 +145,5 @@ def register_startup(app: FastAPI) -> None:
 
     from app.workers.render_cad import register_render_worker
     register_render_worker(app)
+    from app.services import step_jobs
+    step_jobs.register(app)
