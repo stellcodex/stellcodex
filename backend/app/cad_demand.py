@@ -10,9 +10,17 @@ from rq import Queue
 
 def wait_for_work(queue, delay, poll=2):
     head = None
+    next_report = 0
     while True:
         try:
             ids = queue.get_job_ids(length=1)
+            now = time.monotonic()
+            if now >= next_report:
+                next_report = now + 10
+                try:
+                    queue.connection.set("stell:cad:watcher", "1", ex=30)
+                except RedisError:
+                    logging.warning("CAD watcher heartbeat unavailable")
             current = ids[0] if ids else None
             if current != head:
                 head = current
