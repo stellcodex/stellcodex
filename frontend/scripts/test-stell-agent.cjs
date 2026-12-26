@@ -6,6 +6,14 @@ if (full || !process.features.typescript) {
   require("ts-node/register/transpile-only");
 }
 const { validateAction, parseAgentPlan, safeAgentPath, isAgentIntent, agentPrompt, describeCapabilities } = require("../src/lib/admin/agentProtocol.ts");
+const {conversationTask,parseConversationReply,safeSuggestions,conversationInstructions}=require("../src/lib/admin/stellConversation.ts");
+assert.equal(conversationTask([{role:"user",content:"Python kodu yaz"},{role:"assistant",content:"Hangi dil?"},{role:"user",content:"Evet"}]),"code");
+assert.deepEqual(parseConversationReply('Yanıt\nSTELL_FOLLOWUPS: ["Devam et","Örnek ver","Devam et"]',"general"),{answer:"Yanıt",suggestions:["Devam et","Örnek ver"]});
+assert.equal(parseConversationReply("Normal cevap","general").suggestions.length,3);
+assert.deepEqual(safeSuggestions(["  abc  ","abc","a","a\nb",42]),["abc"]);
+assert.match(conversationInstructions({models:["gemini / flash"],tools:["github"]}),/gemini/);
+assert.deepEqual(parseAgentPlan('{"answer":"Hangi dal?","suggestions":["Yeni dal oluştur"]}'),{answer:"Hangi dal?",suggestions:["Yeni dal oluştur"]});
+assert.equal(isAgentIntent("GitHub nedir?"),false);
 const A="a".repeat(40), B="b".repeat(40), C="c".repeat(40), profile="d".repeat(32);
 const valid={tool:"github_commit",branch:"agent/test",head:A,path:"frontend/src/file.ts",blob:B,content:"export const x=1;",message:"Test change"};
 assert.deepEqual(validateAction(valid),valid);
@@ -85,10 +93,10 @@ if(full) (async()=>{
   assert.equal(drive.files[0].name,"Test");assert.doesNotMatch(JSON.stringify(drive),/fake-/);
   assert.equal(writes,0);
   let providerCalls=[];
-  const result=await routeChat(store,store.profiles[0],{task:"general",messages:[{role:"user",content:"test"}]},commit,async(url,opts)=>{
+  const result=await routeChat(store,store.profiles[0],{task:"general",system:"Stell AI test identity",messages:[{role:"user",content:"test"}]},commit,async(url,opts)=>{
     providerCalls.push(url);
-    if(url.includes("api.openai.com"))return response({},401);
-    if(url.includes("generativelanguage.googleapis.com"))return response({candidates:[{content:{parts:[{text:"{\"answer\":\"ok\"}"}]}}]});
+    if(url.includes("api.openai.com")){assert.equal(JSON.parse(opts.body).messages[0].content,"Stell AI test identity");return response({},401);}
+    if(url.includes("generativelanguage.googleapis.com")){assert.equal(JSON.parse(opts.body).system_instruction.parts[0].text,"Stell AI test identity");return response({candidates:[{content:{parts:[{text:"{\"answer\":\"ok\"}"}]}}]});}
     throw Error("Unexpected provider");
   });
   assert.equal(result.reply,'{"answer":"ok"}');

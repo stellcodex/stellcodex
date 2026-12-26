@@ -30,6 +30,7 @@ export const input = z.discriminatedUnion("action", [
     .extend({
       action: z.literal("chat"),
       model,
+      system: z.string().min(1).max(6000).optional(),
       messages: z
         .array(
           z.object({
@@ -102,7 +103,7 @@ export async function connect(
   let path = "/models",
     body: string | undefined;
   if (data.action === "chat") {
-    const { messages, model } = data;
+    const { messages, model, system } = data;
     path = responses
       ? "/responses"
       : claude
@@ -112,9 +113,10 @@ export async function connect(
           : "/chat/completions";
     body = JSON.stringify(
       responses
-        ? { model, input: messages, store: false, max_output_tokens: 8192 }
+        ? { model, input: messages, ...(system?{instructions:system}:{}), store: false, max_output_tokens: 8192 }
         : google
           ? {
+              ...(system?{system_instruction:{parts:[{text:system}]}}:{}),
               contents: messages.map((m) => ({
                 role: m.role === "assistant" ? "model" : "user",
                 parts: [{ text: m.content }],
@@ -123,7 +125,8 @@ export async function connect(
             }
           : {
               model,
-              messages,
+              messages: system && !claude ? [{role:"system",content:system},...messages] : messages,
+              ...(system&&claude?{system}:{}),
               ...(service === "openai"
                 ? { max_completion_tokens: 4096 }
                 : { max_tokens: 4096 }),

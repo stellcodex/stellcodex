@@ -54,6 +54,7 @@ import {
 } from "@/server/connectionVault";
 import { exchange, loginUrl, pages } from "@/server/metaConnections";
 import { capabilities, executeAgentTool, AgentToolError, assertNoVaultSecrets } from "@/server/stellAgent";
+import { conversationInstructions, conversationTask, parseConversationReply } from "@/lib/admin/stellConversation";
 import { agentPrompt, parseAgentPlan, type AgentReceipt } from "@/lib/admin/agentProtocol";
 export const maxDuration = 60;
 const schema = z
@@ -109,6 +110,7 @@ const schema = z
     ]),
     readApproved: z.literal(true).optional(),
     agentApproved: z.literal(true).optional(),
+    stellConversation: z.literal(true).optional(),
     agentLocal: z.literal(true).optional(),
     agentAction: z.unknown().optional(),
     agentGoal: z.string().trim().min(1).max(4000).optional(),
@@ -828,19 +830,26 @@ export async function POST(req: Request) {
         const existing = store.threads?.find((t) => t.id === id);
         if (id && (existing?.version ?? 0) !== revision)
           return fail("Sohbet başka bir sekmede değişti. Yeniden açın.", 409);
-        const result = await routeChat(
+        const conversational=parsed.data.stellConversation===true;
+        const classified=conversational?conversationTask(messages??[]):parsed.data.task;
+        const inventory=conversational?capabilities(store):undefined;
+        const instructions=inventory?conversationInstructions({models:[...new Set(inventory.models.map(m=>m.service+" / "+m.model.slice(0,80)))].slice(0,12),tools:[...new Set([...inventory.infrastructure,...inventory.accounts.flatMap(a=>a.networks),"Shell","Studio","Yönetim"]) ]}):undefined;
+        const routed = await routeChat(
           store,
           vault,
           {
             economy: parsed.data.economy,
             balanceFallback: parsed.data.balanceFallback,
-            task: action === "automatic" ? parsed.data.task : undefined,
+            task: action === "automatic" ? classified : undefined,
             service,
             model,
             messages,
+            system:instructions,
           },
           write,
         );
+        const parsedReply=conversational&&routed.reply?parseConversationReply(routed.reply,classified??"general"):undefined;
+        const result=parsedReply?{...routed,reply:parsedReply.answer,suggestions:parsedReply.suggestions}:routed;
         if (id && result.reply) {
           const last = z
             .object({
