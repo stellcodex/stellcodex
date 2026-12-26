@@ -17,8 +17,13 @@ seen = {}
 workers = {}
 
 
+def connected():
+    now = time.monotonic()
+    return any(now - t < 30 for t in workers.copy().values())
+
+
 def available():
-    return len(waiting) < 4 and any(time.monotonic()-t < 30 for t in workers.values())
+    return len(waiting) < 4 and connected()
 
 
 async def preview(data, compressed):

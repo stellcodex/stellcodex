@@ -146,7 +146,7 @@ export function OwnerControlPanel({ ownerLabel,ownerId }: { ownerLabel: string;o
     try {await decideOwnerApproval(decision.id,decision.action,reason);setDecision(null);setReason("");await refresh();}
     catch {setDecisionError("Onay işlemi doğrulanamadı. Sonucu kontrol etmeden tekrar göndermeyin.");}finally{setDeciding(false);}
   }
-  const healthRows=data.health?Object.entries(data.health).filter(([key])=>["api","db","redis","rq","worker","storage"].includes(key)).map(([key,val])=>({key,title:({api:"API",db:"Veritabanı",redis:"Redis",rq:"Kuyruk",worker:"CAD işçisi",storage:"Depolama"} as Record<string,string>)[key],detail:String(val)==="ok"?"Yanıt verdi":String(val)==="fail"?"Sorun bildirildi":String(val)})):undefined;
+  const healthRows=data.health?Object.entries(data.health).filter(([key])=>["api","db","redis","rq","step_pool","worker","storage"].includes(key)).map(([key,val])=>({key,title:({api:"API",db:"Veritabanı",redis:"Redis",rq:"Kuyruk",step_pool:"STEP önizleme işçileri",worker:"CAD kuyruğu işçisi",storage:"Depolama"} as Record<string,string>)[key],detail:val==="standby"?"İş bekliyor":val==="unregistered"?"Kayıtlı işçi yok · kuyruk boş":String(val)==="ok"?"Yanıt verdi":String(val)==="fail"?"Sorun bildirildi":String(val)})):undefined;
   const queueRows=data.queues?.map(q=>({key:q.name,title:q.name,detail:`${q.queued_count} bekliyor · ${q.started_count} başladı · ${q.failed_count} hata`}));
   const failRows=data.failures?.slice(0,20).map(f=>({key:f.id,title:f.stage+" · "+f.error_class,detail:f.created_at}));
   const auditRows=data.audit?.slice(0,50).map(a=>({key:a.id,title:a.event_type,detail:a.created_at}));

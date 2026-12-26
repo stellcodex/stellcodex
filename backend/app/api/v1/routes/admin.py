@@ -24,6 +24,7 @@ from app.models.user import RevokedToken, User
 from app.queue import get_queue, redis_conn
 from app.security.deps import require_role, Principal
 from app.security.jwt import create_user_token
+from app.services import preview_pool
 from app.services.runtime_metrics import runtime_metrics
 from app.services.audit import log_event
 from app.services.orchestra_client import proxy_orchestra
@@ -142,20 +143,30 @@ def admin_health(db: Session = Depends(get_db)):
             storage_ok = False
 
     queue_depth = 0
-    worker_ok = False
+    worker_status = "fail"
     if redis_ok:
         try:
-            queue_depth = sum(get_queue(name).count for name in QUEUE_NAMES)
-            worker_ok = any("cad" in w.queue_names() for w in Worker.all(connection=redis_conn))
+            cad_depth = get_queue("cad").count
+            if any("cad" in w.queue_names() for w in Worker.all(connection=redis_conn)):
+                worker_status = "ok"
+            elif not cad_depth and redis_conn.exists("stell:cad:watcher"):
+                worker_status = "standby"
+            elif not cad_depth:
+                worker_status = "unregistered"
         except Exception:
-            worker_ok = False
+            worker_status = "fail"
+        try:
+            queue_depth = sum(get_queue(name).count for name in QUEUE_NAMES)
+        except Exception:
+            queue_depth = None
 
     payload = {
         "api": "ok",
         "db": "ok" if db_ok else "fail",
         "redis": "ok" if redis_ok else "fail",
         "rq": "ok" if redis_ok else "fail",
-        "worker": "ok" if worker_ok else "fail",
+        "worker": worker_status,
+        "step_pool": "ok" if preview_pool.connected() else "fail",
         "queue_depth": queue_depth,
         "failed_jobs": int(db.query(JobFailure).count()),
         "checked_at": _now(),

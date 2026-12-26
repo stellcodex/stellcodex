@@ -13,6 +13,7 @@ class TestDemand(unittest.TestCase):
             wait_for_work(queue, delay)
             self.assertEqual(queue.get_job_ids.call_count, len(heads))
             queue.get_job_ids.assert_called_with(length=1)
+            queue.connection.set.assert_any_call("stell:cad:watcher", "1", ex=30)
 
     def test_secondary(self):
         self.check_delay([[], ["a"], [], ["b"], ["b"]], 2)
