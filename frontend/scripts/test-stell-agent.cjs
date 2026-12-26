@@ -94,5 +94,90 @@ if(full) (async()=>{
   assert.equal(result.reply,'{"answer":"ok"}');
   assert.equal(providerCalls.length,2);
   assert.equal(result.attempts.length,2);
+  // Definitive auth/model-not-found responses may fall back only in automatic
+  // mode and must skip other keys for the same provider during that operation.
+  for (const status of [401,403,404]) {
+    for (const automatic of [true,false]) {
+      const primary={id:"1".repeat(32),label:"primary",keys:{openai:"synthetic-first-openai"}};
+      const sibling={id:"2".repeat(32),label:"sibling",keys:{openai:"synthetic-second-openai"}};
+      const alternate={id:"3".repeat(32),label:"alternate",keys:{gemini:"synthetic-gemini"}};
+      const fixture={profiles:[primary,sibling,alternate]};
+      let commits=0;
+      const calls=[];
+      const messages=[{role:"user",content:"synthetic routing check"}];
+      const fallback=await routeChat(fixture,primary,automatic?{task:"general",messages}:{service:"openai",model:"gpt-4.1-mini",messages},async()=>{commits++;},async(url,opts)=>{
+        calls.push(url);
+        if(url.includes("api.openai.com")){
+          assert.equal(calls.length,1,"do not rotate to another key on the rejected provider");
+          assert.equal(commits,1,"reserve before provider request");
+          assert.equal(opts.headers.Authorization,"Bearer synthetic-first-openai");
+          return response({},status);
+        }
+        assert.equal(automatic,true,"manual selection must not fall back");
+        assert.match(url,/generativelanguage\.googleapis\.com/);
+        assert.equal(commits,3,"reserve fallback after previous failure persisted");
+        return response({candidates:[{content:{parts:[{text:"synthetic reply"}]}}],usageMetadata:{totalTokenCount:37}});
+      });
+      assert.equal(primary.usage.openai.day.requests,1);
+      assert.equal(sibling.usage,undefined,"second key must not be charged or called");
+      assert.equal(calls.length,automatic?2:1);
+      assert.equal(fallback.attempts.length,automatic?2:1);
+      if(automatic){
+        assert.equal(fallback.reply,"synthetic reply");
+        assert.equal(alternate.usage.gemini.day.requests,1);
+        assert.equal(alternate.usage.gemini.day.tokens,37);
+        assert.equal(alternate.usage.gemini.day.measured,1);
+        assert.ok(primary.usage.openai.blockedUntil>Date.now());
+        assert.equal(commits,4);
+      } else {
+        assert.equal(fallback.reply,undefined);
+        assert.ok(fallback.error);
+        assert.equal(alternate.usage,undefined);
+        assert.equal(commits,1);
+      }
+    }
+  }
+  // If another writer changes the branch after the tree and commit objects
+  // were prepared, no ref update may be attempted.
+  let headChecks=0, refUpdates=0;
+  const race=async(url,opts)=>{
+    if(url.includes("/git/ref/heads/agent/test")){
+      headChecks++;
+      return response({object:{sha:headChecks===1?A:E}});
+    }
+    if(url.endsWith("/git/commits/"+A))return response({tree:{sha:C}});
+    if(url.endsWith("/git/trees/"+C+"?recursive=1"))return response({tree:[{path:valid.path,sha:B,type:"blob",mode:"100644"}]});
+    if(url.endsWith("/git/trees"))return response({sha:D},201);
+    if(url.endsWith("/git/commits"))return response({sha:"3".repeat(40)},201);
+    if(url.includes("/git/refs/heads/")){refUpdates++;throw Error("unexpected ref update");}
+    throw Error("Unexpected mock endpoint");
+  };
+  await assert.rejects(executeAgentTool(store,valid,commit,race),/Dal değişti/);
+  assert.equal(headChecks,2);
+  assert.equal(refUpdates,0);
+  // Drive metadata must be checked before accessing an unsupported file,
+  // and streamed text must be limited by actual byte count.
+  for(const fixture of [
+    {mimeType:"application/octet-stream",size:"8",expected:/küçük metin/,stream:false},
+    {mimeType:"text/plain",size:"10",expected:/12 KB sınırını/,stream:true},
+  ]){
+    let metadata=0, media=0;
+    const request=async(url,opts)=>{
+      assert.equal(opts.redirect,"error");
+      if(url.includes("?fields=")){
+        metadata++;
+        return response({id:"abcde",name:"Synthetic",mimeType:fixture.mimeType,size:fixture.size,trashed:false});
+      }
+      assert.ok(fixture.stream,"unsupported file must not be downloaded");
+      assert.match(url,/alt=media$/);
+      media++;
+      return new Response("x".repeat(12001));
+    };
+    await assert.rejects(executeAgentTool(store,{tool:"drive_read",profile,id:"abcde"},commit,request),fixture.expected);
+    assert.equal(metadata,1);
+    assert.equal(media,fixture.stream?1:0);
+  }
+  console.log("Stell Agent tools: concurrent branch change stopped before ref update, Drive media type and byte limit passed");
+  console.log("Stell Agent routing: 6 mock auth/model failures (automatic and manual), pre-call reservation and no same-provider rotation passed");
   console.log("Stell Agent backend: mocked inventory, branch, commit with non-force update, draft PR, stale ref, protected main, Drive metadata, provider fallback passed");
 })().catch(e=>{console.error(e);process.exitCode=1;});
