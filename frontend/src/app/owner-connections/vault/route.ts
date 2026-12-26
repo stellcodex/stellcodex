@@ -802,7 +802,7 @@ export async function POST(req: Request) {
           },
           write,
         );
-        if (id && action === "automatic" && result.reply) {
+        if (id && result.reply) {
           const last = z
             .object({
               role: z.literal("user"),

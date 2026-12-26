@@ -1,3 +1,4 @@
+import { contextFor } from "../components/admin/UnifiedChat";
 import { machine, shellInput } from "../server/stellShell";
 import {vaultChecks} from "./vaultChecks";
 import { connect, input as connectionInput } from "../server/ownerConnections";
@@ -773,6 +774,19 @@ const checks: Array<[string, () => void | Promise<void>]> = [
   assert.equal(useSharesSource.includes("slice(0, 50)"), false);
   }],
 ];
+
+checks.push(["shared chat carries five complete turns across model changes", () => {
+  const turns = Array.from({length: 12}, (_,i) => ({
+    role: i % 2 ? "assistant" as const : "user" as const,
+    label: "internal route", content: String(i),
+  }));
+  const messages = contextFor(turns, "next");
+  assert.equal(messages.length, 11);
+  assert.deepEqual(messages[0], {role:"user",content:"2"});
+  assert.deepEqual(messages.at(-1), {role:"user",content:"next"});
+  turns[11].content = "x".repeat(32001);
+  assert.equal(contextFor(turns,"next").length,1);
+}]);
 
 async function main() {
   let failures = 0;
