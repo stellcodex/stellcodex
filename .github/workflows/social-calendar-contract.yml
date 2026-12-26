@@ -1,0 +1,35 @@
+name: social-calendar-contract
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/social-calendar-contract.yml'
+      - 'frontend/package.json'
+      - 'frontend/package-lock.json'
+      - 'frontend/tsconfig*.json'
+      - 'frontend/scripts/test-social-calendar.cjs'
+      - 'frontend/src/components/admin/SocialCalendar.tsx'
+      - 'frontend/src/lib/admin/social.ts'
+
+jobs:
+  social-calendar-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install test dependencies
+        run: npm ci --ignore-scripts
+      - name: Test Istanbul calendar month boundary
+        run: node scripts/test-social-calendar.cjs
