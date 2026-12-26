@@ -1,4 +1,4 @@
-import { contextFor } from "../components/admin/UnifiedChat";
+import { contextFor, intent } from "../components/admin/UnifiedChat";
 import { machine, shellInput } from "../server/stellShell";
 import {vaultChecks} from "./vaultChecks";
 import { connect, input as connectionInput } from "../server/ownerConnections";
@@ -786,6 +786,25 @@ checks.push(["shared chat carries five complete turns across model changes", () 
   assert.deepEqual(messages.at(-1), {role:"user",content:"next"});
   turns[11].content = "x".repeat(32001);
   assert.equal(contextFor(turns,"next").length,1);
+}]);
+
+checks.push(["chat routes creation prompts and respects manual mode", () => {
+  assert.equal(intent("Bir web sitesi oluştur"),"site");
+  assert.equal(intent("Şirket logosu tasarla"),"draw");
+  assert.equal(intent("Resim oluştur","chat"),"chat");
+  assert.equal(intent("/dosya hatayı düzelt"),"file");
+  assert.equal(intent("/ajan test"),"agent");
+}]);
+checks.push(["Codex uses Responses API with storage disabled",async()=>{
+  const messages=[{role:"user" as const,content:"merhaba"}];
+  const r=await connect({action:"chat",service:"openai",key:"fake-key-test",model:"gpt-5.3-codex",messages},async(url,opt)=>{
+    assert.equal(String(url),"https://api.openai.com/v1/responses");
+    const body=JSON.parse(String(opt.body));
+    assert.equal(body.store,false);
+    assert.deepEqual(body.input,messages);
+    return Response.json({status:"completed",output:[{type:"message",content:[{type:"output_text",text:"ok"}]}]});
+  });
+  assert.equal(r.reply,"ok");
 }]);
 
 async function main() {
