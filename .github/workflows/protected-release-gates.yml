@@ -92,3 +92,9 @@ jobs:
 
       - name: Build frontend
         run: npm run build
+
+      - name: Test AI balance and economy routing (isolated)
+        run: node scripts/test-ai-routing.cjs
+
+      - name: Test AI provider tools (isolated)
+        run: node scripts/test-ai-tools.cjs
