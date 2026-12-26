@@ -2,9 +2,14 @@ import { handleCallback } from "@vercel/queue";
 import { put } from "@vercel/blob";
 import { authorize, ready } from "@/server/socialRuntime";
 import { tick } from "@/server/socialWorker";
+import { authorizedManagementJob, runManagement } from "@/server/stellManagement";
 export const maxDuration = 60;
-const callback = handleCallback<{ id: string; ticket: string }>(
+const callback = handleCallback<{ id: string; ticket: string; slot?:number }>(
   async (message) => {
+    if(message?.id==="management"){
+      if(authorizedManagementJob(message.slot,message.ticket))await runManagement(message.slot);
+      return;
+    }
     if (
       !ready() ||
       !message ||

@@ -57,6 +57,8 @@ import { capabilities, executeAgentTool, AgentToolError, assertNoVaultSecrets } 
 import { conversationInstructions, conversationTask, parseConversationReply } from "@/lib/admin/stellConversation";
 import { state as memoryState, editMemory, saveNote, feedback, memoryView, memoryContext, recordTool } from "@/server/stellMemory";
 import { detectTask } from "@/lib/admin/routing";
+import { managementContext } from "@/server/stellManagement";
+import { reportContext } from "@/lib/admin/managementCore";
 import { agentPrompt, parseAgentPlan, validateAction, type AgentReceipt } from "@/lib/admin/agentProtocol";
 export const maxDuration = 60;
 const schema = z
@@ -798,7 +800,8 @@ export async function POST(req: Request) {
         const { agentGoal, agentTrace, task } = parsed.data;
         if (!agentGoal || (!parsed.data.agentLocal && !task && (!service || !model))) return fail("Ajan görevi veya model seçimi eksik.", 422);
         const learnedTask=task??detectTask(agentGoal);
-        const learnedContext=safeMemoryContext(learnedTask,true);
+        const supervision=await bounded(3000,()=>managementContext(String(owner))).catch(()=>reportContext([]));
+        const learnedContext=safeMemoryContext(learnedTask,true)+"\n"+supervision;
         const budget=parsed.data.agentLocal?7800:28000;
         const prompt = agentPrompt(agentGoal, (agentTrace ?? []) as AgentReceipt[], capabilities(store), budget-learnedContext.length) + learnedContext;
         try { assertNoVaultSecrets(store,prompt); } catch(error) { return fail(error instanceof AgentToolError ? error.message : "Güvenli bağlam oluşturulamadı.",422); }
@@ -892,6 +895,7 @@ export async function POST(req: Request) {
         const inventory=conversational?capabilities(store):undefined;
         const instructions=inventory?conversationInstructions({models:[...new Set(inventory.models.map(m=>m.service+" / "+m.model.slice(0,80)))].slice(0,12),tools:[...new Set([...inventory.infrastructure,...inventory.accounts.flatMap(a=>a.networks),"Shell","Studio","Yönetim"]) ]}):undefined;
         const remembered=useMemory?safeMemoryContext(classified??"general"):"";
+        const systemMap=conversational?reportContext([]).split("\n")[0]:"";
         const routed = await routeChat(
           store,
           vault,
@@ -902,7 +906,7 @@ export async function POST(req: Request) {
             service,
             model,
             messages,
-            system:instructions?instructions+remembered:remembered||undefined,
+            system:instructions?instructions+remembered+"\n"+systemMap:remembered||undefined,
             experienceTask:useMemory?(classified??"general"):undefined,
           },
           write,

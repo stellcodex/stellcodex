@@ -31,6 +31,27 @@ editMemory(owner).enabled=false;assert.equal(memoryContext(owner,"code",true),""
 editMemory(owner).enabled=true;assert.equal(memoryView(owner).experienceCount,4);
 assert.equal(memoryView(owner,Date.now()+31*86400000).experienceCount,0);
 assert.equal(memoryView(owner,Date.now()+31*86400000).notes.length,2);
+const {ownerSignals,makeReport,reportContext,slotOf,INTERVAL}=require("../src/lib/admin/managementCore.ts");
+const now=Date.now();
+const missing=ownerSignals(undefined,undefined,undefined,undefined);
+assert.ok(missing.every(s=>s.state==="unknown"));
+const signals=ownerSignals({api:"ok",db:"fail",redis:"ok",rq:"ok",worker:"standby",step_pool:"ok"},{cpu:30,memory:[18,30],disk:[82,100]},{queues:[{queued_count:2,failed_count:1}]},{platform:"STELL.AI",mode:"ACTIVE",modules:["Planning"]});
+assert.equal(signals.find(s=>s.id==="worker").state,"ok");
+assert.equal(signals.find(s=>s.id==="disk").state,"warning");
+assert.equal(signals.find(s=>s.id==="queues").state,"warning");
+assert.equal(signals.find(s=>s.id==="stell-runtime").state,"ok");
+const ownerReport=makeReport("owner",signals,undefined,now);
+assert.equal(ownerReport.findings.find(f=>f.id==="db").severity,"critical");
+assert.match(reportContext([ownerReport],now),/db=critical/);
+assert.doesNotMatch(reportContext([ownerReport],now+3*INTERVAL),/db=critical/);
+const down=[{id:"api",label:"API",state:"failed",value:"HTTP 503"}];
+const first=makeReport("public",down,undefined,now);
+assert.equal(first.findings[0].severity,"warning");
+const next=makeReport("public",down,first,now+INTERVAL);
+assert.equal(next.findings[0].severity,"critical");
+const recovery=makeReport("public",[{...down[0],state:"ok",value:"HTTP 200"}],next,now+2*INTERVAL);
+assert.deepEqual(recovery.resolved,["API"]);assert.equal(recovery.findings.length,0);
+assert.equal(recovery.slot,slotOf(now+2*INTERVAL));
 const A="a".repeat(40), B="b".repeat(40), C="c".repeat(40), profile="d".repeat(32);
 const valid={tool:"github_commit",branch:"agent/test",head:A,path:"frontend/src/file.ts",blob:B,content:"export const x=1;",message:"Test change"};
 assert.deepEqual(validateAction(valid),valid);
@@ -58,6 +79,19 @@ assert.match(agentPrompt("GitHub incele",[{tool:"github_repo",ok:true,detail:"ve
 assert.match(agentPrompt("GitHub incele",[],caps),/gerçek işlem sonuçları/);
 console.log("Stell Agent protocol: passed (validation, protected paths, JSON, intent, capability context)");
 if(full) (async()=>{
+  const {publicSignals,authorizedManagementCron,authorizedManagementJob}=require("../src/server/stellManagement.ts");
+  const checks=await publicSignals(async(url,opts)=>{
+    assert.equal(opts.redirect,"error");assert.equal(opts.cache,"no-store");
+    assert.equal(opts.headers.cookie,undefined);
+    if(url==="https://stellcodex.com/"){assert.equal(opts.method,"HEAD");return new Response(null,{status:200});}
+    assert.equal(url,"https://stellcodex.com/api/v1/health");return Response.json({status:"ok",secret:"never copied"});
+  });
+  assert.ok(checks.every(s=>s.state==="ok"));assert.doesNotMatch(JSON.stringify(checks),/never copied/);
+  const invalid=await publicSignals(async()=>Response.json({wrong:"ok"}));
+  assert.equal(invalid[1].state,"unknown");
+  assert.equal(authorizedManagementJob(slotOf(),"wrong"),false);
+  assert.equal(authorizedManagementCron(new Request("https://stellcodex.com")),false);
+  console.log("Stell management: evidence rules, stale reports, recovery, fixed public probes and unsigned job rejection passed");
   const {executeAgentTool,capabilities,assertNoVaultSecrets}=require("../src/server/stellAgent.ts");
   const {routeChat,rank}=require("../src/server/usageRouting.ts");
   const store={integrations:{github:{token:"fake-github-test",status:{label:"test",at:1}}},profiles:[{id:profile,label:"test",keys:{openai:"fake-openai-test",gemini:"fake-gemini-test",qwen:"fake-qwen-test"},social:{drive:{label:"test",token:"fake-drive-test",expires:Date.now()+3600000}}}]};
