@@ -80,11 +80,17 @@ export function Artifact({
 }
 export function Checks({
   routes,
+  vaultReady,
+  checking,
+  registeredCount,
   call,
   disabled,
   setBusy,
 }: {
   routes: Entry[];
+  vaultReady: boolean;
+  checking: boolean;
+  registeredCount: number;
   call: (body: object) => Promise<any>;
   disabled: boolean;
   setBusy: (busy: boolean) => void;
@@ -95,6 +101,7 @@ export function Checks({
   async function test() {
     if (
       disabled ||
+      !vaultReady ||
       running ||
       !confirm(
         "Kayıtlı her hesap ve model için kısa bir ücretli istek, otomatik seçim, AWS ve geçici terminal testleri çalışacak. Sohbet ve dosyalar gönderilmez. Devam edilsin mi?",
@@ -186,13 +193,13 @@ export function Checks({
   return (
     <details className="my-2">
       <summary className="cursor-pointer font-medium text-blue-700">
-        Bağlantı testi · {routes.length} kayıtlı model
+        Bağlantı testi · {checking ? "Kasa kontrol ediliyor" : vaultReady ? `${registeredCount} kayıtlı model${routes.length > registeredCount ? ` · ${routes.length - registeredCount} ek seçenek` : ""}` : "Kasa etkin değil"}
       </summary>
       <p className="py-2 text-xs">
         Her hesabın ayarlı modeli tek tek denenir. Kota ve ücret uygulanır.
         Üretim dosyaları kullanılmaz.
       </p>
-      <button className={btn} disabled={disabled || running} onClick={test}>
+      <button className={btn} disabled={disabled || running || !vaultReady} onClick={test}>
         Gerçek API testi
       </button>
       {running && (

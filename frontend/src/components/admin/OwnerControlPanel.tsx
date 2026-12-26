@@ -10,6 +10,7 @@ import { getAdminHealth, getAdminQueues, getAdminFailedJobs, getAdminUsers, getA
 const StellShell = dynamic(() => import("./StellShell"), { ssr: false });
 import ServerResources from "./ServerResources";
 import Connections from "./Connections";
+import type { VaultSession } from "./ConnectionVault";
 const Studio = dynamic(() => import("./Studio"), { ssr: false });
 const sections = ["Ana sayfa","Stell AI","StellSosyal","CAD ve onaylar","Stell Studio","StellShell","API ve bağlantılar","Hesaplar ve maliyet","Kullanıcılar ve erişim","Raporlar ve geçmiş"] as const;
 type Section = typeof sections[number];
@@ -44,7 +45,8 @@ function Entries({ rows, empty = "Bu sorgudan kayıt dönmedi." }: { rows?: Arra
     </div>}</>;
 }
 export function OwnerControlPanel({ ownerLabel,ownerId }: { ownerLabel: string;ownerId:string }) {
-  const chat=useConversation();
+  const [vaultSession,setVaultSession]=React.useState<VaultSession | null>();
+  const chat=useConversation(vaultSession);
   const [draft,prepare]=React.useState<ToolDraft>();
   const [advanced, setAdvanced] = React.useState(false);
   function launch(d:ToolDraft){
@@ -138,7 +140,7 @@ export function OwnerControlPanel({ ownerLabel,ownerId }: { ownerLabel: string;o
       </nav>}
       <div hidden={!(["Stell AI","Stell Studio","StellShell"].includes(active))}>
         <div className={active==="Stell AI"?"mx-auto max-w-4xl":"grid items-start gap-3 xl:grid-cols-[minmax(320px,0.8fr)_minmax(0,1.6fr)]"}>
-          <div hidden={advanced} className="min-w-0 xl:sticky xl:top-2"><UnifiedChat chat={chat} launch={launch} tools={()=>{navigate("Stell AI");setAdvanced(true)}}/></div>
+          <div hidden={advanced} className="min-w-0 xl:sticky xl:top-2"><UnifiedChat chat={chat} launch={launch} openVault={()=>navigate("API ve bağlantılar")} tools={()=>{navigate("Stell AI");setAdvanced(true)}}/></div>
           {visited&&<div className="min-w-0 overflow-auto" hidden={active!=="Stell Studio"}><Studio ownerId={ownerId} draft={draft} chat={chat} review={review}/></div>}
           <div className="min-w-0 overflow-auto" hidden={active!=="StellShell"}><StellShell key={ownerId} draft={draft} review={review}/></div>
         </div>
@@ -150,7 +152,7 @@ export function OwnerControlPanel({ ownerLabel,ownerId }: { ownerLabel: string;o
         </Panel>
 
       </div>}
-      <div hidden={active!=="StellSosyal"&&active!=="API ve bağlantılar"&&(active!=="Stell AI"||!advanced)&&active!=="Hesaplar ve maliyet"}>{showConnections&&<Connections manage={()=>navigate("API ve bağlantılar")} aiMode={active==="Stell AI"} socialMode={active==="StellSosyal"} key={ownerId} accounts={active==="Hesaplar ve maliyet"}/>}</div>
+      <div hidden={active!=="StellSosyal"&&active!=="API ve bağlantılar"&&(active!=="Stell AI"||!advanced)&&active!=="Hesaplar ve maliyet"}>{showConnections&&<Connections onSession={setVaultSession} manage={()=>navigate("API ve bağlantılar")} aiMode={active==="Stell AI"} socialMode={active==="StellSosyal"} key={ownerId} accounts={active==="Hesaplar ve maliyet"}/>}</div>
       {active==="CAD ve onaylar" && <Panel title="Bekleyen onaylar (son 200 kayıt)">
         {data.approvals===undefined?<Unknown/>:data.approvals.length===0?<p>Bekleyen onay bulunmadı.</p>:<ul className="max-h-64 overflow-auto divide-y">{data.approvals.map(a=><li key={a.id} className="space-y-2 py-3"><p className="break-words font-semibold">{a.filename||a.id}</p><p className="text-sm">{a.state_label} · {(a.risk_flags||[]).join(", ")||"Risk bayrağı bildirilmedi"}</p><div className="flex flex-wrap gap-2"><button className={button} onClick={()=>{setDecision({id:a.id,label:a.filename||a.id,action:"approve"});setReason("");}} type="button">Onayı incele</button><button className={linkStyle} type="button" onClick={()=>{setDecision({id:a.id,label:a.filename||a.id,action:"reject"});setReason("");}}>Reddetmeyi incele</button></div></li>)}</ul>}
         {decision&&<form className="mt-4 grid gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4" onSubmit={applyDecision}><p className="font-semibold">{decision.label} — {decision.action==="approve"?"Onayla":"Reddet"}</p><label htmlFor="owner-reason">İşlem gerekçesi</label><textarea className="rounded border p-2" id="owner-reason" maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} required/><div className="flex flex-wrap gap-2"><button className={button} disabled={deciding||!reason.trim()} type="submit">Kararı gönder</button><button type="button" className={linkStyle} disabled={deciding} onClick={()=>{setDecision(null);setDecisionError("");}}>Vazgeç</button></div>{decisionError&&<p role="alert">{decisionError}</p>}</form>}
