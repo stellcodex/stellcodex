@@ -65,15 +65,18 @@ export default function AgentPanel({goal,target,ready,think,execute,launch,onBus
   const [pending,setPending]=useState<AgentReceipt>();
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
+  const [task,setTask]=useState(goal);
+  const [clarification,setClarification]=useState("");
+  const [dialogue,setDialogue]=useState<{question:string;reply:string}[]>([]);
   const running=useRef(false), alive=useRef(true), started=useRef(false);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
   function setWorking(value:boolean) { running.current=value;setBusy(value);onBusy(value); }
-  async function planNext(next:AgentReceipt[]) {
+  async function planNext(next:AgentReceipt[], nextGoal=task) {
     if(running.current || !ready)return;
     if(next.length>=12){setError("Bu görev için 12 adım sınırına ulaşıldı. Yeni görevle devam edin.");return;}
     setWorking(true);setError("");setPlan(undefined);
     try {
-      const result=await think(goal,next.slice(-4));
+      const result=await think(nextGoal,next.slice(-4));
       if(!alive.current)return;
       setPlan(result.plan);setAttempts(result.attempts??[]);
     } catch(e) { if(alive.current)setError(e instanceof Error?e.message:"Plan alınamadı."); }
@@ -107,7 +110,7 @@ export default function AgentPanel({goal,target,ready,think,execute,launch,onBus
   }
   return <section className="my-3 space-y-3 rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="font-bold text-blue-950">Stell Agent Engine</h3>
+      <h3 className="font-bold text-blue-950">Stell AI · Görev yardımcısı</h3>
       <button type="button" className={btn} disabled={busy} onClick={close}>Görevi kapat</button>
     </div>
     <p className="whitespace-pre-wrap break-words font-medium">{goal}</p>
@@ -120,7 +123,8 @@ export default function AgentPanel({goal,target,ready,think,execute,launch,onBus
       <summary className="cursor-pointer font-medium">{i+1}. {toolLabels[r.tool]} · {r.ok?"İşlem doğrulandı":"İşlem başarısız / doğrulanamadı"}</summary>
       <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap break-all text-xs">{r.detail}</pre>
     </details>)}
-    {plan&&"answer" in plan&&<div className="rounded-lg bg-white p-3"><p className="font-semibold text-slate-700">Model yanıtı</p><p className="whitespace-pre-wrap break-words">{plan.answer}</p><p className="mt-2 text-xs text-slate-500">Gerçek işlem kanıtı yukarıdaki araç kayıtlarıdır.</p></div>}
+    {dialogue.map((d,i)=><div key={i} className="space-y-1 rounded-lg bg-white p-2 text-sm"><p className="whitespace-pre-wrap break-words"><strong>Stell AI:</strong> {d.question}</p><p className="whitespace-pre-wrap break-words"><strong>Siz:</strong> {d.reply}</p></div>)}
+    {plan&&"answer" in plan&&<div className="rounded-lg bg-white p-3"><p className="font-semibold text-slate-700">Stell AI yanıtı</p><p className="whitespace-pre-wrap break-words">{plan.answer}</p><p className="mt-2 text-xs text-slate-500">Gerçek işlem kanıtı yukarıdaki araç kayıtlarıdır.</p></div>}
     {plan&&"action" in plan&&<div className="space-y-2 rounded-lg bg-white p-3">
       <p className="font-semibold">{toolLabels[plan.action.tool]}</p>
       <p className="break-words">{plan.reason}</p>
@@ -134,6 +138,10 @@ export default function AgentPanel({goal,target,ready,think,execute,launch,onBus
       }}>Sonucu modele gönder ve devam et</button>
       <button type="button" className={btn} onClick={()=>setPending(undefined)}>Sonucu paylaşma</button>
     </div>}
+    {!busy&&!pending&&ready&&plan&&"answer" in plan&&<form className="space-y-2" onSubmit={e=>{e.preventDefault();const answer=clarification.trim();if(!answer)return;const next=task+"\nStell AI: "+plan.answer.slice(0,400)+"\nKullanıcı: "+answer;if(next.length>4000){setError("Görev bağlamı 4000 karaktere ulaştı. Yeni görev açın.");return;}setDialogue(old=>[...old,{question:plan.answer,reply:answer}]);setTask(next);setClarification("");void planNext(trace,next);}}>
+      {!!plan.suggestions?.length&&<div className="flex flex-wrap gap-2">{plan.suggestions.map(s=><button className={btn} key={s} type="button" onClick={()=>setClarification(s)}>{s}</button>)}</div>}
+      <textarea aria-label="Ajanla devam et" className="w-full rounded-lg border border-slate-300 bg-white p-2" rows={2} maxLength={600} value={clarification} onChange={e=>setClarification(e.target.value)} placeholder="Yanıtla veya yeni bir adım iste…"/><button className={primary} type="submit" disabled={!clarification.trim()}>Göreve devam et</button>
+    </form>}
     {!busy&&!plan&&!pending&&ready&&<button type="button" className={btn} onClick={()=>void planNext(trace)}>Planla / yeniden planla</button>}
   </section>;
 }

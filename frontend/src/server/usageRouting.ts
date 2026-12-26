@@ -5,9 +5,9 @@ import { connect, input } from "./ownerConnections";
 
 // Editable preferences take precedence over these starting suggestions.
 const order: Record<Task, Service[]> = {
-  general: ["openai", "gemini", "anthropic", "qwen"],
-  code: ["anthropic", "openai", "deepseek", "qwen"],
-  analysis: ["openai", "deepseek", "gemini", "anthropic"],
+  general: ["openai", "gemini", "qwen", "anthropic", "mistral", "deepseek", "groq", "openrouter", "xai"],
+  code: ["anthropic", "openai", "deepseek", "qwen", "gemini", "mistral", "openrouter", "groq", "xai"],
+  analysis: ["openai", "deepseek", "gemini", "anthropic", "qwen", "mistral", "openrouter", "xai", "groq"],
   writing: ["anthropic", "openai", "mistral", "qwen"],
   social: ["openai", "anthropic", "xai", "gemini"],
   fast: ["groq", "gemini", "mistral", "qwen"],
@@ -83,6 +83,7 @@ export async function routeChat(
     service?: Service;
     model?: string;
     messages?: unknown[];
+    system?: string;
   },
   commit: () => Promise<unknown>,
   request = fetch,
@@ -121,6 +122,7 @@ export async function routeChat(
       service: e.service,
       key: p.keys[e.service],
       messages: options.messages,
+      system: options.system,
       model,
     });
     if (!payload.success) return { error: "Model veya mesaj geçersiz." };
