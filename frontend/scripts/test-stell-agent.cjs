@@ -1,6 +1,9 @@
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const full = !process.argv.includes("--protocol-only");
+// Run the encrypted HTTP fixture in its own process so Blob/auth mocks never
+// affect the agent's isolated routing tests.
+if (full) require("node:child_process").execFileSync(process.execPath, [path.join(__dirname,"test-stell-memory-http.cjs")], {stdio:"inherit",timeout:120000});
 if (full || !process.features.typescript) {
   process.env.TS_NODE_PROJECT = "tsconfig.test.json";
   require("ts-node/register/transpile-only");
