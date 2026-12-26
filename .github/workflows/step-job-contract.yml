@@ -1,0 +1,26 @@
+name: STEP job contract
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'backend/app/services/step_jobs.py'
+      - 'backend/app/services/preview_pool.py'
+      - 'backend/app/services/cad_objects.py'
+      - 'backend/app/services/file_versions.py'
+      - 'backend/app/api/v1/routes/files.py'
+      - 'backend/app/startup.py'
+      - 'backend/tests/test_step_jobs_contract.py'
+      - '.github/workflows/step-job-contract.yml'
+
+jobs:
+  offline-step-job-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test lifecycle with mocked storage and worker
+        run: python -m unittest discover -s backend/tests -p test_step_jobs_contract.py -v
