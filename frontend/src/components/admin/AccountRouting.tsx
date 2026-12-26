@@ -58,9 +58,11 @@ function Usage({ entry }: { entry: Entry }) {
 }
 export default function AccountRouting({
   client,
+  paused = false,
   accounts = false,
 }: {
   client: VaultClient;
+  paused?: boolean;
   accounts?: boolean;
 }) {
   const { routes = [], identities = [] } = client.info;
@@ -120,6 +122,7 @@ export default function AccountRouting({
     }
   }
   useEffect(() => {
+    if (paused) return;
     let last = 0;
     const check = () => {
       if (
@@ -140,7 +143,7 @@ export default function AccountRouting({
       clearInterval(timer);
       document.removeEventListener("visibilitychange", check);
     };
-  }, []);
+  }, [paused]);
   function report() {
     const rows = routes.map(({ label, service, policy, meter }) => ({
       label,
