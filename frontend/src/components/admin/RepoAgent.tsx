@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { unzipSync } from "fflate";
 import { createTwoFilesPatch } from "diff";
-import { runStudioCommand, sendOwnerStellMessage } from "@/lib/api/admin";
+import { runStudioCommand } from "@/lib/api/admin";
 import type { Doc } from "./studioGit";
 
 type Docs = Record<string, Doc>;
@@ -22,10 +22,14 @@ function safe(path: string) {
   );
 }
 export function RepoAgent({
+  chat,
+  draft,
   docs,
   sha,
   apply,
 }: {
+  draft?: import("./UnifiedChat").ToolDraft;
+  chat: ReturnType<typeof import("./UnifiedChat").useConversation>;
   docs: Docs;
   sha: string;
   apply: (d: Docs) => void;
@@ -33,6 +37,9 @@ export function RepoAgent({
   const [index, setIndex] = useState<Map<string, string>>();
   const [query, search] = useState("");
   const [task, ask] = useState("");
+  useEffect(() => {
+    if (draft?.tool === "repo" && draft.text) ask(draft.text);
+  }, [draft]);
   const [test, command] = useState("");
   const [paths, choose] = useState<string[]>([]);
   const [message, report] = useState("");
@@ -106,7 +113,9 @@ export function RepoAgent({
   async function generate() {
     if (
       !confirm(
-        "Seçili dosyaların içeriği veya ilgili bölümleri AWS Qwen’e gönderilsin ve test komutu izole kopyada çalıştırılsın mı?",
+        "Seçili dosyaların içeriği veya ilgili bölümleri sohbete eklenip " +
+          chat.target +
+          " üzerinden gönderilsin ve test komutu izole kopyada çalıştırılsın mı?",
       )
     )
       return;
@@ -159,7 +168,7 @@ export function RepoAgent({
           path +
             " bağlamı 8000 karakteri aştı. Daha kısa bir görev veya bölüm seçin.",
         );
-      const { reply } = await sendOwnerStellMessage(prompt);
+      const { reply } = await chat.studioSend(prompt);
       const blocks = [...reply.matchAll(/^`{3}[^\n]*\n([\s\S]*?)^`{3}\s*$/gm)];
       if (blocks.length !== 1 || !blocks[0][1].trim())
         throw Error(
@@ -187,8 +196,9 @@ export function RepoAgent({
   return (
     <div className="space-y-3">
       <p>
-        GitHub sürümü ve açık dosyalar birlikte aranır. Seçili dosyalar AWS
-        Qwen’e gönderilir. Büyük dosyalarda ilk eşleşmenin çevresi düzenlenir.
+        GitHub sürümü ve açık dosyalar birlikte aranır. Seçili dosyalar sohbet
+        üzerinden {chat.target} seçimiyle işlenir. Büyük dosyalarda ilk
+        eşleşmenin çevresi düzenlenir.
       </p>
       <button className={btn} disabled={!sha || busy} onClick={() => job(scan)}>
         {sha

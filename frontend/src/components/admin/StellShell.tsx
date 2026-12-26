@@ -24,7 +24,16 @@ function download(blob: Blob, name: string) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
-export default function StellShell() {
+export default function StellShell({
+  draft,
+  review,
+}: {
+  draft?: import("./UnifiedChat").ToolDraft;
+  review: (text: string) => void;
+}) {
+  useEffect(() => {
+    if (draft?.tool === "shell" && draft.text) edit(draft.text);
+  }, [draft]);
   const [session, setSession] = useState("");
   const [expires, setExpiry] = useState(0);
   const [seconds, tick] = useState(0);
@@ -214,6 +223,12 @@ export default function StellShell() {
                   {e.cwd} $ {e.command}
                 </button>
                 <pre className="whitespace-pre-wrap break-all">{e.output}</pre>
+                <button
+                  className={btn}
+                  onClick={() => review(e.command + "\n" + e.output)}
+                >
+                  Sohbet taslağına ekle
+                </button>
                 <span className={e.code ? "text-red-300" : "text-slate-400"}>
                   Çıkış {e.code}
                 </span>
