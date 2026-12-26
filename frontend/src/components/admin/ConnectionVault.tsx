@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState, useEffect, type ReactNode } from "react";
+import { useRef, useState, useEffect, useMemo, type ReactNode } from "react";
 import type { Service } from "@/lib/admin/connections";
 import type { PageInfo } from "@/server/connectionVault";
 import { readNotice } from "@/lib/admin/socialHealth";
@@ -96,6 +96,13 @@ export type VaultClient = {
     Summary & { models: string[]; reply: string; url: string; state: string }
   >;
 };
+export type VaultSession = {
+  profile: string;
+  generation?: string;
+  routes: Entry[];
+  threads?: Summary["threads"];
+  call: VaultClient["call"];
+};
 const field = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2";
 const primary =
   "rounded-lg bg-blue-700 px-4 py-2 text-white disabled:opacity-50";
@@ -134,12 +141,13 @@ export default function ConnectionVault({
   children,
   accounts = false,
   socialMode = false,
-  aiMode, manage,
+  aiMode, manage, onSession,
 }: {
   accounts?: boolean;
   socialMode?: boolean;
   aiMode: boolean;
   manage: () => void;
+  onSession?: (session: VaultSession | null) => void;
   children: (client?: VaultClient) => ReactNode;
 }) {
   const [services, showServices] = useState(false);
@@ -221,6 +229,8 @@ export default function ConnectionVault({
     }
   }
   function lock() {
+    sessionEpoch.current++;
+    onSession?.(null);
     set(undefined);
     setPassword("");
     confirmPassword("");
@@ -254,8 +264,16 @@ export default function ConnectionVault({
     }
   }
   const queue = useRef<Promise<unknown>>(Promise.resolve());
-  const client: VaultClient = info
-    ? {
+  const sessionEpoch = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const client = useMemo<VaultClient | undefined>(() => {
+    if (!info) return undefined;
+    const epoch = sessionEpoch.current;
+    return {
         info,
         call: async (data) => {
           const notice = readNotice(data);
@@ -267,30 +285,50 @@ export default function ConnectionVault({
             )
           )
             throw Error("İşlem iptal edildi.");
-          const work = queue.current.then(() =>
-            post({
+          const work = queue.current.then(() => {
+            if (!mounted.current || epoch !== sessionEpoch.current) throw Error("Kasa oturumu kapandı.");
+            return post({
               profile: info.profile,
               ...data,
               readApproved: notice ? true : undefined,
               generation: generation || undefined,
               password: password || undefined,
-            }),
-          );
+            });
+          });
           queue.current = work.then(
             () => undefined,
             () => undefined,
           );
           const result = await work;
-          if (result.saved)
-            set((old) => (old?.profile === info.profile ? result : old));
+          if (!mounted.current || epoch !== sessionEpoch.current) throw Error("Kasa oturumu kapandı.");
+          if (Array.isArray(result.saved) && Array.isArray(result.routes))
+            set((old) => {
+              if (!old || old.profile !== info.profile) return old;
+              // A chat may target another profile; do not switch the selected account.
+              if (result.profile !== old.profile && ["chat", "automatic", "tool"].includes(String(data.action)))
+                return { ...old, routes: result.routes, threads: result.threads };
+              return result;
+            });
           if (result.error)
             throw Error(
               result.error + " " + (result.attempts ?? []).join(" → "),
             );
           return result;
         },
-      }
-    : undefined;
+      };
+  }, [info, generation, password]);
+  useEffect(() => {
+    if (client) {
+      onSession?.({
+        profile: client.info.profile,
+        generation: generation || undefined,
+        routes: client.info.routes,
+        threads: client.info.threads,
+        call: client.call,
+      });
+    } else if (exists !== undefined || unavailable) onSession?.(null);
+  }, [client, generation, exists, unavailable, onSession]);
+  useEffect(() => () => onSession?.(null), [onSession]);
   return (
     <div className="space-y-4 text-sm">
       <div hidden={!!info && (aiMode||socialMode||accounts) && !error} className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-2">
