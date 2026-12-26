@@ -282,11 +282,75 @@ async function call(scenario, action, code, fields = {}, cookie = true) {
   ).json();
   assert.equal(openedThread.thread.messages[1].content, "answer");
   await call("stale", "automatic", 409, { ...auto, thread, revision: 0 });
-  await call("delete", "deleteThread", 200, { ...fields, thread, revision: 1 });
   assert.equal(reply.routes[0].meter.day.tokens, 42);
   assert(!JSON.stringify(reply).includes("synthetic-"));
   assert((await (await call("limit", "automatic", 200, auto)).json()).error);
   assert.equal(calls, 1);
+
+  // A selected model must continue the same encrypted thread, not start a new one.
+  await call("enable-manual-model", "setPolicy", 200, {
+    ...fields,
+    policy: { ...policy, model: "demo-manual" },
+    target: profile.id,
+    service: "gemini",
+  });
+  const manual = {
+    ...fields,
+    service: "gemini",
+    model: "demo-manual",
+    thread,
+    messages: [
+      { role: "user", content: "test" },
+      { role: "assistant", content: "answer" },
+      { role: "user", content: "continue with selected model" },
+    ],
+  };
+  global.fetch = async (url, opts) => {
+    if (String(url).endsWith("/auth/me")) return authFetch();
+    assert.equal(new URL(url).hostname, "generativelanguage.googleapis.com");
+    assert(String(url).includes("/models/demo-manual:generateContent"));
+    const payload = JSON.parse(opts.body);
+    assert.deepEqual(payload.contents.map(m => m.parts[0].text), [
+      "test", "answer", "continue with selected model",
+    ]);
+    calls++;
+    return Response.json({
+      usageMetadata: { totalTokenCount: 30 },
+      candidates: [{ content: { parts: [{ text: "manual answer" }] } }],
+    });
+  };
+  await call("stale-manual", "chat", 409, { ...manual, revision: 0 });
+  assert.equal(calls, 1);
+  const continued = await (
+    await call("manual-continuation", "chat", 200, { ...manual, revision: 1 })
+  ).json();
+  assert.equal(continued.reply, "manual answer");
+  assert.equal(continued.revision, 2);
+  assert.equal(continued.threads.length, 1);
+  assert.equal(continued.threads[0].id, thread);
+  assert.equal(continued.routes.find(e => e.service === "gemini").meter.day.tokens, 30);
+  assert(!JSON.stringify(continued).includes("synthetic-"));
+  assert.equal(calls, 2);
+  const restoredThread = await (
+    await call("history-after-model-switch", "openThread", 200, { ...fields, thread })
+  ).json();
+  assert.equal(restoredThread.thread.version, 2);
+  assert.deepEqual(restoredThread.thread.messages, [
+    ...manual.messages, { role: "assistant", content: "manual answer" },
+  ]);
+  for (const [key, value] of copies.entries()) {
+    if (key.startsWith("owner-chats/")) {
+      assert(!value.includes("continue with selected model"));
+      assert(!value.includes("manual answer"));
+    }
+  }
+  await call("delete-stale-revision", "deleteThread", 409, { ...fields, thread, revision: 1 });
+  const quota = await (
+    await call("manual-quota", "chat", 200, { ...manual, revision: 2 })
+  ).json();
+  assert(quota.error && !quota.reply);
+  assert.equal(calls, 2);
+  await call("delete", "deleteThread", 200, { ...fields, thread, revision: 2 });
   global.fetch = async (url) =>
     String(url).endsWith("/auth/me")
       ? authFetch()
