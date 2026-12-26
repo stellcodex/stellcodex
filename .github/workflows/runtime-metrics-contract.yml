@@ -1,0 +1,27 @@
+name: runtime-metrics-contract
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/runtime-metrics-contract.yml'
+      - 'backend/app/services/runtime_metrics.py'
+      - 'backend/app/api/v1/routes/admin.py'
+      - 'backend/tests/test_runtime_metrics.py'
+
+jobs:
+  runtime-metrics-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Test runtime metrics without services
+        env:
+          PYTHONPATH: backend
+        run: python -m unittest discover -s backend/tests -p 'test_runtime_metrics.py' -v
