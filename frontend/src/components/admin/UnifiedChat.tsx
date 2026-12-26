@@ -8,6 +8,7 @@ import { Voice } from "./AiWorkbench";
 import type { VaultSession } from "./ConnectionVault";
 import { conversationRoute, requestConversationVault } from "@/lib/admin/conversationRouting";
 import AgentPanel from "./AgentPanel";
+import { StellMemoryPanel, ExperienceFeedback } from "./StellMemoryPanel";
 import { conversationInstructions, conversationTask, parseConversationReply, safeSuggestions, fallbackSuggestions } from "@/lib/admin/stellConversation";
 import { describeCapabilities, parseAgentPlan, isAgentIntent, type AgentAction, type AgentReceipt } from "@/lib/admin/agentProtocol";
 
@@ -18,6 +19,7 @@ type Turn = {
   image?: string;
   sources?: string[];
   suggestions?: string[];
+  experienceId?: string;
 };
 type Thread = { id: string; title: string; version: number };
 type Device = {
@@ -244,6 +246,7 @@ export function useConversation(shared?: VaultSession | null) {
       let reply: string,
         label = target;
       let suggestions: string[] | undefined;
+      let experienceId:string|undefined;
 
       const job = studio ? "code" : intent(text, kind);
       const conversational = !studio && job==="chat" && !file;
@@ -314,7 +317,8 @@ export function useConversation(shared?: VaultSession | null) {
       } else if (local) {
         if (thread)
           throw Error("Arşivdeki sohbete kayıtlı bir hesapla devam edin.");
-        const localPrompt=conversational?conversationInstructions()+"\n\nKullanıcı: "+text:text;
+        const memory=device?await requestVault({...auth,action:"memoryContext",task:studio||["code","site","file"].includes(job)?"code":conversationTask(contextFor(history,text))}):undefined;
+        const localPrompt=conversational?conversationInstructions()+(memory?.context??"")+"\n\nKullanıcı: "+text:memory?.context?memory.context+"\n\nGörev: "+text:text;
         const result = await sendOwnerStellMessage(
           localPrompt,
           studio ? undefined : session.current,
@@ -342,12 +346,14 @@ export function useConversation(shared?: VaultSession | null) {
                 service: chosen!.service,
                 model: chosen!.policy.model,
               }),
+          stellMemory:true,
           ...(conversational?{stellConversation:true}:{}),
           messages: contextFor(history, input),
           ...(id ? { thread: id, revision } : {}),
         });
         if (!data.reply) throw Error("Model yanıt vermedi.");
         reply = data.reply;
+        experienceId=typeof data.experienceId==="string"?data.experienceId:undefined;
         label = "Stell AI · " + tasks[task] + " · " + (data.attempts?.at(-1) || target);
         if(conversational) suggestions=Array.isArray(data.suggestions)?safeSuggestions(data.suggestions):fallbackSuggestions(task);
         if (start !== epoch.current) throw Error("Kasa değişti.");
@@ -364,7 +370,7 @@ export function useConversation(shared?: VaultSession | null) {
       setHistory((h) => [
         ...h,
         { role: "user", content: text },
-        { role: "assistant", label, content: reply, suggestions },
+        { role: "assistant", label, content: reply, suggestions, experienceId },
       ]);
       if (!studio) {
         edit("");
@@ -459,6 +465,8 @@ export function UnifiedChat({
 }) {
   const log = useRef<HTMLDivElement>(null);
   const [query, search] = useState("");
+  const [memoryNotice,setMemoryNotice]=useState("");
+  useEffect(()=>{setMemoryNotice("");},[c.agentSession]);
   const [agent,setAgent]=useState<{goal:string;key:number;session:number}>();
   const serial=useRef(0);
   const activeAgent=agent?.session===c.agentSession ? agent : undefined;
@@ -472,6 +480,15 @@ export function UnifiedChat({
   function submit() {
     const text = c.draft.trim();
     if (disabled || !text) return;
+    const remember=text.match(/^(?:\/hatırla|\/hatirla|bunu hatırla:|bunu hatirla:)\s+([\s\S]+)$/iu);
+    if(remember){
+      if(!c.device){c.warn("Hafıza için kasayı açın.");return;}
+      if(remember[1].length>500){c.warn("Hafıza notu en fazla 500 karakter olabilir.");return;}
+      if(!confirm("Bu not şifreli kasada saklanacak ve hafıza açıkken ilgili yapay zekâya gönderilecek. Kaydedilsin mi?"))return;
+      c.test(true);setMemoryNotice("");c.warn("");
+      void c.checkCall({action:"memorySave",memoryNote:remember[1],memoryScope:"all"}).then(()=>{c.edit("");setMemoryNotice("Not kalıcı hafızaya kaydedildi.");}).catch(e=>c.warn(e.message)).finally(()=>c.test(false));
+      return;
+    }
     const match = text.match(
       /^\/(shell|studio|test|repo|changes|pr|tools)(?:\s+([\s\S]*))?$/i,
     );
@@ -561,6 +578,7 @@ export function UnifiedChat({
         disabled={disabled}
         setBusy={c.test}
       />
+      {c.device&&<StellMemoryPanel key={c.agentSession} call={c.checkCall} disabled={disabled} setBusy={c.test}/>}
       {c.device && (
         <details className="my-2">
           <summary
@@ -729,10 +747,12 @@ export function UnifiedChat({
             >
               Kopyala
             </button>
+            {m.role==="assistant"&&m.experienceId&&c.device&&<ExperienceFeedback key={m.experienceId} id={m.experienceId} call={c.checkCall} disabled={disabled} setBusy={c.test}/>}
           </article>
         ))}
         {c.busy && <p role="status">İşleniyor…</p>}
       </div>
+      {memoryNotice&&<p role="status" className="my-2 rounded-lg bg-green-50 p-2 text-green-800">{memoryNotice}</p>}
       {c.error && (
         <p role="alert" className="my-2 break-words text-amber-800">
           {c.error}

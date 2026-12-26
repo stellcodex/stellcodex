@@ -14,6 +14,23 @@ assert.deepEqual(safeSuggestions(["  abc  ","abc","a","a\nb",42]),["abc"]);
 assert.match(conversationInstructions({models:["gemini / flash"],tools:["github"]}),/gemini/);
 assert.deepEqual(parseAgentPlan('{"answer":"Hangi dal?","suggestions":["Yeni dal oluştur"]}'),{answer:"Hangi dal?",suggestions:["Yeni dal oluştur"]});
 assert.equal(isAgentIntent("GitHub nedir?"),false);
+const {state:memoryState,editMemory,saveNote,safeNote,recordExperience,recordTool,feedback,learningScore,memoryContext,memoryView}=require("../src/server/stellMemory.ts");
+const owner={};assert.equal(memoryState(owner).enabled,true);assert.equal(owner.stellMemory,undefined);
+saveNote(owner,"Önce test planı hazırla","code");saveNote(owner,"Türkçe yanıt ver","all");
+saveNote(owner,"Türkçe yanıt ver","all");assert.equal(memoryView(owner).notes.length,2);
+assert.match(memoryContext(owner,"code"),/Önce test planı/);assert.doesNotMatch(memoryContext(owner,"general"),/Önce test planı/);
+assert.equal(safeNote("API anahtarı: sk-abcdefghijklmnopqrstuvwxyz"),false);
+assert.throws(()=>saveNote(owner,"password: abc123","all"));
+for(let i=0;i<3;i++){const id=recordExperience(owner,"code","qwen","reply");assert.equal(feedback(owner,id,"useful"),true);}
+assert.equal(learningScore(owner,"code","qwen"),2);assert.equal(learningScore(owner,"general","qwen"),0);
+const uncertain=recordExperience(owner,"code","openai","uncertain");assert.equal(feedback(owner,uncertain,"useful"),false);
+assert.equal(learningScore(owner,"code","openai"),0);assert.equal(feedback(owner,"missing","useful"),false);
+recordTool(owner,"github_repo","confirmed");recordTool(owner,"github_commit","unconfirmed");
+assert.match(memoryContext(owner,"code",true),/github_commit/);assert.doesNotMatch(memoryContext(owner,"code"),/github_commit/);
+editMemory(owner).enabled=false;assert.equal(memoryContext(owner,"code",true),"");assert.equal(recordExperience(owner,"code","qwen","reply"),undefined);assert.equal(learningScore(owner,"code","qwen"),0);
+editMemory(owner).enabled=true;assert.equal(memoryView(owner).experienceCount,4);
+assert.equal(memoryView(owner,Date.now()+31*86400000).experienceCount,0);
+assert.equal(memoryView(owner,Date.now()+31*86400000).notes.length,2);
 const A="a".repeat(40), B="b".repeat(40), C="c".repeat(40), profile="d".repeat(32);
 const valid={tool:"github_commit",branch:"agent/test",head:A,path:"frontend/src/file.ts",blob:B,content:"export const x=1;",message:"Test change"};
 assert.deepEqual(validateAction(valid),valid);
@@ -42,7 +59,7 @@ assert.match(agentPrompt("GitHub incele",[],caps),/gerçek işlem sonuçları/);
 console.log("Stell Agent protocol: passed (validation, protected paths, JSON, intent, capability context)");
 if(full) (async()=>{
   const {executeAgentTool,capabilities,assertNoVaultSecrets}=require("../src/server/stellAgent.ts");
-  const {routeChat}=require("../src/server/usageRouting.ts");
+  const {routeChat,rank}=require("../src/server/usageRouting.ts");
   const store={integrations:{github:{token:"fake-github-test",status:{label:"test",at:1}}},profiles:[{id:profile,label:"test",keys:{openai:"fake-openai-test",gemini:"fake-gemini-test",qwen:"fake-qwen-test"},social:{drive:{label:"test",token:"fake-drive-test",expires:Date.now()+3600000}}}]};
   const inventory=capabilities(store);
   assert.equal(inventory.models.length,3);
@@ -93,7 +110,7 @@ if(full) (async()=>{
   assert.equal(drive.files[0].name,"Test");assert.doesNotMatch(JSON.stringify(drive),/fake-/);
   assert.equal(writes,0);
   let providerCalls=[];
-  const result=await routeChat(store,store.profiles[0],{task:"general",system:"Stell AI test identity",messages:[{role:"user",content:"test"}]},commit,async(url,opts)=>{
+  const result=await routeChat(store,store.profiles[0],{task:"general",experienceTask:"general",system:"Stell AI test identity",messages:[{role:"user",content:"test"}]},commit,async(url,opts)=>{
     providerCalls.push(url);
     if(url.includes("api.openai.com")){assert.equal(JSON.parse(opts.body).messages[0].content,"Stell AI test identity");return response({},401);}
     if(url.includes("generativelanguage.googleapis.com")){assert.equal(JSON.parse(opts.body).system_instruction.parts[0].text,"Stell AI test identity");return response({candidates:[{content:{parts:[{text:"{\"answer\":\"ok\"}"}]}}]});}
@@ -102,5 +119,20 @@ if(full) (async()=>{
   assert.equal(result.reply,'{"answer":"ok"}');
   assert.equal(providerCalls.length,2);
   assert.equal(result.attempts.length,2);
+  assert.equal(memoryView(store).experienceCount,2);
+  assert.equal(memoryView(store).replyCount,1);
+  assert.ok(result.experienceId);assert.ok(feedback(store,result.experienceId,"useful"));
+  assert.doesNotMatch(JSON.stringify(store.stellMemory),/fake-|test identity|answer/);
+  for(let i=0;i<3;i++){const id=recordExperience(store,"general","qwen","reply");feedback(store,id,"useful");}
+  assert.equal(rank(store,"general")[0].service,"qwen");
+  const gemini=rank(store,"general").find(e=>e.service==="gemini");
+  store.profiles[0].rules={gemini:{...gemini.policy,preferred:["general"]}};
+  assert.equal(rank(store,"general")[0].service,"gemini");
+  const {seal,unseal}=require("../src/server/connectionVault.ts");
+  const ciphertext=await seal("test-memory","test-password-long-enough",store);
+  assert.doesNotMatch(ciphertext,/fake-gemini-test/);
+  const recovered=await unseal("test-memory","test-password-long-enough",ciphertext);
+  assert.deepEqual(recovered.stellMemory,store.stellMemory);assert.deepEqual(recovered.profiles[0].keys,store.profiles[0].keys);
+  console.log("Stell memory: secure notes, scope, retention, opt-out, feedback, routing and encrypted roundtrip passed");
   console.log("Stell Agent backend: mocked inventory, branch, commit with non-force update, draft PR, stale ref, protected main, Drive metadata, provider fallback passed");
 })().catch(e=>{console.error(e);process.exitCode=1;});

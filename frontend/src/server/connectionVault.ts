@@ -70,6 +70,7 @@ export type Thread = {
   version: number;
 };
 export type Store = {
+  stellMemory?: import("./stellMemory").StellMemory;
   background?: import("../lib/admin/social").WorkerLog;
   paused?: boolean;
   integrations?: Partial<
