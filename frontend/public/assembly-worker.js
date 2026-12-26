@@ -13,17 +13,17 @@ self.onmessage = async ({ data }) => {
     const names = new Map();
     const clean = (s) =>
       s && !/^Open CASCADE STEP translator/i.test(s) ? s.trim() : "";
-    function visit(node, parents) {
+    function visit(node, parents, id) {
       const name = clean(node.name);
-      const path = name ? [...parents, name] : parents;
+      const path = name ? [...parents, { id, name }] : parents;
       for (const i of node.meshes) names.set(i, path);
-      for (const child of node.children) visit(child, path);
+      node.children.forEach((child, i) => visit(child, path, id + "." + i));
     }
-    visit(result.root, []);
+    visit(result.root, [], "root");
     const buffers = [];
     const parts = result.meshes.map((mesh, i) => {
       const path = names.get(i) || [];
-      const label = clean(mesh.name) || path.at(-1) || "Parça";
+      const label = clean(mesh.name) || path.at(-1)?.name || "Parça";
       const positions = new Float32Array(mesh.attributes.position.array);
       const normals = mesh.attributes.normal
         ? new Float32Array(mesh.attributes.normal.array)
@@ -36,7 +36,8 @@ self.onmessage = async ({ data }) => {
         normals,
         indices,
         label,
-        group: path.slice(0, -1).join(" / "),
+        path: path.slice(0, -1),
+        group: path.slice(0, -1).map(node => node.name).join(" / "),
         color: mesh.color,
       };
     });
