@@ -1,0 +1,44 @@
+name: vault-conversation-contract
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/vault-conversation-contract.yml"
+      - "frontend/scripts/test-conversation-routing.cjs"
+      - "frontend/scripts/test-vault-conversation-react.cjs"
+      - "frontend/test-fixtures/vault-conversation/**"
+      - "frontend/src/components/admin/ConnectionVault.tsx"
+      - "frontend/src/components/admin/Connections.tsx"
+      - "frontend/src/components/admin/UnifiedChat.tsx"
+      - "frontend/src/components/admin/OwnerControlPanel.tsx"
+      - "frontend/src/components/admin/ChatTools.tsx"
+      - "frontend/src/lib/admin/conversationRouting.ts"
+      - "frontend/src/lib/admin/connections.ts"
+      - "frontend/src/lib/admin/routing.ts"
+      - "frontend/src/lib/admin/socialHealth.ts"
+      - "frontend/tsconfig*.json"
+
+permissions:
+  contents: read
+
+jobs:
+  vault-conversation-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.24.0"
+      - name: Install isolated test dependencies
+        run: npm ci --prefix test-fixtures/vault-conversation --ignore-scripts --no-audit --no-fund
+      - name: Verify routing and active vault session (no live providers)
+        run: |
+          node scripts/test-conversation-routing.cjs
+          NODE_PATH="$PWD/test-fixtures/vault-conversation/node_modules" node scripts/test-vault-conversation-react.cjs
