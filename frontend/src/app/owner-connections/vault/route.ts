@@ -55,7 +55,9 @@ import {
 import { exchange, loginUrl, pages } from "@/server/metaConnections";
 import { capabilities, executeAgentTool, AgentToolError, assertNoVaultSecrets } from "@/server/stellAgent";
 import { conversationInstructions, conversationTask, parseConversationReply } from "@/lib/admin/stellConversation";
-import { agentPrompt, parseAgentPlan, type AgentReceipt } from "@/lib/admin/agentProtocol";
+import { state as memoryState, editMemory, saveNote, feedback, memoryView, memoryContext, recordTool } from "@/server/stellMemory";
+import { detectTask } from "@/lib/admin/routing";
+import { agentPrompt, parseAgentPlan, validateAction, type AgentReceipt } from "@/lib/admin/agentProtocol";
 export const maxDuration = 60;
 const schema = z
   .object({
@@ -66,6 +68,13 @@ const schema = z
       "prepareProfiles",
       "setPolicy",
       "automatic",
+      "memoryList",
+      "memorySave",
+      "memoryDelete",
+      "memoryToggle",
+      "memoryClear",
+      "memoryFeedback",
+      "memoryContext",
       "agentCapabilities",
       "agentPlan",
       "agentExecute",
@@ -111,6 +120,12 @@ const schema = z
     readApproved: z.literal(true).optional(),
     agentApproved: z.literal(true).optional(),
     stellConversation: z.literal(true).optional(),
+    stellMemory: z.literal(true).optional(),
+    memoryNote: z.string().trim().min(3).max(500).optional(),
+    memoryScope: z.union([z.literal("all"), z.enum(Object.keys(tasks) as Task[])]).optional(),
+    memoryId: z.string().uuid().optional(),
+    memoryEnabled: z.boolean().optional(),
+    memoryRating: z.enum(["useful","notUseful"]).optional(),
     agentLocal: z.literal(true).optional(),
     agentAction: z.unknown().optional(),
     agentGoal: z.string().trim().min(1).max(4000).optional(),
@@ -460,7 +475,41 @@ export async function POST(req: Request) {
       await write();
     }
     const chats = archive(path, password);
+    // Stored inside the existing owner's encrypted vault; no key or settings migration.
+    function safeMemoryContext(task:Task,agent=false) {
+      const context=memoryContext(store,task,agent);
+      try { assertNoVaultSecrets(store,context); return context; } catch { return ""; }
+    }
     switch (action) {
+      case "memoryList": return json({memory:memoryView(store)});
+      case "memoryContext": return json({context:safeMemoryContext(parsed.data.task??"general")});
+      case "memorySave": {
+        if(!parsed.data.memoryNote || !parsed.data.memoryScope) return fail("Hafıza notu ve kapsam gerekli.",422);
+        try {
+          assertNoVaultSecrets(store,parsed.data.memoryNote);
+          saveNote(store,parsed.data.memoryNote,parsed.data.memoryScope);
+        } catch(e) { return fail(e instanceof Error?e.message:"Not kaydedilemedi.",422); }
+        await write();
+        return json({memory:memoryView(store)});
+      }
+      case "memoryDelete": {
+        if(!parsed.data.memoryId)return fail("Not kimliği gerekli.",422);
+        const m=editMemory(store); m.notes=m.notes.filter(n=>n.id!==parsed.data.memoryId);
+        await write();return json({memory:memoryView(store)});
+      }
+      case "memoryToggle": {
+        if(typeof parsed.data.memoryEnabled!=="boolean")return fail("Hafıza durumu gerekli.",422);
+        editMemory(store).enabled=parsed.data.memoryEnabled;
+        await write();return json({memory:memoryView(store)});
+      }
+      case "memoryClear": {
+        store.stellMemory={enabled:memoryState(store).enabled,notes:[],experiences:[],tools:[]};
+        await write();return json({memory:memoryView(store)});
+      }
+      case "memoryFeedback": {
+        if(!parsed.data.memoryId||!parsed.data.memoryRating||!feedback(store,parsed.data.memoryId,parsed.data.memoryRating))return fail("Bu yanıt için etkin bir deneyim kaydı bulunamadı.",409);
+        await write();return json({memory:memoryView(store)});
+      }
       case "prepareProfiles": {
         for (let i = 1; store.profiles.length < 10 && i <= 25; i++)
           addProfile(store, "Hesap " + i, reuseApp ? vault : undefined);
@@ -748,10 +797,13 @@ export async function POST(req: Request) {
       case "agentPlan": {
         const { agentGoal, agentTrace, task } = parsed.data;
         if (!agentGoal || (!parsed.data.agentLocal && !task && (!service || !model))) return fail("Ajan görevi veya model seçimi eksik.", 422);
-        const prompt = agentPrompt(agentGoal, (agentTrace ?? []) as AgentReceipt[], capabilities(store), parsed.data.agentLocal ? 7800 : 28000);
+        const learnedTask=task??detectTask(agentGoal);
+        const learnedContext=safeMemoryContext(learnedTask,true);
+        const budget=parsed.data.agentLocal?7800:28000;
+        const prompt = agentPrompt(agentGoal, (agentTrace ?? []) as AgentReceipt[], capabilities(store), budget-learnedContext.length) + learnedContext;
         try { assertNoVaultSecrets(store,prompt); } catch(error) { return fail(error instanceof AgentToolError ? error.message : "Güvenli bağlam oluşturulamadı.",422); }
         if(parsed.data.agentLocal) return prompt.length<=8000 ? json({prompt}) : fail("AWS yerleşik model bağlam sınırı. Daha kısa görev veya kayıtlı API modeli seçin.",422);
-        const result = await routeChat(store, vault, {task,service,model,messages:[{role:"user",content:prompt}]}, write);
+        const result = await routeChat(store, vault, {task,service,model,experienceTask:learnedTask,messages:[{role:"user",content:prompt}]}, write);
         if (!result.reply) return json({ ...overview(store,vault), ...result });
         try {
           const plan=parseAgentPlan(result.reply);
@@ -763,12 +815,16 @@ export async function POST(req: Request) {
       }
       case "agentExecute": {
         if (parsed.data.agentApproved !== true) return fail("Ajan aracı için açık işlem onayı gerekiyor.",403);
+        const validated=validateAction(parsed.data.agentAction);
+        if(!validated)return fail("Geçersiz ajan aracı.",422);
         try {
           assertNoVaultSecrets(store,parsed.data.agentAction);
           const receipt = await executeAgentTool(store,parsed.data.agentAction,write);
           assertNoVaultSecrets(store,receipt);
+          if(recordTool(store,validated.tool,"confirmed")) await write().catch(()=>undefined);
           return json({ receipt });
         } catch (error) {
+          if(recordTool(store,validated.tool,"unconfirmed")) await write().catch(()=>undefined);
           return fail(error instanceof AgentToolError ? error.message : "İşlem doğrulanamadı. Özellikle yazma işlemlerinde tekrar denemeden önce sağlayıcı tarafını kontrol edin.",422);
         }
       }
@@ -831,9 +887,11 @@ export async function POST(req: Request) {
         if (id && (existing?.version ?? 0) !== revision)
           return fail("Sohbet başka bir sekmede değişti. Yeniden açın.", 409);
         const conversational=parsed.data.stellConversation===true;
-        const classified=conversational?conversationTask(messages??[]):parsed.data.task;
+        const useMemory=conversational||parsed.data.stellMemory===true;
+        const classified=conversational?conversationTask(messages??[]):parsed.data.task??conversationTask(messages??[]);
         const inventory=conversational?capabilities(store):undefined;
         const instructions=inventory?conversationInstructions({models:[...new Set(inventory.models.map(m=>m.service+" / "+m.model.slice(0,80)))].slice(0,12),tools:[...new Set([...inventory.infrastructure,...inventory.accounts.flatMap(a=>a.networks),"Shell","Studio","Yönetim"]) ]}):undefined;
+        const remembered=useMemory?safeMemoryContext(classified??"general"):"";
         const routed = await routeChat(
           store,
           vault,
@@ -844,7 +902,8 @@ export async function POST(req: Request) {
             service,
             model,
             messages,
-            system:instructions,
+            system:instructions?instructions+remembered:remembered||undefined,
+            experienceTask:useMemory?(classified??"general"):undefined,
           },
           write,
         );
