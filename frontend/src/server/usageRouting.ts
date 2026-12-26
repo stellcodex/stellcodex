@@ -168,6 +168,14 @@ export async function routeChat(
       }
       return { reply: result.reply, attempts };
     }
+    // A definite authentication or model-not-found response is not a completed request.
+    // Automatic mode may choose a different permitted provider, never rotate keys on the same provider.
+    if (options.task && [401, 403, 404].includes(result.status)) {
+      skipped.add(e.service);
+      meter.blockedUntil = Math.max(meter.blockedUntil ?? 0, Date.now() + (result.waitMs ?? 60000));
+      await commit();
+      continue;
+    }
     if (![402, 429, 503].includes(result.status))
       return { error: result.error, attempts };
     if (e.service === "deepseek" && result.status === 402) {

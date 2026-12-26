@@ -53,6 +53,8 @@ import {
   validState,
 } from "@/server/connectionVault";
 import { exchange, loginUrl, pages } from "@/server/metaConnections";
+import { capabilities, executeAgentTool, AgentToolError, assertNoVaultSecrets } from "@/server/stellAgent";
+import { agentPrompt, parseAgentPlan, type AgentReceipt } from "@/lib/admin/agentProtocol";
 export const maxDuration = 60;
 const schema = z
   .object({
@@ -63,6 +65,9 @@ const schema = z
       "prepareProfiles",
       "setPolicy",
       "automatic",
+      "agentCapabilities",
+      "agentPlan",
+      "agentExecute",
       "socialStudio",
       "tool",
       "openThread",
@@ -103,6 +108,11 @@ const schema = z
       "disconnect",
     ]),
     readApproved: z.literal(true).optional(),
+    agentApproved: z.literal(true).optional(),
+    agentLocal: z.literal(true).optional(),
+    agentAction: z.unknown().optional(),
+    agentGoal: z.string().trim().min(1).max(4000).optional(),
+    agentTrace: z.array(z.object({tool:z.string().max(40),ok:z.boolean(),detail:z.string().max(16000)}).strict()).max(12).optional(),
     listen: listenInput.optional(),
     studio: studioInput.optional(),
     post: postInput.optional(),
@@ -730,6 +740,35 @@ export async function POST(req: Request) {
         }
         const result = await processPost(store, vault, input, write);
         return json({ ...overview(store, vault), ...result });
+      }
+      case "agentCapabilities":
+        return json({ capabilities: capabilities(store) });
+      case "agentPlan": {
+        const { agentGoal, agentTrace, task } = parsed.data;
+        if (!agentGoal || (!parsed.data.agentLocal && !task && (!service || !model))) return fail("Ajan görevi veya model seçimi eksik.", 422);
+        const prompt = agentPrompt(agentGoal, (agentTrace ?? []) as AgentReceipt[], capabilities(store), parsed.data.agentLocal ? 7800 : 28000);
+        try { assertNoVaultSecrets(store,prompt); } catch(error) { return fail(error instanceof AgentToolError ? error.message : "Güvenli bağlam oluşturulamadı.",422); }
+        if(parsed.data.agentLocal) return prompt.length<=8000 ? json({prompt}) : fail("AWS yerleşik model bağlam sınırı. Daha kısa görev veya kayıtlı API modeli seçin.",422);
+        const result = await routeChat(store, vault, {task,service,model,messages:[{role:"user",content:prompt}]}, write);
+        if (!result.reply) return json({ ...overview(store,vault), ...result });
+        try {
+          const plan=parseAgentPlan(result.reply);
+          assertNoVaultSecrets(store,plan);
+          return json({ ...overview(store,vault), plan, attempts:result.attempts, notice:result.notice });
+        } catch {
+          return json({ ...overview(store,vault), error:"Model geçerli araç planı döndürmedi. Hiçbir araç çalıştırılmadı.", attempts:result.attempts });
+        }
+      }
+      case "agentExecute": {
+        if (parsed.data.agentApproved !== true) return fail("Ajan aracı için açık işlem onayı gerekiyor.",403);
+        try {
+          assertNoVaultSecrets(store,parsed.data.agentAction);
+          const receipt = await executeAgentTool(store,parsed.data.agentAction,write);
+          assertNoVaultSecrets(store,receipt);
+          return json({ receipt });
+        } catch (error) {
+          return fail(error instanceof AgentToolError ? error.message : "İşlem doğrulanamadı. Özellikle yazma işlemlerinde tekrar denemeden önce sağlayıcı tarafını kontrol edin.",422);
+        }
       }
       case "tool": {
         const { target, tool } = parsed.data;

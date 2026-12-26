@@ -7,6 +7,8 @@ import { Artifact, Checks } from "./ChatTools";
 import { Voice } from "./AiWorkbench";
 import type { VaultSession } from "./ConnectionVault";
 import { conversationRoute, requestConversationVault } from "@/lib/admin/conversationRouting";
+import AgentPanel from "./AgentPanel";
+import { describeCapabilities, parseAgentPlan, isAgentIntent, type AgentAction, type AgentReceipt } from "@/lib/admin/agentProtocol";
 
 type Turn = {
   role: "user" | "assistant";
@@ -381,7 +383,29 @@ export function useConversation(shared?: VaultSession | null) {
       throw Error("Kasa değişti. Görevi yeniden başlatın.");
     return latest.current(text, true);
   };
+  const agentReady=!!device && (automatic || !!chosen || mode==="stell");
+  async function agentThink(goal:string,trace:AgentReceipt[]) {
+    if(!agentReady)throw Error("Kasayı açın ve etkin bir model seçin.");
+    if(goal.length>4000)throw Error("Ajan görevi en fazla 4000 karakter olmalıdır.");
+    if(trace.length===0 && /^(?:sen\s+)?ne(?:ler)?\s+yapabilirsin[?.!\s]*$/iu.test(goal.trim())) {
+      const d=await requestVault({...auth,action:"agentCapabilities"});
+      return {plan:{answer:describeCapabilities(d.capabilities)},attempts:["Stell Agent · Kasa envanteri (model çağrısı yok)"]};
+    }
+    if(mode==="stell") {
+      const d=await requestVault({...auth,action:"agentPlan",agentLocal:true,agentGoal:goal,agentTrace:trace});
+      const result=await sendOwnerStellMessage(d.prompt);
+      return {plan:parseAgentPlan(result.reply),attempts:["Stell AI · AWS"]};
+    }
+    const d=await requestVault({...auth,action:"agentPlan",agentGoal:goal,agentTrace:trace,...(automatic?{task:detectTask(goal)}:{profile:chosen!.profile,service:chosen!.service,model:chosen!.policy.model})});
+    return {plan:d.plan,attempts:d.attempts};
+  }
+  async function agentExecute(action:AgentAction) {
+    if(!agentReady)throw Error("Ajan oturumu kapalı.");
+    const d=await requestVault({...auth,action:"agentExecute",agentAction:action,agentApproved:true});
+    return d.receipt;
+  }
   return {
+    agentReady,agentThink,agentExecute,agentSession:origin,
     studioSend,
     extras,
     kind,
@@ -428,6 +452,9 @@ export function UnifiedChat({
 }) {
   const log = useRef<HTMLDivElement>(null);
   const [query, search] = useState("");
+  const [agent,setAgent]=useState<{goal:string;key:number;session:number}>();
+  const serial=useRef(0);
+  const activeAgent=agent?.session===c.agentSession ? agent : undefined;
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [c.history.length, c.extras.length, c.busy]);
@@ -464,6 +491,14 @@ export function UnifiedChat({
       c.edit("");
       return;
     }
+    if(c.kind==="stellAgent" || /^\/(ajan|agent)(?:\s|$)/i.test(text) || (c.kind==="auto" && isAgentIntent(text))) {
+      if(c.file){c.warn("Ajan görevinde önce ekli dosyayı kaldırın; Drive ve GitHub araçlarıyla yetkili dosyayı açabilirsiniz.");return;}
+      const goal=text.replace(/^\/(?:ajan|agent)\s*/i,"").trim();
+      if(!goal || goal.length>4000){c.warn("Ajan görevi 1–4000 karakter olmalıdır.");return;}
+      if(activeAgent && !confirm("Mevcut geçici ajan görevi kapatılıp yeni görev başlatılsın mı?"))return;
+      if(c.cloud && !confirm("Ajan görev kayıtları bu sürümde geçicidir. Devam edilsin mi?"))return;
+      setAgent({goal,key:++serial.current,session:c.agentSession});c.edit("");c.warn("");return;
+    }
     void c.send(text).catch(() => {});
   }
   return (
@@ -498,6 +533,7 @@ export function UnifiedChat({
               if (!confirm("Kaydedilmemiş sohbet kapatılsın mı?")) return;
             }
             c.reset();
+            setAgent(undefined);
           }}
         >
           ＋ Yeni sohbet
@@ -697,6 +733,7 @@ export function UnifiedChat({
           {c.error}
         </p>
       )}
+      {activeAgent && <AgentPanel key={activeAgent.key} goal={activeAgent.goal} target={c.target} ready={c.agentReady} think={c.agentThink} execute={c.agentExecute} launch={launch} onBusy={c.test} close={()=>setAgent(undefined)}/>}
       <form
         className="rounded-2xl border border-slate-300 p-3"
         onSubmit={(e) => {
@@ -713,14 +750,15 @@ export function UnifiedChat({
             onChange={(e) => c.kindOf(e.target.value)}
           >
             {Object.entries({
-              auto: "İşe göre",
+              auto: "İşe göre · Ajan / sohbet",
+              stellAgent: "Stell Agent · Sistem görevi",
               chat: "Sohbet",
               code: "Kod yaz",
               site: "Web sitesi oluştur",
               file: "Dosya düzenle",
               draw: "Görsel üret",
               web: "Web araştırması",
-              agent: "Python ve web ajanı",
+              agent: "Python ve web ajanı (OpenAI)",
             }).map(([id, label]) => (
               <option key={id} value={id}>
                 {label}
@@ -782,7 +820,7 @@ export function UnifiedChat({
           id="stell-owner-prompt"
           aria-label="Stell AI'a talimat ver"
           className="min-h-20 w-full resize-y bg-transparent p-1"
-          placeholder="Bir web sitesi tasarla, kod yaz, dosya düzenle veya görsel oluştur…"
+          placeholder="GitHub projemi incele, Shell’de test et, Drive dosyalarını bul veya sohbet et…"
           maxLength={8000}
           value={c.draft}
           disabled={disabled}
