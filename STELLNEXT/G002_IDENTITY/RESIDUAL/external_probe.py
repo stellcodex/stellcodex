@@ -46,6 +46,26 @@ def sca(lock):
     except (OSError,ValueError,KeyError,TypeError,urllib.error.URLError):
         return {"status":"UNKNOWN","queried":0,"verified_published":sum(published),"source":"OSV querybatch + PyPI exact version","observed_at":now()}
 
+def candidate_review(lock):
+    base=sca(lock)
+    if "rows" not in base:return {"status":"UNKNOWN","reason":"baseline query unavailable"}
+    impacted=[x for x in base["rows"] if x["advisories"]]
+    def inspect(row):
+        try:
+            package=row["name"]
+            latest=public_json("https://pypi.org/pypi/"+urllib.parse.quote(package,safe="")+"/json")["info"]["version"]
+            answer=public_json("https://api.osv.dev/v1/querybatch",json.dumps({"queries":[{"package":{"name":package,"ecosystem":"PyPI"},"version":latest}]}).encode())
+            if len(answer["results"])!=1:raise ValueError()
+            ids=sorted(x["id"] for x in answer["results"][0].get("vulns",[]))
+            return {"name":package,"baseline_version":row["version"],"candidate_version":latest,
+                    "candidate_matches":ids,"status":"PASS" if not ids else "FAIL"}
+        except (OSError,ValueError,KeyError,TypeError,urllib.error.URLError):
+            return {"name":row["name"],"status":"UNKNOWN"}
+    with ThreadPoolExecutor(max_workers=4) as pool: candidates=list(pool.map(inspect,impacted))
+    return {"status":"PASS" if candidates and all(x["status"]=="PASS" for x in candidates) else "UNKNOWN" if any(x["status"]=="UNKNOWN" for x in candidates) else "FAIL",
+            "baseline_matches":base["advisory_matches"],"candidates":candidates,
+            "limitations":"Exact candidate versions only; new resolved dependency graph and runtime regression still required.", "observed_at":now()}
+
 def av(db):
     root=Path(db)
     try:
@@ -77,10 +97,10 @@ def av(db):
 
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument("mode",choices=["sca","av"])
+    parser.add_argument("mode",choices=["sca","av","candidates"])
     parser.add_argument("path")
     args=parser.parse_args()
-    report=sca(args.path) if args.mode=="sca" else av(args.path)
+    report=sca(args.path) if args.mode=="sca" else candidate_review(args.path) if args.mode=="candidates" else av(args.path)
     print("STELLNEXT_PROBE_RESULT "+json.dumps({"mode":args.mode,**report},sort_keys=True),flush=True)
     return 0 if report["status"]=="PASS" else 1
 if __name__=="__main__":raise SystemExit(main())

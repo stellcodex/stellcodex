@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 jobs:
-  exact-osv-scan:
+  candidate-osv-review:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -14,8 +14,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 1
-      - name: Public dependency versions only
-        run: python3 -B STELLNEXT/G002_IDENTITY/RESIDUAL/external_probe.py sca STELLNEXT/G002_IDENTITY/HARDENING/LOCK.json
+      - name: Review fixed candidate versions
+        run: python3 -B STELLNEXT/G002_IDENTITY/RESIDUAL/external_probe.py candidates STELLNEXT/G002_IDENTITY/HARDENING/LOCK.json
   real-antivirus:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -33,9 +33,11 @@ jobs:
         run: |
           set -eu
           db="$(mktemp -d "$RUNNER_TEMP/g002-av.XXXXXX")"
-          trap 'rm -rf "$db"' EXIT
-          printf 'DatabaseMirror database.clamav.net\nDatabaseDirectory %s\n' "$db" > "$db/freshclam.conf"
-          if ! timeout 240 freshclam --config-file="$db/freshclam.conf" --stdout; then
+          trap 'sudo rm -rf "$db"' EXIT
+          sudo systemctl stop clamav-freshclam.service || true
+          sudo chown clamav:clamav "$db"
+          sudo chmod 0755 "$db"
+          if ! sudo timeout 240 freshclam --config-file=/etc/clamav/freshclam.conf --datadir="$db" --stdout --log="$db/freshclam.log"; then
             echo 'STELLNEXT_PROBE_RESULT {"mode":"av","status":"UNKNOWN","reason":"official database sync failed"}'
             exit 1
           fi
