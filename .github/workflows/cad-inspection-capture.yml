@@ -1,0 +1,29 @@
+name: CAD inspection capture
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'frontend/src/components/viewer/**'
+      - 'frontend/src/components/product/ViewerWorkspace.tsx'
+      - 'frontend/scripts/*viewer-capture*'
+      - 'frontend/src/tests/frontend-contracts.test.tsx'
+      - '.github/workflows/cad-inspection-capture.yml'
+permissions:
+  contents: read
+jobs:
+  cad-viewport:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Real Chromium synthetic CAD capture and supplier sheet
+        run: node scripts/test-viewer-capture-browser.cjs

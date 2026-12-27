@@ -145,7 +145,7 @@ async function main() {
       await Promise.race([new Promise((resolve) => child.once("exit", resolve)), sleep(1200)]);
     }
     if (server) await new Promise((resolve) => server.close(resolve));
-    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 12, retryDelay: 250 });
   }
 }
 main().catch((e) => { console.error(e); process.exitCode = 1; });

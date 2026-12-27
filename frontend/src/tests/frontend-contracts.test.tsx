@@ -14,6 +14,11 @@ import { labels, matches, fingerprint, readDriveIndex, canUploadTo, unconfirmedF
 import {format} from "../components/viewer/format";
 import { CadMenu } from "../components/viewer/CadMenu";
 import { buildAssembly } from "../components/viewer/stepAssembly";
+import { defaultUnit, drawingSvg, sectionPlane, visiblePoint, lengthLabel, canMakeSupplierSheet, unitBasis, SHEET_PIXELS, A4_LANDSCAPE_POINTS } from "../components/viewer/inspectionMath";
+import { captureSize, fitRect, recordingMime, recordingExtension, safeCaptureName, MAX_RECORD_SECONDS } from "../components/viewer/captureMath";
+import { drawingGeometry, measuredBounds, partRows, selectionMeshes } from "../components/viewer/inspectionGeometry";
+import { BoxGeometry, Group, Mesh, MeshStandardMaterial, SphereGeometry } from "three";
+import type { ViewerNodeRecord } from "../lib/contracts/ui";
 import { uploadFile } from "../lib/api/files";
 import { logout } from "../lib/api/auth";
 import assert from "node:assert/strict";
@@ -663,6 +668,102 @@ const checks: Array<[string, () => void | Promise<void>]> = [
     assert.equal(scene.children[1].visible,true);
   }],
 
+  ["inspection section uses actual bounds and rejects clipped picks", () => {
+    const bounds = { min:[10,-10,5] as const, max:[90,30,25] as const };
+    const p = sectionPlane(bounds, {axis:"x",percent:25,reversed:false});
+    assert.equal(p.at,30);
+    assert.equal(visiblePoint([31,0,10],p),true);
+    assert.equal(visiblePoint([29,0,10],p),false);
+    const reversed = sectionPlane(bounds, {axis:"z",percent:50,reversed:true});
+    assert.equal(reversed.at,15);
+    assert.equal(visiblePoint([0,0,16],reversed),false);
+    assert.equal(visiblePoint([0,0,14],reversed),true);
+  }],
+  ["inspection units never guess ambiguous mesh or converted preview", () => {
+    assert.equal(defaultUnit("part.STEP",true),"mm");
+    assert.equal(defaultUnit("part.glb",true),"m");
+    assert.equal(defaultUnit("part.step",false),"native");
+    assert.equal(defaultUnit("part.stl",true),"native");
+    assert.equal(lengthLabel(0.04,"m"),"40 mm");
+    assert.equal(lengthLabel(2,"inch"),"50,8 mm");
+  }],
+  ["inspection keeps hierarchy and measures just the selected transformed part", () => {
+    const node = (id:string, name:string): ViewerNodeRecord => ({id,occurrenceId:id,partId:id,label:name,kind:"part",partCount:1,gltfNodes:[name],children:[]});
+    const a = node("a","part-a"), b = node("b","part-b");
+    const parent = {...node("parent","Assembly"),kind:"assembly",gltfNodes:[],children:[a,b]};
+    const root = new Group();
+    const nested = new Group();
+    nested.name = "part-a";
+    nested.position.set(10,20,30);
+    const mesh = new Mesh(new BoxGeometry(40,20,10),new MeshStandardMaterial());
+    mesh.scale.set(2,1,1);
+    nested.add(mesh); root.add(nested);
+    const other = new Mesh(new BoxGeometry(500,500,500),new MeshStandardMaterial());
+    other.name = "part-b"; root.add(other);
+    assert.deepEqual(partRows([parent]).map(r=>r.path[0].name),["Assembly","Assembly"]);
+    assert.deepEqual(selectionMeshes(root,[parent],"a"),[mesh]);
+    assert.deepEqual(selectionMeshes(root,[parent],"unknown"),[]);
+    const bounds = measuredBounds([mesh])!;
+    assert.deepEqual(bounds.min,[-30,10,25]);
+    assert.deepEqual(bounds.max,[50,30,35]);
+    const {bounds: measured,segments} = drawingGeometry([mesh]);
+    assert.deepEqual(measured,bounds);
+    assert.equal(segments.length,12);
+    const svg = drawingSvg("<script>bad</script>",measured,segments,"mm");
+    assert.match(svg,/X: 80 mm/);
+    assert.match(svg,/Y: 20 mm/);
+    assert.match(svg,/Z: 10 mm/);
+    assert.match(svg,/ÖN · X\/Y/); assert.match(svg,/ÜST · X\/Z/); assert.match(svg,/SAĞ · Z\/Y/);
+    assert.doesNotMatch(svg,/<script>/);
+    other.name = "part-a";
+    assert.deepEqual(selectionMeshes(root,[parent],"a"),[]);
+    assert.throws(()=>drawingGeometry([]));
+    mesh.geometry.dispose(); mesh.material.dispose(); other.geometry.dispose(); other.material.dispose();
+  }],
+  ["inspection smooth surfaces give projected contour edges", () => {
+    const sphere = new Mesh(new SphereGeometry(10,32,24),new MeshStandardMaterial());
+    const {bounds,segments,silhouettes} = drawingGeometry([sphere]);
+    assert.ok(silhouettes.every(view=>view.length>0));
+    assert.match(drawingSvg("Sphere",bounds,segments,"mm",silhouettes),/X: 20 mm/);
+    sphere.geometry.dispose(); sphere.material.dispose();
+  }],
+  ["capture size preserves aspect, hardware and pixel caps", () => {
+    assert.deepEqual(captureSize(1280,720,3840,8_400_000),{width:3840,height:2160});
+    assert.deepEqual(captureSize(1280,720,3840,8_400_000,2048),{width:2048,height:1152});
+    const portrait = captureSize(720,1280,1920,2_073_600,Infinity,true);
+    assert.equal(portrait.width%2,0);assert.equal(portrait.height%2,0);
+    assert.ok(portrait.width*portrait.height<=2_073_600);
+    const fit = fitRect({width:900,height:1600},{width:1920,height:1080});
+    assert.equal(fit.height,1080);assert.ok(fit.x>0);
+    assert.throws(()=>captureSize(0,720,3840,8_400_000));
+  }],
+  ["capture chooses only supported silent container and safe filename",()=>{
+    assert.equal(recordingMime(m=>m==="video/webm;codecs=vp8"),"video/webm;codecs=vp8");
+    assert.equal(recordingMime(m=>m==="video/mp4"),"video/mp4");
+    assert.equal(recordingMime(()=>false),"");
+    assert.equal(recordingExtension("video/mp4;codecs=avc1"),"mp4");
+    assert.equal(recordingExtension("video/webm;codecs=vp9"),"webm");
+    assert.equal(safeCaptureName("../Parça: 1.stp"),"_Parça_1.stp");
+    assert.equal(MAX_RECORD_SECONDS,120);
+  }],
+  ["supplier sheet requires explicit physical unit and labels source/limitations",()=>{
+    assert.equal(canMakeSupplierSheet("native",true),false);
+    assert.equal(canMakeSupplierSheet("mm",false),false);
+    assert.equal(canMakeSupplierSheet("mm",true),true);
+    assert.match(unitBasis("a.step",true,"mm"),/OCCT/);
+    assert.match(unitBasis("a.glb",true,"m"),/1000 mm/);
+    assert.match(unitBasis("a.stl",true,"cm"),/10 mm/);
+    const b={min:[0,0,0] as const,max:[80,50,12] as const};
+    const edges=[[[0,0,0],[80,50,12]] as const];
+    const meta={sourceName:"<fixture>.step",occurrenceId:"component_1",confirmed:false,sourceBasis:unitBasis("fixture.step",true,"mm")};
+    assert.throws(()=>drawingSvg("fixture",b,edges,"mm",[],meta));
+    assert.throws(()=>drawingSvg("fixture",b,edges,"native",[],{...meta,confirmed:true}));
+    const sheet=drawingSvg("fixture",b,edges,"mm",[],{...meta,confirmed:true});
+    assert.match(sheet,/Parça ölçü paftası/);assert.match(sheet,/X: 80 mm/);assert.match(sheet,/Y: 50 mm/);assert.match(sheet,/Z: 12 mm/);
+    assert.match(sheet,/&lt;fixture&gt;\.step/);assert.match(sheet,/component_1/);assert.match(sheet,/NTS/);assert.match(sheet,/imalat öncesi/);
+    assert.equal(SHEET_PIXELS.width,3508);assert.equal(SHEET_PIXELS.height,2480);
+    assert.ok(Math.abs(A4_LANDSCAPE_POINTS.width/A4_LANDSCAPE_POINTS.height-297/210)<0.001);
+  }],
   ["CAD popups separate orientation presets from part actions", () => {
     const render = (views: boolean) => renderToStaticMarkup(<CadMenu
       popup={{x:10, y:20, views}} actions={[["Gizle", () => undefined]]}
