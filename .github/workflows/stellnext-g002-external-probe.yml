@@ -1,0 +1,42 @@
+name: stellnext-g002-external-probe
+on:
+  push:
+    branches:
+      - docs/stellnext-g002-external-probe
+permissions:
+  contents: read
+jobs:
+  exact-osv-scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Public dependency versions only
+        run: python3 -B STELLNEXT/G002_IDENTITY/RESIDUAL/external_probe.py sca STELLNEXT/G002_IDENTITY/HARDENING/LOCK.json
+  real-antivirus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Install official Ubuntu packages on disposable runner
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clamav clamav-freshclam
+      - name: Fetch official signed database and test synthetic files
+        shell: bash
+        run: |
+          set -eu
+          db="$(mktemp -d "$RUNNER_TEMP/g002-av.XXXXXX")"
+          trap 'rm -rf "$db"' EXIT
+          printf 'DatabaseMirror database.clamav.net\nDatabaseDirectory %s\n' "$db" > "$db/freshclam.conf"
+          if ! timeout 240 freshclam --config-file="$db/freshclam.conf" --stdout; then
+            echo 'STELLNEXT_PROBE_RESULT {"mode":"av","status":"UNKNOWN","reason":"official database sync failed"}'
+            exit 1
+          fi
+          python3 -B STELLNEXT/G002_IDENTITY/RESIDUAL/external_probe.py av "$db"
