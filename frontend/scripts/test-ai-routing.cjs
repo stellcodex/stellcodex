@@ -184,6 +184,11 @@ const { rank } = require("../src/server/usageRouting");
   assert(incomplete.error && !incomplete.reply);
   assert.equal(incompleteCalls, 1);
   assert.equal(owner.usage.openai.day.requests, 1);
+  for (const period of [owner.usage.openai.day, owner.usage.openai.month]) {
+    assert.equal(period.tokens, 37);
+    assert.equal(period.measured, 1);
+    assert(Math.abs(period.cost - 37 * 2 / 1e6) < 1e-12);
+  }
   console.log("Codex response parsing, legacy route, redaction, quota and no-retry OK");
   console.log("AI routing OK");
 })();
