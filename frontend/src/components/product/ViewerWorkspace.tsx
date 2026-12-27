@@ -419,22 +419,14 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
           )}
           {!popup && active && multi && (
             <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-t border-[#344a5f] bg-[#162638] px-2 py-1 text-xs text-slate-100 [&>button]:whitespace-nowrap">
-              <button className="rounded border border-[#58718a] px-2 py-1.5" onClick={() => frame("selection")}>
-                Seçime odaklan
-              </button>
+              <button title="Seçime odaklan" aria-label="Seçime odaklan" className="rounded border border-[#58718a] px-2 py-1.5" onClick={() => frame("selection")}><CadIcon name="fit" className="h-4 w-4"/></button>
               {solo ? (
-                <button className="rounded border border-[#58718a] px-2 py-1.5" onClick={restore}>
-                  Montaja dön
-                </button>
+                <button title="Montaja dön" aria-label="Montaja dön" className="rounded border border-[#58718a] px-2 py-1.5" onClick={restore}><CadIcon name="reset" className="h-4 w-4"/></button>
               ) : (
                 <>
-                  <button className="rounded border border-[#58718a] px-2 py-1.5" onClick={isolate}>
-                    Yalnız göster
-                  </button>
+                  <button title="Yalnız göster" aria-label="Yalnız göster" className="rounded border border-[#58718a] px-2 py-1.5" onClick={isolate}><CadIcon name="isolate" className="h-4 w-4"/></button>
                   {hidden.length < parts.length - 1 && (
-                    <button className="rounded border border-[#58718a] px-2 py-1.5" onClick={hide}>
-                      Gizle
-                    </button>
+                    <button title="Gizle" aria-label="Gizle" className="rounded border border-[#58718a] px-2 py-1.5" onClick={hide}><CadIcon name="hide" className="h-4 w-4"/></button>
                   )}
                 </>
               )}
