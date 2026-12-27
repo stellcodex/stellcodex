@@ -1,85 +1,62 @@
 #!/usr/bin/env bash
-# STELLCODEX V10 — Preflight Context Guard
-# Run before any execution. Assert CONTEXT_OK=1.
-
+# STELLCODEX — V10 closure / maintenance context guard.
+# Run on the actual execution target; no provider or training authorization.
 set -euo pipefail
 
-REPO_ROOT="/root/workspace"
 FAIL=0
+fail() { printf '[FAIL] %s\n' "$1"; FAIL=1; }
+finish_failure() { printf 'CONTEXT_FAIL=1\nOne or more checks failed. DO NOT PROCEED.\n'; exit 1; }
 
-echo "============================================"
-echo "  STELLCODEX V10 — PREFLIGHT CONTEXT GUARD"
-echo "============================================"
+for tool in realpath dirname jq curl grep; do
+  command -v "$tool" >/dev/null 2>&1 || fail "required tool missing: $tool"
+done
+[[ "$FAIL" -eq 0 ]] || finish_failure
+SCRIPT_PATH=$(realpath -e -- "${BASH_SOURCE[0]}") || finish_failure
+REPO_ROOT=$(cd -- "$(dirname -- "$SCRIPT_PATH")/.." && pwd -P) || finish_failure
 
-# 1. Repo path exists
-if [ -d "$REPO_ROOT" ]; then
-  echo "[OK] repo_root exists: $REPO_ROOT"
+printf 'STELLCODEX — PREFLIGHT CONTEXT GUARD\n'
+[[ -d "$REPO_ROOT" ]] || fail 'repo root missing'
+for file in SYSTEM_STATE.json START_HERE_STELLCODEX_V10.md OPERATOR_RULES.md RECOVERY_BASELINE.md docs/v10/00_V10_MASTER_CONSTITUTION.md docs/v10/16_V10_CONTEXT_CONTINUATION_PROTOCOL.md; do
+  [[ -f "$REPO_ROOT/$file" && -r "$REPO_ROOT/$file" ]] || fail "required file missing: $file"
+done
+
+state="$REPO_ROOT/SYSTEM_STATE.json"
+if jq -es '
+  length == 1 and (.[0] | type == "object" and
+  .system_version == "V10" and
+  .current_phase == "CONTINUATION_AND_MAINTENANCE" and
+  .v10_status == "CLOSED" and
+  .completed_phases_locked == true and
+  (.forbidden_reopen | type == "array" and all(.[]; type == "string")) and
+  (["UI_REBUILD","CORE_REWRITE","FRONTEND_RESET","PHASE_REOPEN","SERVER_AS_AUTHORITY"] -
+    .forbidden_reopen | length == 0) and
+  .authorities.github == "CODE" and
+  .authorities.drive == "ARCHIVE" and
+  .authorities.server == "RUNTIME_ONLY")
+' "$state" >/dev/null 2>&1; then
+  printf '[OK] maintenance state, closure, locks and authorities\n'
 else
-  echo "[FAIL] repo_root missing: $REPO_ROOT"
-  FAIL=1
+  fail 'state invalid or not aligned with V10 closure'
 fi
+anchor="$REPO_ROOT/docs/v10/16_V10_CONTEXT_CONTINUATION_PROTOCOL.md"
+grep -Fq -- 'V10 Phase**: CLOSED.' "$anchor" 2>/dev/null || fail 'canonical closure not confirmed'
+grep -Fq -- 'Next Active Phase**: CONTINUATION_AND_MAINTENANCE.' "$anchor" 2>/dev/null || fail 'canonical maintenance phase not confirmed'
+for doc in START_HERE_STELLCODEX_V10.md RECOVERY_BASELINE.md; do
+  grep -Fxq 'current_phase: CONTINUATION_AND_MAINTENANCE' "$REPO_ROOT/$doc" 2>/dev/null || fail "$doc phase mismatch"
+  grep -Fxq 'v10_status: CLOSED' "$REPO_ROOT/$doc" 2>/dev/null || fail "$doc closure mismatch"
+done
+grep -Fq 'CONTINUATION_AND_MAINTENANCE' "$REPO_ROOT/OPERATOR_RULES.md" 2>/dev/null || fail 'operator rules phase mismatch'
 
-# 2. SYSTEM_STATE.json exists
-if [ -f "$REPO_ROOT/SYSTEM_STATE.json" ]; then
-  echo "[OK] SYSTEM_STATE.json present"
+for endpoint in /api/v1/health /api/v1/stell/health; do
+  if health=$(curl --noproxy '*' --fail --silent --max-time 5 "http://127.0.0.1:8000$endpoint" 2>/dev/null) &&
+      jq -es 'length == 1 and (.[0] | type == "object" and .status == "ok")' <<<"$health" >/dev/null 2>&1; then
+    printf '[OK] health %s\n' "$endpoint"
+  else
+    fail "health $endpoint"
+  fi
+done
+if [[ "$FAIL" -eq 0 ]]; then
+  printf 'CONTEXT_OK=1\nContext checks passed; other authorization gates still apply.\n'
 else
-  echo "[FAIL] SYSTEM_STATE.json MISSING"
-  FAIL=1
-fi
-
-# 3. START_HERE exists
-if [ -f "$REPO_ROOT/START_HERE_STELLCODEX_V10.md" ]; then
-  echo "[OK] START_HERE_STELLCODEX_V10.md present"
-else
-  echo "[FAIL] START_HERE_STELLCODEX_V10.md MISSING"
-  FAIL=1
-fi
-
-# 4. current_phase == SELF_LEARNING_ACTIVE
-PHASE=$(jq -r '.current_phase' "$REPO_ROOT/SYSTEM_STATE.json" 2>/dev/null || echo "UNKNOWN")
-if [ "$PHASE" = "SELF_LEARNING_ACTIVE" ]; then
-  echo "[OK] current_phase = SELF_LEARNING_ACTIVE"
-else
-  echo "[FAIL] current_phase = $PHASE (expected SELF_LEARNING_ACTIVE)"
-  FAIL=1
-fi
-
-# 5. forbidden_reopen exists and non-empty
-FORBIDDEN_LEN=$(jq '.forbidden_reopen | length' "$REPO_ROOT/SYSTEM_STATE.json" 2>/dev/null || echo "0")
-if [ "$FORBIDDEN_LEN" -gt 0 ]; then
-  echo "[OK] forbidden_reopen has $FORBIDDEN_LEN entries"
-else
-  echo "[FAIL] forbidden_reopen is empty or missing"
-  FAIL=1
-fi
-
-# 6. Backend health
-HEALTH=$(curl -s --max-time 5 http://127.0.0.1:8000/api/v1/health 2>/dev/null || echo "{}")
-HEALTH_STATUS=$(echo "$HEALTH" | jq -r '.status' 2>/dev/null || echo "fail")
-if [ "$HEALTH_STATUS" = "ok" ]; then
-  echo "[OK] backend health = ok"
-else
-  echo "[FAIL] backend health = $HEALTH_STATUS"
-  FAIL=1
-fi
-
-# 7. AI health
-AI_HEALTH=$(curl -s --max-time 5 http://127.0.0.1:8000/api/v1/stell/health 2>/dev/null || echo "{}")
-AI_STATUS=$(echo "$AI_HEALTH" | jq -r '.status' 2>/dev/null || echo "fail")
-if [ "$AI_STATUS" = "ok" ]; then
-  echo "[OK] stell-ai health = ok"
-else
-  echo "[FAIL] stell-ai health = $AI_STATUS"
-  FAIL=1
-fi
-
-echo "--------------------------------------------"
-if [ "$FAIL" -eq 0 ]; then
-  echo "CONTEXT_OK=1"
-  echo "All checks passed. Safe to proceed."
-  exit 0
-else
-  echo "CONTEXT_FAIL=1"
-  echo "One or more checks failed. DO NOT PROCEED."
-  exit 1
+  finish_failure
 fi
