@@ -1,0 +1,109 @@
+{
+  "graph": {
+    "annotated-doc": [],
+    "annotated-types": [],
+    "anyio": [
+      "idna",
+      "typing-extensions"
+    ],
+    "certifi": [],
+    "cffi": [
+      "pycparser"
+    ],
+    "click": [],
+    "cryptography": [
+      "cffi"
+    ],
+    "ezdxf": [
+      "fonttools",
+      "numpy",
+      "pyparsing",
+      "typing-extensions"
+    ],
+    "fastapi": [
+      "annotated-doc",
+      "pydantic",
+      "starlette",
+      "typing-extensions",
+      "typing-inspection"
+    ],
+    "fonttools": [],
+    "h11": [],
+    "httpcore": [
+      "certifi",
+      "h11"
+    ],
+    "httpx": [
+      "anyio",
+      "certifi",
+      "httpcore",
+      "idna"
+    ],
+    "idna": [],
+    "numpy": [],
+    "packaging": [],
+    "pycparser": [],
+    "pydantic": [
+      "annotated-types",
+      "pydantic-core",
+      "typing-extensions",
+      "typing-inspection"
+    ],
+    "pydantic-core": [
+      "typing-extensions"
+    ],
+    "pyjwt": [],
+    "pyparsing": [],
+    "pypdf": [],
+    "starlette": [
+      "anyio",
+      "typing-extensions"
+    ],
+    "typing-extensions": [],
+    "typing-inspection": [
+      "typing-extensions"
+    ],
+    "uvicorn": [
+      "click",
+      "h11"
+    ]
+  },
+  "packages": {
+    "annotated-doc": "0.0.5",
+    "annotated-types": "0.8.0",
+    "anyio": "4.14.2",
+    "certifi": "2026.10.19",
+    "cffi": "2.1.1",
+    "click": "8.4.2",
+    "cryptography": "50.0.0",
+    "ezdxf": "1.4.5",
+    "fastapi": "0.141.1",
+    "fonttools": "4.61.1",
+    "h11": "0.16.0",
+    "httpcore": "1.0.9",
+    "httpx": "0.28.1",
+    "idna": "3.18",
+    "numpy": "2.3.5",
+    "packaging": "26.4",
+    "pycparser": "3.0",
+    "pydantic": "2.13.4",
+    "pydantic-core": "2.46.4",
+    "pyjwt": "2.13.0",
+    "pyparsing": "3.3.2",
+    "pypdf": "6.21.4",
+    "starlette": "1.6.0",
+    "typing-extensions": "4.16.0",
+    "typing-inspection": "0.4.3",
+    "uvicorn": "0.52.1"
+  },
+  "roots": [
+    "cryptography",
+    "ezdxf",
+    "fastapi",
+    "httpx",
+    "packaging",
+    "pyjwt",
+    "pypdf",
+    "uvicorn"
+  ]
+}

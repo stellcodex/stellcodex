@@ -1,0 +1,492 @@
+{
+  "bomFormat": "CycloneDX",
+  "components": [
+    {
+      "bom-ref": "pkg:pypi/annotated-doc@0.0.5",
+      "name": "annotated-doc",
+      "properties": [
+        {
+          "name": "stellnext:installed-record-sha256",
+          "value": "d0183be2a86b24c0b53c8c29be4be91f5efb42e587721c452bd3208dea5dbb2f"
+        }
+      ],
+      "purl": "pkg:pypi/annotated-doc@0.0.5",
+      "type": "library",
+      "version": "0.0.5"
+    },
+    {
+      "bom-ref": "pkg:pypi/annotated-types@0.8.0",
+      "name": "annotated-types",
+      "properties": [
+        {
+          "name": "stellnext:installed-record-sha256",
+          "value": "3999aa3e7cd1afa1ae67b55bf5b04bbc3ca55fdd6c7dcfe571b1aad05da849af"
+        }
+      ],
+      "purl": "pkg:pypi/annotated-types@0.8.0",
+      "type": "library",
+      "version": "0.8.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/anyio@4.14.2",
+      "name": "anyio",
+      "properties": [
+        {
+          "name": "stellnext:installed-record-sha256",
+          "value": "b2f584591e5f312807fb34cf74d7f9cd5c4944dab171dabf4c21e268e6a6e263"
+        }
+      ],
+      "purl": "pkg:pypi/anyio@4.14.2",
+      "type": "library",
+      "version": "4.14.2"
+    },
+    {
+      "bom-ref": "pkg:pypi/certifi@2026.10.19",
+      "name": "certifi",
+      "properties": [
+        {
+          "name": "stellnext:installed-record-sha256",
+          "value": "7fd186dcd29848d0ebd5e715e4ab615fc99f99b6400afde97c67808a5ad4e93f"
+        }
+      ],
+      "purl": "pkg:pypi/certifi@2026.10.19",
+      "type": "library",
+      "version": "2026.10.19"
+    },
+    {
+      "bom-ref": "pkg:pypi/cffi@2.1.1",
+      "name": "cffi",
+      "properties": [
+        {
+          "name": "stellnext:installed-record-sha256",
+          "value": "b78b466ba482a00df44b223631404c57bb946c9dfa6f3744407f434ec35be409"
+        }
+      ],
+      "purl": "pkg:pypi/cffi@2.1.1",
+      "type": "library",
+      "version": "2.1.1"
+    },
+    {
+      "bom-ref": "pkg:pypi/click@8.4.2",
+      "name": "click",
+      "properties": [
+        {
+          "name": "stellnext:installed-record-sha256",
+          "value": "894d1e868b621970b45398c91bf33e1d7a0d129a9bba07a9bbe3b5a3a86e9c58"
+        }
+      ],
+      "purl": "pkg:pypi/click@8.4.2",
+      "type": "library",
+      "version": "8.4.2"
+    },
+    {
+      "bom-ref": "pkg:pypi/cryptography@50.0.0",
+      "name": "cryptography",
+      "properties": [
+        {
+          "name": "stellnext:installed-record-sha256",
+          "value": "380ebecc48a45d470879f84e7c02eca8985d4ebcf0bf81c9e93810311ffbde6b"
+        }
+      ],
+      "purl": "pkg:pypi/cryptography@50.0.0",
+      "type": "library",
+      "version": "50.0.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/ezdxf@1.4.5",
+      "name": "ezdxf",
+      "properties": [
+        {
+          "name": "stellnext:installed-record-sha256",
+          "value": "8ef1a7fd1f389dba3ec21e5b2e11f6b78f0cdaadc101f7455eb48499a7a56eca"
+        }
+      ],
+      "purl": "pkg:pypi/ezdxf@1.4.5",
+      "type": "library",
+      "version": "1.4.5"
+    },
+    {
+      "bom-ref": "pkg:pypi/fastapi@0.141.1",
+      "name": "fastapi",
+      "properties": [
+        {
+          "name": "stellnext:installed-record-sha256",
+          "value": "66bb6e3b38eacf43f4761d75273c8d62de62434558c1a39f1acf74dca911025b"
+        }
+      ],
+      "purl": "pkg:pypi/fastapi@0.141.1",
+      "type": "library",
+      "version": "0.141.1"
+    },
+    {
+      "bom-ref": "pkg:pypi/fonttools@4.61.1",
+      "name": "fonttools",
+      "properties": [
+        {
+          "name": "stellnext:installed-record-sha256",
+          "value": "c0d1e2ab0a652c797d9a9117459586f73e4f809d4c78f76c37e3504fb57fe05c"
+        }
+      ],
+      "purl": "pkg:pypi/fonttools@4.61.1",
+      "type": "library",
+      "version": "4.61.1"
+    },
+    {
+      "bom-ref": "pkg:pypi/h11@0.16.0",
+      "name": "h11",
+      "properties": [
+        {
+          "name": "stellnext:installed-record-sha256",
+          "value": "fa83fcec506310ef27455d776ed1b5a86b14746f2c48bc7fd29f41d2320630ea"
+        }
+      ],
+      "purl": "pkg:pypi/h11@0.16.0",
+      "type": "library",
+      "version": "0.16.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/httpcore@1.0.9",
+      "name": "httpcore",
+      "properties": [
+        {
+          "name": "stellnext:installed-record-sha256",
+          "value": "34eb3d2e270764d5b764e0bb2c9a319899865973bd5feaa26ee8dd093e0775ac"
+        }
+      ],
+      "purl": "pkg:pypi/httpcore@1.0.9",
+      "type": "library",
+      "version": "1.0.9"
+    },
+    {
+      "bom-ref": "pkg:pypi/httpx@0.28.1",
+      "name": "httpx",
+      "properties": [
+        {
+          "name": "stellnext:installed-record-sha256",
+          "value": "99be1d7ca2c22291b2d1791d7d97f5d6a602329985652ed200469f3a833754b5"
+        }
+      ],
+      "purl": "pkg:pypi/httpx@0.28.1",
+      "type": "library",
+      "version": "0.28.1"
+    },
+    {
+      "bom-ref": "pkg:pypi/idna@3.18",
+      "name": "idna",
+      "properties": [
+        {
+          "name": "stellnext:installed-record-sha256",
+          "value": "6d0b4512563fad5ca198da27e72fef57d740d55a5399da11ad4ca05f015d939c"
+        }
+      ],
+      "purl": "pkg:pypi/idna@3.18",
+      "type": "library",
+      "version": "3.18"
+    },
+    {
+      "bom-ref": "pkg:pypi/numpy@2.3.5",
+      "name": "numpy",
+      "properties": [
+        {
+          "name": "stellnext:installed-record-sha256",
+          "value": "42a8f08458d3fc698cc77a18680862f9c040843101e17486263a43e9a27619a5"
+        }
+      ],
+      "purl": "pkg:pypi/numpy@2.3.5",
+      "type": "library",
+      "version": "2.3.5"
+    },
+    {
+      "bom-ref": "pkg:pypi/packaging@26.4",
+      "name": "packaging",
+      "properties": [
+        {
+          "name": "stellnext:installed-record-sha256",
+          "value": "838b520963f2bc62c658a0ef710de4942c9b5d53a19da8ddb72a766d1936c4b5"
+        }
+      ],
+      "purl": "pkg:pypi/packaging@26.4",
+      "type": "library",
+      "version": "26.4"
+    },
+    {
+      "bom-ref": "pkg:pypi/pycparser@3.0",
+      "name": "pycparser",
+      "properties": [
+        {
+          "name": "stellnext:installed-record-sha256",
+          "value": "e2a0a17fab46b3431c3db0e6b93ac86f45237d4c33d886253435ceb9acdd7514"
+        }
+      ],
+      "purl": "pkg:pypi/pycparser@3.0",
+      "type": "library",
+      "version": "3.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/pydantic@2.13.4",
+      "name": "pydantic",
+      "properties": [
+        {
+          "name": "stellnext:installed-record-sha256",
+          "value": "beff9fa7872c1697f741f99cf1afa0828a251d148c17183aecb80846d6289411"
+        }
+      ],
+      "purl": "pkg:pypi/pydantic@2.13.4",
+      "type": "library",
+      "version": "2.13.4"
+    },
+    {
+      "bom-ref": "pkg:pypi/pydantic-core@2.46.4",
+      "name": "pydantic-core",
+      "properties": [
+        {
+          "name": "stellnext:installed-record-sha256",
+          "value": "a2da61706caae10abe51fed66d8d9a0270f7a80a2fac9243d3d324dc6c912563"
+        }
+      ],
+      "purl": "pkg:pypi/pydantic-core@2.46.4",
+      "type": "library",
+      "version": "2.46.4"
+    },
+    {
+      "bom-ref": "pkg:pypi/pyjwt@2.13.0",
+      "name": "pyjwt",
+      "properties": [
+        {
+          "name": "stellnext:installed-record-sha256",
+          "value": "3afc60bab5d60acde4ee5f7cc1cfae8bc97b239bd1494455ef31fdc744577fb7"
+        }
+      ],
+      "purl": "pkg:pypi/pyjwt@2.13.0",
+      "type": "library",
+      "version": "2.13.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/pyparsing@3.3.2",
+      "name": "pyparsing",
+      "properties": [
+        {
+          "name": "stellnext:installed-record-sha256",
+          "value": "32a3efd8f5c276e3e4b59c8448f80c495284ed2a6ce9c86e44da9ba1bcb19283"
+        }
+      ],
+      "purl": "pkg:pypi/pyparsing@3.3.2",
+      "type": "library",
+      "version": "3.3.2"
+    },
+    {
+      "bom-ref": "pkg:pypi/pypdf@6.21.4",
+      "name": "pypdf",
+      "properties": [
+        {
+          "name": "stellnext:installed-record-sha256",
+          "value": "3388d6eb552abf6b9ee03d86e4d270af59f75b00c465e1957358ef97f8a7d03d"
+        }
+      ],
+      "purl": "pkg:pypi/pypdf@6.21.4",
+      "type": "library",
+      "version": "6.21.4"
+    },
+    {
+      "bom-ref": "pkg:pypi/starlette@1.6.0",
+      "name": "starlette",
+      "properties": [
+        {
+          "name": "stellnext:installed-record-sha256",
+          "value": "8359a7a4c548a2ddf831b53f859d13edfc321727e01fcc93e0b48353ad21b385"
+        }
+      ],
+      "purl": "pkg:pypi/starlette@1.6.0",
+      "type": "library",
+      "version": "1.6.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/typing-extensions@4.16.0",
+      "name": "typing-extensions",
+      "properties": [
+        {
+          "name": "stellnext:installed-record-sha256",
+          "value": "a346a921aa5be35b34ced3258614183d152887b954caaae5de2a94be72d5f2ec"
+        }
+      ],
+      "purl": "pkg:pypi/typing-extensions@4.16.0",
+      "type": "library",
+      "version": "4.16.0"
+    },
+    {
+      "bom-ref": "pkg:pypi/typing-inspection@0.4.3",
+      "name": "typing-inspection",
+      "properties": [
+        {
+          "name": "stellnext:installed-record-sha256",
+          "value": "c394a3748ea9d3db98448409501327f702d607feb40df2fb41b3e1eb892aad2b"
+        }
+      ],
+      "purl": "pkg:pypi/typing-inspection@0.4.3",
+      "type": "library",
+      "version": "0.4.3"
+    },
+    {
+      "bom-ref": "pkg:pypi/uvicorn@0.52.1",
+      "name": "uvicorn",
+      "properties": [
+        {
+          "name": "stellnext:installed-record-sha256",
+          "value": "c61874b286665f9cc955714b7017f5988e8c6c70bd067524545017a46cc468b0"
+        }
+      ],
+      "purl": "pkg:pypi/uvicorn@0.52.1",
+      "type": "library",
+      "version": "0.52.1"
+    }
+  ],
+  "dependencies": [
+    {
+      "dependsOn": [],
+      "ref": "pkg:pypi/annotated-doc@0.0.5"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:pypi/annotated-types@0.8.0"
+    },
+    {
+      "dependsOn": [
+        "pkg:pypi/idna@3.18",
+        "pkg:pypi/typing-extensions@4.16.0"
+      ],
+      "ref": "pkg:pypi/anyio@4.14.2"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:pypi/certifi@2026.10.19"
+    },
+    {
+      "dependsOn": [
+        "pkg:pypi/pycparser@3.0"
+      ],
+      "ref": "pkg:pypi/cffi@2.1.1"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:pypi/click@8.4.2"
+    },
+    {
+      "dependsOn": [
+        "pkg:pypi/cffi@2.1.1"
+      ],
+      "ref": "pkg:pypi/cryptography@50.0.0"
+    },
+    {
+      "dependsOn": [
+        "pkg:pypi/fonttools@4.61.1",
+        "pkg:pypi/numpy@2.3.5",
+        "pkg:pypi/pyparsing@3.3.2",
+        "pkg:pypi/typing-extensions@4.16.0"
+      ],
+      "ref": "pkg:pypi/ezdxf@1.4.5"
+    },
+    {
+      "dependsOn": [
+        "pkg:pypi/annotated-doc@0.0.5",
+        "pkg:pypi/pydantic@2.13.4",
+        "pkg:pypi/starlette@1.6.0",
+        "pkg:pypi/typing-extensions@4.16.0",
+        "pkg:pypi/typing-inspection@0.4.3"
+      ],
+      "ref": "pkg:pypi/fastapi@0.141.1"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:pypi/fonttools@4.61.1"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:pypi/h11@0.16.0"
+    },
+    {
+      "dependsOn": [
+        "pkg:pypi/certifi@2026.10.19",
+        "pkg:pypi/h11@0.16.0"
+      ],
+      "ref": "pkg:pypi/httpcore@1.0.9"
+    },
+    {
+      "dependsOn": [
+        "pkg:pypi/anyio@4.14.2",
+        "pkg:pypi/certifi@2026.10.19",
+        "pkg:pypi/httpcore@1.0.9",
+        "pkg:pypi/idna@3.18"
+      ],
+      "ref": "pkg:pypi/httpx@0.28.1"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:pypi/idna@3.18"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:pypi/numpy@2.3.5"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:pypi/packaging@26.4"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:pypi/pycparser@3.0"
+    },
+    {
+      "dependsOn": [
+        "pkg:pypi/annotated-types@0.8.0",
+        "pkg:pypi/pydantic-core@2.46.4",
+        "pkg:pypi/typing-extensions@4.16.0",
+        "pkg:pypi/typing-inspection@0.4.3"
+      ],
+      "ref": "pkg:pypi/pydantic@2.13.4"
+    },
+    {
+      "dependsOn": [
+        "pkg:pypi/typing-extensions@4.16.0"
+      ],
+      "ref": "pkg:pypi/pydantic-core@2.46.4"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:pypi/pyjwt@2.13.0"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:pypi/pyparsing@3.3.2"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:pypi/pypdf@6.21.4"
+    },
+    {
+      "dependsOn": [
+        "pkg:pypi/anyio@4.14.2",
+        "pkg:pypi/typing-extensions@4.16.0"
+      ],
+      "ref": "pkg:pypi/starlette@1.6.0"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:pypi/typing-extensions@4.16.0"
+    },
+    {
+      "dependsOn": [
+        "pkg:pypi/typing-extensions@4.16.0"
+      ],
+      "ref": "pkg:pypi/typing-inspection@0.4.3"
+    },
+    {
+      "dependsOn": [
+        "pkg:pypi/click@8.4.2",
+        "pkg:pypi/h11@0.16.0"
+      ],
+      "ref": "pkg:pypi/uvicorn@0.52.1"
+    }
+  ],
+  "specVersion": "1.6",
+  "version": 1
+}
