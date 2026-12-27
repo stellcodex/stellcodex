@@ -14,6 +14,10 @@ import { labels, matches, fingerprint, readDriveIndex, canUploadTo, unconfirmedF
 import {format} from "../components/viewer/format";
 import { CadMenu } from "../components/viewer/CadMenu";
 import { buildAssembly } from "../components/viewer/stepAssembly";
+import { defaultUnit, drawingSvg, sectionPlane, visiblePoint, lengthLabel } from "../components/viewer/inspectionMath";
+import { drawingGeometry, measuredBounds, partRows, selectionMeshes } from "../components/viewer/inspectionGeometry";
+import { BoxGeometry, Group, Mesh, MeshStandardMaterial, SphereGeometry } from "three";
+import type { ViewerNodeRecord } from "../lib/contracts/ui";
 import { uploadFile } from "../lib/api/files";
 import { logout } from "../lib/api/auth";
 import assert from "node:assert/strict";
@@ -663,6 +667,65 @@ const checks: Array<[string, () => void | Promise<void>]> = [
     assert.equal(scene.children[1].visible,true);
   }],
 
+  ["inspection section uses actual bounds and rejects clipped picks", () => {
+    const bounds = { min:[10,-10,5] as const, max:[90,30,25] as const };
+    const p = sectionPlane(bounds, {axis:"x",percent:25,reversed:false});
+    assert.equal(p.at,30);
+    assert.equal(visiblePoint([31,0,10],p),true);
+    assert.equal(visiblePoint([29,0,10],p),false);
+    const reversed = sectionPlane(bounds, {axis:"z",percent:50,reversed:true});
+    assert.equal(reversed.at,15);
+    assert.equal(visiblePoint([0,0,16],reversed),false);
+    assert.equal(visiblePoint([0,0,14],reversed),true);
+  }],
+  ["inspection units never guess ambiguous mesh or converted preview", () => {
+    assert.equal(defaultUnit("part.STEP",true),"mm");
+    assert.equal(defaultUnit("part.glb",true),"m");
+    assert.equal(defaultUnit("part.step",false),"native");
+    assert.equal(defaultUnit("part.stl",true),"native");
+    assert.equal(lengthLabel(0.04,"m"),"40 mm");
+    assert.equal(lengthLabel(2,"inch"),"50,8 mm");
+  }],
+  ["inspection keeps hierarchy and measures just the selected transformed part", () => {
+    const node = (id:string, name:string): ViewerNodeRecord => ({id,occurrenceId:id,partId:id,label:name,kind:"part",partCount:1,gltfNodes:[name],children:[]});
+    const a = node("a","part-a"), b = node("b","part-b");
+    const parent = {...node("parent","Assembly"),kind:"assembly",gltfNodes:[],children:[a,b]};
+    const root = new Group();
+    const nested = new Group();
+    nested.name = "part-a";
+    nested.position.set(10,20,30);
+    const mesh = new Mesh(new BoxGeometry(40,20,10),new MeshStandardMaterial());
+    mesh.scale.set(2,1,1);
+    nested.add(mesh); root.add(nested);
+    const other = new Mesh(new BoxGeometry(500,500,500),new MeshStandardMaterial());
+    other.name = "part-b"; root.add(other);
+    assert.deepEqual(partRows([parent]).map(r=>r.path[0].name),["Assembly","Assembly"]);
+    assert.deepEqual(selectionMeshes(root,[parent],"a"),[mesh]);
+    assert.deepEqual(selectionMeshes(root,[parent],"unknown"),[]);
+    const bounds = measuredBounds([mesh])!;
+    assert.deepEqual(bounds.min,[-30,10,25]);
+    assert.deepEqual(bounds.max,[50,30,35]);
+    const {bounds: measured,segments} = drawingGeometry([mesh]);
+    assert.deepEqual(measured,bounds);
+    assert.equal(segments.length,12);
+    const svg = drawingSvg("<script>bad</script>",measured,segments,"mm");
+    assert.match(svg,/X: 80 mm/);
+    assert.match(svg,/Y: 20 mm/);
+    assert.match(svg,/Z: 10 mm/);
+    assert.match(svg,/ÖN · X\/Y/); assert.match(svg,/ÜST · X\/Z/); assert.match(svg,/SAĞ · Z\/Y/);
+    assert.doesNotMatch(svg,/<script>/);
+    other.name = "part-a";
+    assert.deepEqual(selectionMeshes(root,[parent],"a"),[]);
+    assert.throws(()=>drawingGeometry([]));
+    mesh.geometry.dispose(); mesh.material.dispose(); other.geometry.dispose(); other.material.dispose();
+  }],
+  ["inspection smooth surfaces give projected contour edges", () => {
+    const sphere = new Mesh(new SphereGeometry(10,32,24),new MeshStandardMaterial());
+    const {bounds,segments,silhouettes} = drawingGeometry([sphere]);
+    assert.ok(silhouettes.every(view=>view.length>0));
+    assert.match(drawingSvg("Sphere",bounds,segments,"mm",silhouettes),/X: 20 mm/);
+    sphere.geometry.dispose(); sphere.material.dispose();
+  }],
   ["CAD popups separate orientation presets from part actions", () => {
     const render = (views: boolean) => renderToStaticMarkup(<CadMenu
       popup={{x:10, y:20, views}} actions={[["Gizle", () => undefined]]}

@@ -18,6 +18,7 @@ import {
   Raycaster,
   MOUSE,
   Matrix3,
+  Plane,
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
@@ -25,6 +26,8 @@ import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { ErrorState } from "@/components/primitives/ErrorState";
 import { EmptyState } from "@/components/primitives/EmptyState";
 import type { ViewerModel, ViewerNodeRecord } from "@/lib/contracts/ui";
+import { defaultUnit, drawingSvg, lengthLabel, sectionPlane, visiblePoint, type Section, type Unit } from "./inspectionMath";
+import { drawingGeometry, measuredBounds, sceneBounds, selectionMeshes } from "./inspectionGeometry";
 
 function flattenNodes(nodes: ViewerNodeRecord[]) {
   const result: ViewerNodeRecord[] = [];
@@ -66,6 +69,11 @@ interface OrbitControlsHandle {
   update: () => void;
 }
 
+function belongsToNames(object: Object3D, names: Set<string>) {
+  for (let node: Object3D | null = object; node; node = node.parent) if (names.has(node.name)) return true;
+  return false;
+}
+
 function fitCameraToObjects(
   cameraObject: Object3D,
   controls: OrbitControlsHandle | null,
@@ -77,7 +85,7 @@ function fitCameraToObjects(
   root.updateMatrixWorld(true);
   root.traverseVisible((object) => {
     if (!(object instanceof Mesh)) return;
-    if (targetNames && targetNames.size > 0 && !targetNames.has(object.name))
+    if (targetNames && targetNames.size > 0 && !belongsToNames(object, targetNames))
       return;
     if (!object.visible) return;
     bounds.expandByObject(object);
@@ -128,6 +136,7 @@ type Tools = {
   points: Vector3[];
   pick: (p: Vector3) => void;
   source: (object: Object3D | null) => void;
+  clip: ReturnType<typeof sectionPlane> | null;
 };
 function ModelScene({
   tools,
@@ -215,6 +224,14 @@ function ModelScene({
   const controlsRef = React.useRef<OrbitControlsImpl | null>(null);
   const { camera, size, gl, invalidate } = useThree();
 
+  const clip = tools.clip;
+  React.useEffect(() => {
+    const previous = gl.clippingPlanes;
+    gl.clippingPlanes = clip ? [new Plane(new Vector3(...clip.normal), clip.constant)] : [];
+    invalidate();
+    return () => { gl.clippingPlanes = previous; invalidate(); };
+  }, [gl, clip, invalidate]);
+
   const nodeNameToOccurrence = React.useMemo(
     () => buildNodeNameIndex(nodes),
     [nodes],
@@ -256,7 +273,7 @@ function ModelScene({
           ? object.material[0]
           : object.material;
         if (!(material instanceof MeshStandardMaterial)) return;
-        const selected = selectedNodeNames.has(object.name);
+        const selected = belongsToNames(object, selectedNodeNames);
         if (selected) material.color.set("#409ff2");
         else if (object.userData.base)
           material.color.copy(object.userData.base);
@@ -321,7 +338,7 @@ function ModelScene({
       scene.traverseVisible((o) => {
         if (o instanceof Mesh) targets.push(o);
       });
-      const hit = ray.intersectObjects(targets, false)[0];
+      const hit = ray.intersectObjects(targets, false).find(h => visiblePoint(h.point.toArray(), tools.clip));
       if (tools.measuring && first.button === 0) {
         if (hit) tools.pick(hit.point.clone());
         return;
@@ -402,12 +419,11 @@ function ModelScene({
     );
   }, [camera, scene, size.width, size.height]);
 
+  const reportScene = tools.source;
   React.useEffect(() => {
-    tools.source(scene);
-    return () => {
-      tools.source(null);
-    };
-  }, [scene, tools]);
+    reportScene(scene);
+    return () => reportScene(null);
+  }, [scene, reportScene]);
   return (
     <>
       {tools.points.length === 2 && (
@@ -441,6 +457,7 @@ function ModelScene({
 
 export interface ViewerCanvasProps {
   assembly?: Object3D;
+  directGeometry?: boolean;
   onClear?: () => void;
   onPopup?: (popup: CadPopup) => void;
   direction?: Direction;
@@ -458,6 +475,7 @@ export interface ViewerCanvasProps {
 
 export function ViewerCanvas({
   assembly,
+  directGeometry = false,
   onClear,
   onPopup,
   direction,
@@ -472,9 +490,65 @@ export function ViewerCanvas({
   const [measuring, toggle] = React.useState(false),
     [points, set] = React.useState<Vector3[]>([]);
   const source = React.useRef<Object3D | null>(null);
+  const [scene, setScene] = React.useState<Object3D | null>(null);
+  const [section, setSection] = React.useState<Section | null>(null);
+  const [unit, setUnit] = React.useState<Unit>(() => defaultUnit(viewer.file.originalName, directGeometry));
+  const [notice, setNotice] = React.useState("");
+  const [drawingBusy, setDrawingBusy] = React.useState(false);
   const bindScene = React.useCallback((o: Object3D | null) => {
     source.current = o;
+    setScene(o);
+    set([]);
   }, []);
+  React.useEffect(() => {
+    setUnit(defaultUnit(viewer.file.originalName, directGeometry));
+    setSection(null);
+    setNotice("");
+  }, [viewer.file.originalName, directGeometry]);
+  const fullBounds = React.useMemo(() => scene ? sceneBounds(scene) : null, [scene]);
+  const clip = React.useMemo(() => section && fullBounds ? sectionPlane(fullBounds, section) : null, [fullBounds, section]);
+  const selectedId = selectedOccurrenceIds.length === 1 ? selectedOccurrenceIds[0] : "";
+  const selectedMeshes = React.useMemo(() => scene ? selectionMeshes(scene, viewer.nodes, selectedId) : [], [scene, viewer.nodes, selectedId]);
+  const bounds = React.useMemo(() => measuredBounds(selectedMeshes), [selectedMeshes]);
+  const label = flattenNodes(viewer.nodes).find(n => n.occurrenceId === selectedId)?.label ?? "";
+  const currentSelection = React.useRef({ id: selectedId, unit });
+  currentSelection.current = { id: selectedId, unit };
+  const isCurrent = () => source.current === scene && currentSelection.current.id === selectedId && currentSelection.current.unit === unit;
+  function changeSection(value: Section | null) {
+    setSection(value);
+    set([]);
+  }
+  async function downloadDrawing(ext: "svg" | "png") {
+    if (drawingBusy || !bounds || !scene || !isCurrent() || !selectedId) return;
+    setDrawingBusy(true);
+    setNotice("");
+    try {
+      const { bounds, segments, silhouettes } = drawingGeometry(selectedMeshes);
+      const svg = drawingSvg(label, bounds, segments, unit, silhouettes);
+      const file = (label || "parca").replace(/[^\p{L}\p{N}_.-]+/gu, "_").slice(0, 80) + "-olculu";
+      const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
+      if (ext === "svg") downloadCopy(blob, file + ".svg");
+      else {
+        const url = URL.createObjectURL(blob);
+        try {
+          const image = new Image();
+          await new Promise<void>((resolve, reject) => { image.onload = () => resolve(); image.onerror = reject; image.src = url; });
+          if (!isCurrent()) throw new Error("Seçim veya model değişti; yeniden deneyin.");
+          const canvas = document.createElement("canvas");
+          canvas.width = 2400; canvas.height = 1320;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) throw new Error("Resim oluşturulamadı.");
+          ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+          const png = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/png"));
+          if (!png || !isCurrent()) throw new Error("Resim oluşturulamadı veya model değişti.");
+          downloadCopy(png, file + ".png");
+        } finally { URL.revokeObjectURL(url); }
+      }
+      setNotice("Seçili parçanın üç görünüşlü dış ölçü çıktısı hazırlandı.");
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Ölçülü resim oluşturulamadı.");
+    } finally { setDrawingBusy(false); }
+  }
   async function save(ext: string) {
     if (!source.current) return;
     const group = new Object3D();
@@ -552,27 +626,45 @@ export function ViewerCanvas({
 
   return (
     <div className="relative h-full min-h-0 overflow-hidden rounded-[12px] border border-[#eeeeee] bg-gradient-to-b from-slate-100 to-slate-200">
-      <div className="absolute left-2 top-2 z-10 flex flex-wrap gap-3 rounded-lg border bg-white px-3 py-2 text-sm">
-        <button
-          onClick={() => {
-            toggle(!measuring);
-            set([]);
-          }}
-        >
-          {measuring ? "Ölçümü bitir" : "Ölç"}
-        </button>
-        {measuring ? (
-          <span>
-            {points.length === 2
-              ? points[0].distanceTo(points[1]).toFixed(3) + " model birimi"
-              : "Yüzeyde iki nokta seçin"}
-          </span>
-        ) : (
-          <>
-            <button onClick={() => save("stl")}>STL indir</button>
-            <button onClick={() => save("obj")}>OBJ indir</button>
-          </>
+      <div className="absolute left-2 right-2 top-2 z-10 max-h-[45%] w-fit max-w-[calc(100%-1rem)] overflow-auto rounded-lg border bg-white px-3 py-2 text-sm shadow-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className="rounded border px-2 py-1 aria-pressed:bg-blue-100" aria-pressed={measuring} onClick={() => { toggle(!measuring); set([]); }}>
+            {measuring ? "Ölçümü bitir" : "Ölç"}
+          </button>
+          <button type="button" className="rounded border px-2 py-1 aria-pressed:bg-blue-100 disabled:opacity-50" aria-pressed={section !== null} disabled={!fullBounds} onClick={() => changeSection(section ? null : { axis: "x", percent: 50, reversed: false })}>
+            Kesit
+          </button>
+          <label className="flex items-center gap-1">Birim
+            <select aria-label="Model birimi" className="max-w-40 rounded border px-1 py-1" value={unit} onChange={e => setUnit(e.target.value as Unit)}>
+              <option value="native">Model birimi</option>
+              <option value="mm">1 birim = 1 mm</option>
+              <option value="cm">1 birim = 1 cm</option>
+              <option value="m">1 birim = 1 m</option>
+              <option value="inch">1 birim = 1 inç</option>
+            </select>
+          </label>
+          <button type="button" className="rounded border px-2 py-1 disabled:opacity-50" disabled={!bounds || drawingBusy} onClick={() => void downloadDrawing("png")}>Ölçülü resim (PNG)</button>
+          <button type="button" className="rounded border px-2 py-1 disabled:opacity-50" disabled={!bounds || drawingBusy} onClick={() => void downloadDrawing("svg")}>SVG</button>
+          <button type="button" className="px-1" onClick={() => void save("stl")}>STL indir</button>
+          <button type="button" className="px-1" onClick={() => void save("obj")}>OBJ indir</button>
+        </div>
+        {measuring && (
+          <p className="mt-1 text-blue-800" role="status">{points.length === 2 ? "Mesafe: " + lengthLabel(points[0].distanceTo(points[1]), unit) : "Görünür yüzeyde iki nokta seçin."}</p>
         )}
+        {section && (
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <label>Kesit ekseni <select aria-label="Kesit ekseni" className="rounded border px-1" value={section.axis} onChange={e => changeSection({ ...section, axis: e.target.value as Section["axis"] })}>
+              <option value="x">X · YZ</option><option value="y">Y · XZ</option><option value="z">Z · XY</option>
+            </select></label>
+            <label className="flex items-center gap-1">Konum <input aria-label="Kesit konumu" type="range" min={0} max={100} value={section.percent} onChange={e => changeSection({ ...section, percent: Number(e.target.value) })} /> {section.percent}%</label>
+            <button type="button" className="rounded border px-2 py-1" aria-pressed={section.reversed} onClick={() => changeSection({ ...section, reversed: !section.reversed })}>Ters yön</button>
+            <span className="text-xs text-slate-600">Görsel kesit; kesit yüzeyi dolgu içermez.</span>
+          </div>
+        )}
+        {bounds ? (
+          <p className="mt-1 text-xs text-slate-700" role="status">{["X","Y","Z"].map((axis,i) => axis + ": " + lengthLabel(bounds.max[i] - bounds.min[i], unit)).join(" · ")} · Dış ölçüler (tam parça)</p>
+        ) : <p className="mt-1 text-xs text-slate-600">Ölçülü çıktı için ağaçtan ölçülebilir tek bir parça seçin.</p>}
+        {notice && <p className="mt-1 text-xs" role="status">{notice}</p>}
       </div>
       <Canvas
         frameloop="demand"
@@ -586,6 +678,7 @@ export function ViewerCanvas({
               source: bindScene,
               points,
               measuring,
+              clip,
               pick: (p) => set((old) => (old.length === 1 ? [old[0], p] : [p])),
             }}
             onPopup={onPopup}

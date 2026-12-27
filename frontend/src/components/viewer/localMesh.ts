@@ -141,12 +141,18 @@ export async function parseMesh(data: ArrayBuffer, name: string) {
     }
   }
   const nodes: ViewerNodeRecord[] = [];
+  const paths: {id: string; name: string}[][] = [];
   scene.traverse((o) => {
     if (!(o instanceof Mesh) || !o.geometry.attributes.position?.count) return;
     // 3MF can omit normals and rely on the loader material's flat shading.
     const noNormals = !o.geometry.attributes.normal;
     if (noNormals) o.geometry.computeVertexNormals();
     const label = o.name || o.parent?.name || name;
+    const path: {id: string; name: string}[] = [];
+    for (let parent = o.parent; parent && parent !== scene; parent = parent.parent) {
+      if (parent.name.trim()) path.unshift({ id: parent.uuid, name: parent.name });
+    }
+    paths.push(path);
     const id = "mesh_" + nodes.length;
     o.name = id;
     if (
@@ -173,5 +179,5 @@ export async function parseMesh(data: ArrayBuffer, name: string) {
     });
   });
   if (!nodes.length) throw Error();
-  return { scene, nodes, skipped: 0 };
+  return { scene, nodes, paths, skipped: 0 };
 }

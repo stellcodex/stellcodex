@@ -9,15 +9,15 @@ import { RouteErrorState } from "@/components/states/RouteErrorState";
 import { RouteLoadingState } from "@/components/states/RouteLoadingState";
 import { usePolling } from "@/lib/hooks/usePolling";
 import { useViewerData } from "@/lib/hooks/useViewerData";
-import type { ViewerModel, ViewerNodeRecord } from "@/lib/contracts/ui";
+import type { ViewerModel } from "@/lib/contracts/ui";
 import { buildAssembly, loadAssembly } from "../viewer/stepAssembly";
 import { CadMenu, type CadPopup, type Direction } from "../viewer/CadMenu";
 import { ViewerCanvas } from "../viewer/ViewerCanvas";
+import { partRows } from "../viewer/inspectionGeometry";
+import { useInspectionFullscreen } from "../viewer/useInspectionFullscreen";
 
 const button =
   "rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-800 hover:bg-slate-100 aria-pressed:bg-blue-100";
-const leaves = (nodes: ViewerNodeRecord[]): ViewerNodeRecord[] =>
-  nodes.flatMap((n) => (n.children.length ? leaves(n.children) : [n]));
 
 export function ViewerWorkspace({ fileId }: { fileId: string }) {
   return <Workspace key={fileId} fileId={fileId} />;
@@ -84,9 +84,8 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
     seq: 0,
     direction: undefined as Direction | undefined,
   });
-  const [full, setFull] = React.useState(false);
-  const [expanded, setExpanded] = React.useState(false);
-  const root = React.useRef<HTMLDivElement>(null);
+  const { root, full, expanded, toggle: fullscreen } = useInspectionFullscreen();
+  const [treeOpen, setTreeOpen] = React.useState(true);
   const row = React.useRef<HTMLButtonElement>(null);
   const three = viewer.file.kind === "3d";
   React.useEffect(() => {
@@ -111,11 +110,6 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
       });
     };
   }, [fileId, step, attempt, viewer.modelUrl]);
-  React.useEffect(() => {
-    const change = () => setFull(document.fullscreenElement === root.current);
-    document.addEventListener("fullscreenchange", change);
-    return () => document.removeEventListener("fullscreenchange", change);
-  }, []);
   React.useEffect(() => {
     row.current?.scrollIntoView({ block: "nearest" });
   }, [selected]);
@@ -149,14 +143,15 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
     return () => c.abort();
   }, [fileId, originalName, local]);
   const nodes = assembly?.nodes ?? viewer.nodes;
-  const parts = React.useMemo(() => leaves(nodes), [nodes]);
+  const rows = React.useMemo(() => partRows(nodes), [nodes]);
+  const parts = React.useMemo(() => rows.map(({n}) => n), [rows]);
   const active = parts.find((n) => n.occurrenceId === selected);
   const waiting = step && assembly === undefined;
   const multi = parts.length > 1;
-  const filtered = parts
-    .map((n, i) => ({ n, i }))
-    .filter(({ n, i }) =>
-      (String(i + 1) + " " + n.label)
+  const filtered = rows
+    .map(({n, path}, i) => ({ n, i, path: (assembly?.paths?.[i]?.length ? assembly.paths[i] : path) }))
+    .filter(({ n, i, path }) =>
+      (String(i + 1) + " " + n.label + " " + path.map(p => p.name).join(" "))
         .toLocaleLowerCase("tr")
         .includes(search.trim().toLocaleLowerCase("tr")),
     );
@@ -165,7 +160,7 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
     const rows: React.ReactNode[] = [];
     for (const item of items) {
       const { n, i } = item;
-      const branch = step && assembly?.paths?.[i]?.[depth];
+      const branch = item.path[depth];
       if (branch) {
         const children = groups.get(branch.id) ?? [];
         children.push(item);
@@ -196,7 +191,7 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
       rows.push(
         <details key={id} open className="pl-2">
           <summary className="cursor-pointer break-words py-1 text-sm font-medium">
-            {assembly?.paths?.[children[0].i][depth].name} ({children.length})
+            {children[0].path[depth].name} ({children.length})
           </summary>
           {renderParts(children, depth + 1)}
         </details>,
@@ -284,21 +279,6 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
   }
   if (hidden.length || solo) actions.push(["Tümünü göster", restore]);
   actions.push(["Sığdır", () => frame("model")]);
-  async function fullscreen() {
-    if (expanded) {
-      setExpanded(false);
-      return;
-    }
-    if (full) {
-      await document.exitFullscreen();
-      return;
-    }
-    try {
-      await root.current!.requestFullscreen();
-    } catch {
-      setExpanded(true);
-    }
-  }
   if (local && !assembly)
     return assembly === null ? (
       <p>
@@ -329,8 +309,9 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
     <div
       ref={root}
       className={
-        (expanded ? "fixed inset-0 z-50 " : "h-full ") +
-        "flex min-h-[430px] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900"
+        (expanded ? "fixed inset-0 z-50 " : "") +
+        (full ? "h-dvh min-h-0 rounded-none " : "h-full min-h-[430px] rounded-xl ") +
+        "flex flex-col overflow-hidden border border-slate-200 bg-white text-slate-900"
       }
     >
       <header className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-3">
@@ -342,15 +323,16 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
         </h1>
         {rights}
         {three && (
-          <button className={button} onClick={() => frame("model")}>
-            Sığdır
-          </button>
+          <>
+            <button className={button} onClick={() => frame("model")}>Sığdır</button>
+            <button className={button} aria-pressed={treeOpen} onClick={() => setTreeOpen(v => !v)}>Unsur / parça ağacı</button>
+          </>
         )}
         <Link className={button} href={"/files/" + encodeURIComponent(fileId)}>
           Dosya ayrıntıları
         </Link>
         <button className={button} onClick={() => void fullscreen()}>
-          {full || expanded ? "Tam ekrandan çık" : "Tam ekran"}
+          {full ? "Tam ekrandan çık" : "Tam ekran"}
         </button>
       </header>
       {sw && (
@@ -366,8 +348,8 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
         </div>
       )}
       <div className="flex min-h-0 flex-1 flex-col-reverse md:flex-row">
-        {three && (
-          <aside className="flex h-[35%] min-h-0 flex-col border-r border-slate-200 md:h-full md:w-[260px]">
+        {three && treeOpen && (
+          <aside aria-label="Unsur ve parça ağacı" className="flex h-[35%] min-h-0 shrink-0 flex-col border-r border-slate-200 md:h-full md:w-[260px]">
             <div className="flex items-center justify-between gap-1 px-4 py-3 text-sm font-semibold">
               <h2>{step && !assembly ? "Birleşik önizleme" : "Montaj · " + parts.length + " parça"}</h2>
               {(hidden.length > 0 || solo) && (
@@ -376,6 +358,7 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
                 </button>
               )}
             </div>
+            <p className="px-4 pb-1 text-xs text-slate-600">Geometri / montaj ağacı; özgün CAD unsur geçmişi bulunmayabilir.</p>
             {waiting ? (
               <p className="px-4 text-sm text-slate-600" role="status">
                 Montaj parçaları arka planda yükleniyor…
@@ -417,6 +400,7 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
             onPopup={openMenu}
             viewer={{ ...viewer, nodes }}
             assembly={assembly?.scene}
+            directGeometry={Boolean(assembly)}
             selectedOccurrenceIds={selected ? [selected] : []}
             hiddenOccurrenceIds={hidden}
             isolatedOccurrenceId={solo}
