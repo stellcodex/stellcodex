@@ -2,12 +2,13 @@ import { ids, services, type Service } from "../lib/admin/connections";
 import { periodCounters, type Entry, type Task } from "../lib/admin/routing";
 import type { Store, Profile } from "./connectionVault";
 import { connect, input } from "./ownerConnections";
+import { learningScore, recordExperience } from "./stellMemory";
 
 // Editable preferences take precedence over these starting suggestions.
 const order: Record<Task, Service[]> = {
-  general: ["openai", "gemini", "anthropic", "qwen"],
-  code: ["anthropic", "openai", "deepseek", "qwen"],
-  analysis: ["openai", "deepseek", "gemini", "anthropic"],
+  general: ["openai", "gemini", "qwen", "anthropic", "mistral", "deepseek", "groq", "openrouter", "xai"],
+  code: ["anthropic", "openai", "deepseek", "qwen", "gemini", "mistral", "openrouter", "groq", "xai"],
+  analysis: ["openai", "deepseek", "gemini", "anthropic", "qwen", "mistral", "openrouter", "xai", "groq"],
   writing: ["anthropic", "openai", "mistral", "qwen"],
   social: ["openai", "anthropic", "xai", "gemini"],
   fast: ["groq", "gemini", "mistral", "qwen"],
@@ -67,7 +68,8 @@ export function rank(
         (economy
           ? (a.policy.rate || Infinity) - (b.policy.rate || Infinity)
           : 0) ||
-        weight(a) - weight(b) ||
+        Number(b.policy.preferred.includes(task))-Number(a.policy.preferred.includes(task)) ||
+        (weight(a)-learningScore(store,task,a.service,now))-(weight(b)-learningScore(store,task,b.service,now)) ||
         load(a) - load(b) ||
         a.meter.day.requests - b.meter.day.requests ||
         a.meter.month.requests - b.meter.month.requests,
@@ -83,6 +85,8 @@ export async function routeChat(
     service?: Service;
     model?: string;
     messages?: unknown[];
+    system?: string;
+    experienceTask?: Task;
   },
   commit: () => Promise<unknown>,
   request = fetch,
@@ -121,6 +125,7 @@ export async function routeChat(
       service: e.service,
       key: p.keys[e.service],
       messages: options.messages,
+      system: options.system,
       model,
     });
     if (!payload.success) return { error: "Model veya mesaj geçersiz." };
@@ -130,6 +135,7 @@ export async function routeChat(
     // Reserve the attempt under the vault ETag before sending any content.
     await commit();
     attempts.push(services[e.service][0] + " · " + e.label + " · " + model);
+    const learn=(outcome:"reply"|"rejected"|"uncertain")=>options.experienceTask?recordExperience(store,options.experienceTask,e.service,outcome):undefined;
     let result: Awaited<ReturnType<typeof connect>>;
     try {
       result = await connect(
@@ -138,14 +144,16 @@ export async function routeChat(
         Math.max(1, deadline - Date.now()),
       );
     } catch {
+      if(learn("uncertain")) await commit().catch(()=>undefined);
       return {
         error: "Yanıt alınamadı. Çift ücret riskine karşı istek tekrarlanmadı.",
         attempts,
       };
     }
     if (result.reply) {
+      const experienceId=learn("reply");
       if (result.quota) meter.quota = result.quota;
-      if (result.tokens !== undefined || result.quota) {
+      if (result.tokens !== undefined || result.quota || experienceId) {
         for (const c of [meter.day, meter.month]) {
           if (result.tokens === undefined) continue;
           c.tokens += result.tokens;
@@ -162,14 +170,25 @@ export async function routeChat(
             reply: result.reply,
             attempts,
             notice:
-              "Yanıt alındı ancak token ölçümü kaydedilemedi. Tekrar göndermeyin.",
+              "Yanıt alındı ancak kullanım veya öğrenme kaydı doğrulanamadı. Tekrar göndermeyin.",
           };
         }
       }
-      return { reply: result.reply, attempts };
+      return { reply: result.reply, attempts, experienceId };
     }
-    if (![402, 429, 503].includes(result.status))
+    const learned=learn([401,402,403,404,429,503].includes(result.status)?"rejected":"uncertain");
+    // A definite authentication or model-not-found response is not a completed request.
+    // Automatic mode may choose a different permitted provider, never rotate keys on the same provider.
+    if (options.task && [401, 403, 404].includes(result.status)) {
+      skipped.add(e.service);
+      meter.blockedUntil = Math.max(meter.blockedUntil ?? 0, Date.now() + (result.waitMs ?? 60000));
+      await commit();
+      continue;
+    }
+    if (![402, 429, 503].includes(result.status)) {
+      if(learned) await commit().catch(()=>undefined);
       return { error: result.error, attempts };
+    }
     if (e.service === "deepseek" && result.status === 402) {
       meter.balance = { at: Date.now(), empty: true, text: "DeepSeek bakiye yetersiz (402)" };
       await commit();

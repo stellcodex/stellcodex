@@ -11,8 +11,10 @@ async def supervise(stop: asyncio.Event):
     while not stop.is_set():
         process = None
         try:
+            args = (["app.cad_demand", "--fallback"] if os.getenv("STELL_EMBEDDED_CAD") == "fallback"
+                    else ["app.workers.render_cad"])
             process = await asyncio.create_subprocess_exec(
-                sys.executable, "-m", "app.workers.render_cad",
+                sys.executable, "-m", *args,
                 start_new_session=True,
             )
             while process.returncode is None and not stop.is_set():
@@ -20,7 +22,7 @@ async def supervise(stop: asyncio.Event):
                     await asyncio.wait_for(stop.wait(), 2)
                 except asyncio.TimeoutError:
                     pass
-            if not stop.is_set():
+            if not stop.is_set() and process.returncode != 0:
                 log.warning("CAD worker exited (%s), retrying in 30 seconds", process.returncode)
         except OSError:
             log.exception("CAD worker startup failed")
@@ -42,7 +44,7 @@ async def supervise(stop: asyncio.Event):
 
 def register_render_worker(app):
     if (os.getenv("RENDER_SERVICE_TYPE") != "web" or not os.getenv("REDIS_URL")
-            or os.getenv("STELL_EMBEDDED_CAD", "1") != "1"):
+            or os.getenv("STELL_EMBEDDED_CAD", "1") not in ("1", "fallback")):
         return
 
     @app.on_event("startup")
@@ -63,4 +65,8 @@ if __name__ == "__main__":
 
     os.nice(5)
     prepare_worker_runtime()
-    Worker(["cad"], connection=redis_conn).work()
+    worker = Worker(["cad"], connection=redis_conn)
+    if "--fallback" in sys.argv:
+        worker.work(burst=True, max_jobs=1)
+    else:
+        worker.work(burst="--burst" in sys.argv)

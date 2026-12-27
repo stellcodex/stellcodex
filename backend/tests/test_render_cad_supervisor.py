@@ -83,13 +83,44 @@ class RenderCadSupervisorTest(unittest.IsolatedAsyncioTestCase):
                 stop.set()
             return await awaitable
 
-        with patch.object(asyncio, "create_subprocess_exec", new_callable=AsyncMock,
+        with patch.dict(os.environ, {"STELL_EMBEDDED_CAD": "1"}, clear=True), patch.object(asyncio, "create_subprocess_exec", new_callable=AsyncMock,
                           return_value=proc) as spawn, patch.object(
             asyncio, "wait_for", side_effect=poll_and_stop
         ):
             await render_cad.supervise(stop)
         spawn.assert_awaited_once_with(sys.executable, "-m", "app.workers.render_cad",
                                        start_new_session=True)
+        proc.terminate.assert_called_once_with()
+        proc.wait.assert_awaited_once_with()
+        proc.kill.assert_not_called()
+
+    async def test_fallback_registers_only_for_eligible_render_web(self):
+        env = {"RENDER_SERVICE_TYPE": "web", "REDIS_URL": "redis://mock",
+               "STELL_EMBEDDED_CAD": "fallback"}
+        for service, expected in (("web", {"startup", "shutdown"}), ("worker", set())):
+            with self.subTest(service=service), patch.dict(
+                os.environ, {**env, "RENDER_SERVICE_TYPE": service}, clear=True
+            ):
+                app = FakeApp()
+                render_cad.register_render_worker(app)
+                self.assertEqual(set(app.handlers), expected)
+
+    async def test_fallback_uses_demand_subprocess(self):
+        stop = asyncio.Event()
+        proc = self.process()
+
+        async def spawn_stopping(*args, **kwargs):
+            stop.set()
+            return proc
+
+        with patch.dict(os.environ, {"STELL_EMBEDDED_CAD": "fallback"}, clear=True), patch.object(
+            asyncio, "create_subprocess_exec", new_callable=AsyncMock,
+            side_effect=spawn_stopping
+        ) as spawn:
+            await render_cad.supervise(stop)
+        spawn.assert_awaited_once_with(
+            sys.executable, "-m", "app.cad_demand", "--fallback", start_new_session=True
+        )
         proc.terminate.assert_called_once_with()
         proc.wait.assert_awaited_once_with()
         proc.kill.assert_not_called()
