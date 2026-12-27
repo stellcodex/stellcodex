@@ -94,3 +94,5 @@ jobs:
 
       - name: Build frontend
         run: npm run build
+
+# Revalidate required checks against current main.
