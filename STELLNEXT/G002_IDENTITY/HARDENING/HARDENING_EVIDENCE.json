@@ -1,0 +1,314 @@
+{
+  "artifact_sha256": {
+    "LOCK.json": "26059cc565aea9e49776496411498b3fa915451210b54707a4b073ca80609474",
+    "SBOM.json": "376bd1164a59fb61d51aac6592614901e76920c543f69de4cc1be9d1aa39e31b"
+  },
+  "baseline_report_sha256": "f90149d959a2941c4ccc006198708fd3c00baa9d73f3527d21a9b5a330279d81",
+  "environment": "isolated-local-tls-fixtures",
+  "finished_at": "2026-12-27T15:35:44.004307+00:00",
+  "goal": "G-002",
+  "metrics": {
+    "external_api_calls": 0,
+    "foreign_attempts": 100,
+    "foreign_denied": 100,
+    "http_status_counts": {
+      "200": 100,
+      "404": 100
+    },
+    "local_parallel_batch_seconds": 1.478,
+    "loopback_connect_calls": 13,
+    "new_paid_resources": 0,
+    "packages_in_inventory": 26,
+    "parallel_http_requests": 200,
+    "secret_findings": 0,
+    "secret_scan_files": 12,
+    "unauthorized_access": 0
+  },
+  "passed": 53,
+  "remaining": {
+    "actual_antivirus": "UNKNOWN",
+    "current_cve_advisory_scan": "UNKNOWN",
+    "distributed_load_and_production_restore": "OUT_OF_SCOPE",
+    "filesystem_and_all_service_os_sandbox": "UNKNOWN",
+    "owner_closure": "PENDING",
+    "production_idp_kms": "OUT_OF_SCOPE"
+  },
+  "source_sha256": {
+    "README.md": "6e0d492b020b94718b1da131485ce7687c3e4efeb0ccc16b8ee1f5d48ef00508",
+    "data_security.py": "ff76020bff6158ee81a7959c89360b41d00e493ec3d393268daf749217e721a7",
+    "dependency_security.py": "84d22a9b0a4b2e05b6a84cb1d9c3109ab072ec19b4b43d7a4da79d5ea92f9eb0",
+    "file_policy.py": "e5c59c828a471cce7562acf57066ef28bb771372015a784cb0e85b0c0db3ce76",
+    "parser_worker.py": "eb9c27aea8562cd756bbe696fec7d1917e8eaaff6ecb7b9aa844552fe14135d8",
+    "run_hardening.py": "4df2f3cd7a8ce5a99d50a4dba7c456a451cdb1e9cc99148b77bfcdd356d5f355",
+    "secure_lab.py": "314b399079a174c2941f57ec37fe08fe3bc1828e84adbb21527fa793caa50fbc"
+  },
+  "started_at": "2026-12-27T15:35:36.619167+00:00",
+  "test_count": 53,
+  "tests": [
+    {
+      "group": "TLS",
+      "result": "PASS",
+      "test": "untrusted_ca_refused"
+    },
+    {
+      "group": "TLS",
+      "result": "PASS",
+      "test": "tls_negotiated_version"
+    },
+    {
+      "group": "TLS",
+      "result": "PASS",
+      "test": "verified_local_https"
+    },
+    {
+      "group": "TLS",
+      "result": "PASS",
+      "test": "canonical_https_discovery"
+    },
+    {
+      "group": "TLS",
+      "result": "PASS",
+      "test": "foreign_origin_denied"
+    },
+    {
+      "group": "MFA",
+      "result": "PASS",
+      "test": "secure_mfa_cookie"
+    },
+    {
+      "group": "TLS",
+      "result": "PASS",
+      "test": "tls_oidc_two_clients"
+    },
+    {
+      "group": "TLS",
+      "result": "PASS",
+      "test": "tls_api_access"
+    },
+    {
+      "group": "MFA",
+      "result": "PASS",
+      "test": "other_tenant_login"
+    },
+    {
+      "group": "LOAD",
+      "result": "PASS",
+      "test": "tenant_file_created"
+    },
+    {
+      "group": "LOAD",
+      "result": "PASS",
+      "test": "100_foreign_100_valid_parallel"
+    },
+    {
+      "group": "MFA",
+      "result": "PASS",
+      "test": "recovery_wrong_code_denied"
+    },
+    {
+      "group": "MFA",
+      "result": "PASS",
+      "test": "recovery_wrong_password_denied"
+    },
+    {
+      "group": "MFA",
+      "result": "PASS",
+      "test": "recovery_new_otp_proof"
+    },
+    {
+      "group": "MFA",
+      "result": "PASS",
+      "test": "recovery_success"
+    },
+    {
+      "group": "MFA",
+      "result": "PASS",
+      "test": "recovery_code_one_time"
+    },
+    {
+      "group": "MFA",
+      "result": "PASS",
+      "test": "old_tokens_and_refresh_revoked"
+    },
+    {
+      "group": "MFA",
+      "result": "PASS",
+      "test": "other_tenant_session_preserved"
+    },
+    {
+      "group": "MFA",
+      "result": "PASS",
+      "test": "old_mfa_denied"
+    },
+    {
+      "group": "MFA",
+      "result": "PASS",
+      "test": "new_mfa_login"
+    },
+    {
+      "group": "MFA",
+      "result": "PASS",
+      "test": "new_session_after_recovery"
+    },
+    {
+      "group": "MFA",
+      "result": "PASS",
+      "test": "recovery_rate_limit"
+    },
+    {
+      "group": "FILES",
+      "result": "PASS",
+      "test": "os_socket_filter"
+    },
+    {
+      "group": "FILES",
+      "result": "PASS",
+      "test": "real_pdf_parser"
+    },
+    {
+      "group": "FILES",
+      "result": "PASS",
+      "test": "active_pdf_rejected"
+    },
+    {
+      "group": "FILES",
+      "result": "PASS",
+      "test": "corrupt_pdf_rejected"
+    },
+    {
+      "group": "FILES",
+      "result": "PASS",
+      "test": "real_dxf_parser"
+    },
+    {
+      "group": "FILES",
+      "result": "PASS",
+      "test": "corrupt_dxf_rejected"
+    },
+    {
+      "group": "FILES",
+      "result": "PASS",
+      "test": "scanner_unavailable_fail_closed"
+    },
+    {
+      "group": "FILES",
+      "result": "PASS",
+      "test": "scanner_exception_fail_closed"
+    },
+    {
+      "group": "FILES",
+      "result": "PASS",
+      "test": "scanner_infected_fail_closed"
+    },
+    {
+      "group": "FILES",
+      "result": "PASS",
+      "test": "parser_and_fixture_scanner_contract"
+    },
+    {
+      "group": "FILES",
+      "result": "PASS",
+      "test": "active_quarantine_contract"
+    },
+    {
+      "group": "FILES",
+      "result": "PASS",
+      "test": "size_and_path_limits"
+    },
+    {
+      "group": "FILES",
+      "result": "PASS",
+      "test": "actual_av_status_honest"
+    },
+    {
+      "group": "KEYS",
+      "result": "PASS",
+      "test": "encrypted_metadata_and_body"
+    },
+    {
+      "group": "KEYS",
+      "result": "PASS",
+      "test": "lookup_keys_are_independent"
+    },
+    {
+      "group": "KEYS",
+      "result": "PASS",
+      "test": "metadata_roundtrip"
+    },
+    {
+      "group": "KEYS",
+      "result": "PASS",
+      "test": "encrypted_cross_tenant_denied"
+    },
+    {
+      "group": "KEYS",
+      "result": "PASS",
+      "test": "backup_encrypted"
+    },
+    {
+      "group": "KEYS",
+      "result": "PASS",
+      "test": "restore_both_key_versions"
+    },
+    {
+      "group": "KEYS",
+      "result": "PASS",
+      "test": "rollback_post_snapshot_absent"
+    },
+    {
+      "group": "KEYS",
+      "result": "PASS",
+      "test": "wrong_recovery_key_refused"
+    },
+    {
+      "group": "KEYS",
+      "result": "PASS",
+      "test": "tampered_backup_refused"
+    },
+    {
+      "group": "KEYS",
+      "result": "PASS",
+      "test": "audit_redacted"
+    },
+    {
+      "group": "SCA",
+      "result": "PASS",
+      "test": "dependency_graph_complete"
+    },
+    {
+      "group": "SCA",
+      "result": "PASS",
+      "test": "sbom_inventory_matches_lock"
+    },
+    {
+      "group": "SCA",
+      "result": "PASS",
+      "test": "no_advisory_feed_is_unknown"
+    },
+    {
+      "group": "SCA",
+      "result": "PASS",
+      "test": "high_severity_policy_fails"
+    },
+    {
+      "group": "SCA",
+      "result": "PASS",
+      "test": "unverified_advisories_never_pass"
+    },
+    {
+      "group": "SCA",
+      "result": "PASS",
+      "test": "synthetic_secret_detection"
+    },
+    {
+      "group": "SCA",
+      "result": "PASS",
+      "test": "lab_scoped_secret_scan"
+    },
+    {
+      "group": "BOUNDARY",
+      "result": "PASS",
+      "test": "no_new_cloud_resources"
+    }
+  ]
+}
