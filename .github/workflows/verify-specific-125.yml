@@ -1,0 +1,21 @@
+name: verify-specific-125
+on:
+  push:
+    branches: [dot/archive-service-ci]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: node scripts/test-chat-archive.cjs
+      - run: node scripts/test-service-accounts.cjs

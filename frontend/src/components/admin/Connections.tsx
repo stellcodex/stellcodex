@@ -1,5 +1,5 @@
 "use client";
-import ConnectionVault, { type VaultClient } from "./ConnectionVault";
+import ConnectionVault, { type VaultClient, type VaultSession } from "./ConnectionVault";
 import { useState } from "react";
 import {
   ids,
@@ -25,78 +25,92 @@ const channels = [
   "YouTube",
 ];
 
-export default function Connections() {
+export default function Connections({
+  accounts = false,
+  socialMode = false,
+  aiMode, manage, onSession,
+}: {
+  accounts?: boolean;
+  socialMode?: boolean;
+  aiMode: boolean;
+  manage: () => void;
+  onSession?: (session: VaultSession | null) => void;
+}) {
   return (
-    <ConnectionVault>
+    <ConnectionVault aiMode={aiMode} manage={manage} accounts={accounts} socialMode={socialMode} onSession={onSession}>
       {(client) => <Providers client={client} />}
     </ConnectionVault>
   );
 }
 function Providers({ client }: { client?: VaultClient }) {
-  const [selected, select] = useState<Provider>("stell");
+  const [selected, select] = useState<Provider>();
   const [connected, set] = useState<Partial<Record<Provider, boolean>>>({});
   const all: Provider[] = ["stell", ...ids];
   return (
-    <section className="grid gap-4 text-sm lg:grid-cols-[220px_minmax(0,1fr)]">
-      <div className="rounded-xl border border-slate-200 bg-white p-3">
-        <h2 className="px-2 py-3 text-base font-bold">Yapay zekâ servisleri</h2>
-        <div className="grid grid-cols-2 gap-1 lg:grid-cols-1">
-          {all.map((id) => (
+    <section className="rounded-xl border border-slate-200 bg-white px-4 py-3">
+
+      {!client && (
+        <p className="text-slate-600">Kalıcı bağlantılar için kasayı açın.</p>
+      )}
+      <div className="grid items-start gap-x-6 lg:grid-cols-2">
+      {all.map((id) => {
+        const ready =
+          id === "stell" ||
+          !!connected[id] ||
+          client?.info.saved.some((x) => x === id);
+        const open = selected === id;
+        return (
+          <div key={id} className={open?"min-w-0 lg:col-span-2":"min-w-0 border-t border-slate-100"}>
             <button
-              key={id}
-              aria-pressed={id === selected}
-              onClick={() => select(id)}
-              className={
-                "flex items-center gap-2 rounded-lg p-2 text-left " +
-                (id === selected
-                  ? "bg-blue-50 text-blue-800 ring-1 ring-blue-200"
-                  : "hover:bg-slate-50")
-              }
+              type="button"
+              className="flex w-full items-center gap-3 py-3 text-left hover:bg-slate-50"
+              aria-expanded={open}
+              onClick={() => select(open ? undefined : id)}
             >
               <span
                 aria-hidden
-                className={
-                  "grid h-8 w-8 shrink-0 place-items-center rounded-lg font-bold " +
-                  (id === selected ? "bg-blue-700 text-white" : "bg-slate-100")
-                }
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-slate-100 font-bold text-slate-700"
               >
                 {label(id).slice(0, 2)}
               </span>
-              <span className="min-w-0 break-words font-semibold">
+              <span className="min-w-0 flex-1 font-semibold">
                 {label(id)}
                 <span
                   className={
                     "block text-xs font-normal " +
-                    (connected[id] || client?.info.saved.some((x) => x === id)
-                      ? "text-emerald-700"
-                      : "text-slate-500")
+                    (ready ? "text-emerald-700" : "text-slate-500")
                   }
                 >
                   {id === "stell"
                     ? "Yerleşik"
-                    : connected[id] || client?.info.saved.some((x) => x === id)
+                    : ready
                       ? "Bağlı"
-                      : "Bağla"}
+                      : client
+                        ? "Bağlı değil · API anahtarı"
+                        : "Geçici kullanım"}
                 </span>
               </span>
+              <span
+                className={
+                  open || ready
+                    ? "rounded-lg border px-3 py-2 text-blue-700"
+                    : button
+                }
+              >
+                {open ? "Kapat" : ready ? "Aç" : client ? "Bağla" : "Dene"}
+              </span>
             </button>
-          ))}
-        </div>
-      </div>
-      <div className="min-w-0">
-        {all.map((id) => (
-          <div key={id} hidden={selected !== id}>
-            <ProviderPanel
-              client={client}
-              id={id}
-              ready={
-                !!(connected[id] || client?.info.saved.some((x) => x === id))
-              }
-              change={(value) => set((old) => ({ ...old, [id]: value }))}
-            />
+            <div hidden={!open}>
+              <ProviderPanel
+                client={client}
+                id={id}
+                ready={!!ready}
+                change={(value) => set((old) => ({ ...old, [id]: value }))}
+              />
+            </div>
           </div>
-        ))}
-      </div>
+        );
+      })}</div>
     </section>
   );
 }
@@ -118,19 +132,25 @@ function ProviderPanel({
   const [model, choose] = useState<string>(config?.[2] ?? "");
   const [channel, target] = useState(channels[0]);
   const [prompt, edit] = useState("");
+  const [balanceFallback, allowBackup] = useState(true);
+  const [sources, setSources] = useState<Record<number,string>>({});
   const [history, save] = useState<Message[]>([]);
   const [session, remember] = useState<string>();
   const [busy, wait] = useState(false);
   const [error, warn] = useState("");
+  const [verified, verify] = useState(false);
   const [copied, copy] = useState(false);
   function reset() {
     save([]);
+    setSources({});
     remember(undefined);
+    verify(false);
     warn("");
     copy(false);
   }
   async function run(test: boolean) {
     wait(true);
+    verify(false);
     warn("");
     copy(false);
     try {
@@ -155,7 +175,7 @@ function ProviderPanel({
         service: id,
         ...(test
           ? { action: "models" }
-          : { action: "chat", model: model.trim(), messages }),
+          : { action: "chat", model: model.trim(), messages, ...(client && id==="deepseek" ? {balanceFallback} : {}) }),
       };
       let data;
       if (client) {
@@ -179,8 +199,17 @@ function ProviderPanel({
       }
       if (test) {
         list(data.models);
+        verify(true);
         change(true);
       } else {
+        const answerSource = data.attempts?.at(-1) || label(id);
+        setSources(old => {
+          const next: Record<number,string> = {};
+          const offset = Math.max(0,history.length-10);
+          messages.forEach((_,i)=>{if(old[i+offset]) next[i]=old[i+offset]});
+          next[messages.length] = answerSource;
+          return next;
+        });
         save([...messages, { role: "assistant", content: data.reply }]);
         edit("");
       }
@@ -214,7 +243,7 @@ function ProviderPanel({
           <>
             <p className="text-slate-600">
               {client
-                ? "Anahtar doğrulandıktan sonra özel depoda şifreli saklanır."
+                ? "Sağlayıcınızdan aldığınız API anahtarını girin. Anahtar doğrulanınca kasaya şifreli kaydedilir."
                 : "Geçici bağlantı. Kalıcı kayıt için önce kasayı açın."}{" "}
               İstekler StellCodex sunucusu üzerinden {label(id)} servisine
               gider.
@@ -223,11 +252,15 @@ function ProviderPanel({
               <>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-semibold text-emerald-700">
-                    {persisted ? "Şifreli kayıt" : "Anahtar doğrulandı"}
+                    {verified
+                      ? "Bağlantı doğrulandı"
+                      : persisted
+                        ? "Şifreli kayıt"
+                        : "Anahtar doğrulandı"}
                   </span>
                   {persisted && (
                     <button className="text-blue-700" onClick={() => run(true)}>
-                      Modelleri yenile
+                      Bağlantıyı test et
                     </button>
                   )}
                   <button
@@ -301,7 +334,7 @@ function ProviderPanel({
                   disabled={key.trim().length < 8}
                   onClick={() => run(true)}
                 >
-                  {client ? "Doğrula ve şifreli kaydet" : "Bağlantıyı test et"}
+                  {client ? "Doğrula ve bağla" : "Bağlantıyı test et"}
                 </button>
               </>
             )}
@@ -353,7 +386,7 @@ function ProviderPanel({
               }
             >
               <strong className="mb-1 block">
-                {m.role === "user" ? "Siz" : label(id)}
+                {m.role === "user" ? "Siz" : sources[i] || label(id)}
               </strong>
               {m.content}
             </div>
@@ -384,6 +417,10 @@ function ProviderPanel({
               onChange={(e) => edit(e.target.value)}
             />
           </label>
+          {client && id==="deepseek" && <label className="flex items-center gap-2 rounded-lg bg-blue-50 p-3">
+            <input type="checkbox" checked={balanceFallback} onChange={e=>allowBackup(e.target.checked)}/>
+            Bakiye yetersizse aynı profilde otomatik seçime açık diğer API’lere geç. Mesaj ve son 5 konuşma turu toplam en fazla 3 servise iletilebilir. Ücret oluşabilir.
+          </label>}
           <p className="text-xs text-slate-600">
             Mesaj ve sohbet bağlamı seçilen servise gider. Sosyal medya
             taslakları otomatik paylaşılmaz.

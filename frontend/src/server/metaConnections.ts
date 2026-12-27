@@ -3,17 +3,30 @@ import { z } from "zod";
 const version = "v24.0";
 const graph = "https://graph.facebook.com/" + version;
 export const callback = "https://www.stellcodex.com/owner-connections/callback";
-export function loginUrl(id: string, state: string) {
+export function loginUrl(
+  id: string,
+  state: string,
+  redirect = callback,
+  publishing = false,
+  comments = false,
+  messages = false,
+) {
   return (
     "https://www.facebook.com/" +
     version +
     "/dialog/oauth?" +
     new URLSearchParams({
       client_id: id,
-      redirect_uri: callback,
+      redirect_uri: redirect,
       state,
       response_type: "code",
-      scope: "pages_show_list,pages_read_engagement,instagram_basic",
+      scope:
+        "pages_show_list,pages_read_engagement,instagram_basic" +
+        (publishing ? ",pages_manage_posts,instagram_content_publish" : "") +
+        (messages
+          ? ",pages_messaging,instagram_manage_messages,pages_manage_engagement"
+          : "") +
+        (comments ? ",pages_read_user_content,instagram_manage_comments" : ""),
     })
   );
 }
@@ -49,6 +62,7 @@ export async function pages(token: string, request = fetch) {
       result.push({
         id: String(page.id),
         name: String(page.name),
+        instagramId: page.instagram_business_account?.id,
         instagram:
           page.instagram_business_account?.username ||
           page.instagram_business_account?.id,
@@ -63,6 +77,7 @@ export async function exchange(
   app: NonNullable<Vault["app"]>,
   code: string,
   request = fetch,
+  redirect = callback,
 ) {
   const grant = async (extra: Record<string, string>) =>
     z
@@ -84,7 +99,7 @@ export async function exchange(
           request,
         ),
       );
-  const short = await grant({ code, redirect_uri: callback });
+  const short = await grant({ code, redirect_uri: redirect });
   const long = await grant({
     grant_type: "fb_exchange_token",
     fb_exchange_token: short.access_token,
@@ -92,6 +107,7 @@ export async function exchange(
   const accounts = await pages(long.access_token, request);
   if (!accounts.length) throw Error("No pages");
   return {
+    checked: Date.now(),
     token: long.access_token,
     expires: Date.now() + (long.expires_in ?? 5184000) * 1000,
     pages: accounts,

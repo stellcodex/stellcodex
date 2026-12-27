@@ -15,10 +15,16 @@ interface Part {
   indices: Uint32Array;
   label: string;
   group: string;
+  path?: { id: string; name: string }[];
   color?: number[];
 }
 
-export function buildAssembly(parts: Part[]) {
+export function buildAssembly(parts: Part[]): {
+  scene: Group;
+  nodes: ViewerNodeRecord[];
+  paths?: NonNullable<Part["path"]>[];
+  labels?: string[];
+} {
   const scene = new Group();
   const palette = ["#adbdce", "#91a6bc", "#bdc9d5", "#9aafc0"];
   const nodes = parts.map((part, i): ViewerNodeRecord => {
@@ -54,7 +60,7 @@ export function buildAssembly(parts: Part[]) {
       children: [],
     };
   });
-  return { scene, nodes };
+  return { scene, nodes, paths: parts.map(p => p.path ?? []), labels: parts.map(p => p.label) };
 }
 
 export function loadAssembly(
@@ -80,6 +86,7 @@ export function loadAssembly(
     localUrl || "/api/v1/files/" + encodeURIComponent(fileId) + "/content",
     {
       signal,
+      priority: "low",
       cache: "no-store",
     },
   )
