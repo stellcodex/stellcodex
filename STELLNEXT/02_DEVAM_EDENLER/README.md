@@ -1,9 +1,56 @@
 # 02 — Devam edenler
 
-**Aktif hedef yok.** G-001, owner kapanış onayı ve doğrulanmış CI kanıtlarıyla [tamamlananlar defterine](../03_TAMAMLANANLAR/README.md) taşındı.
+**Aktif hedef:** G-002 — ortak kimlik ve veri güvenliği (izole staging). [Laboratuvar](../G002_IDENTITY/README.md) ve [redakte kabul kanıtı](../G002_IDENTITY/ACCEPTANCE.json) mevcut. Canlı geçiş yetkisi yok.
 
 ```stellnext-goals
-[]
+[
+  {
+    "id": "G-002",
+    "title": "Ortak kimlik ve veri güvenliği",
+    "status": "IN_PROGRESS",
+    "priority": "P0",
+    "owner": "Owner / Security",
+    "modules": [
+      "SECURITY",
+      "ORCHESTRA",
+      "FILES"
+    ],
+    "dependencies": [
+      "G-001"
+    ],
+    "outcome": "SSO, RBAC, tenant ve şifreli dosya temeli.",
+    "scope": "İzole staging; mevcut JWT ve kasa korunur, canlı geçiş ayrı onay.",
+    "criteria": [
+      {
+        "id": "C01",
+        "kind": "runtime",
+        "test": "Gerçek staging oturum, refresh, revoke ve 2 cihaz akışı PASS."
+      },
+      {
+        "id": "C02",
+        "kind": "security",
+        "test": "100 cross-tenant negatif istek, yetkisiz erişim 0; upload quarantine ve key restore testi."
+      },
+      {
+        "id": "C03",
+        "kind": "release",
+        "test": "MFA, secret scan, rollback ve maliyet limiti onaylı."
+      }
+    ],
+    "active": {
+      "assignee": "agent:devops-g002",
+      "approved_by": "owner:stellcodex",
+      "approved_at": "2026-12-27T15:19:37Z",
+      "started_at": "2026-12-27T15:19:37Z",
+      "next_review_at": "2026-12-28T15:19:37Z",
+      "blockers": [
+        "Owner kabul raporu incelemesi ve resmi kapanış onayı bekleniyor.",
+        "Gerçek üretim IdP/KMS bağlantısı, kapsamlı güvenlik taraması ve canlı geçiş bu izole kapsamda yapılmadı; ayrı onay gerektirir."
+      ],
+      "scope_ref": "approval:g002-isolated-20261227"
+    }
+  }
+]
 ```
 
 ## Açık iş kuralı
