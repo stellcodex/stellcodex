@@ -10,7 +10,7 @@ import time
 
 # In deployment this contract is versioned/shared via the reviewed service boundary.
 from app.services.academy_contract import (Blocked, INTERVAL_MS, RESERVE, MARGIN, DAILY,
-                                         check_quota, require, digest, uint, Result, nonce_ok)
+                                         check_quota, require, digest, uint, Result, nonce_ok, LOCAL)
 
 
 class AcademyExecutionStore:
@@ -74,23 +74,23 @@ class AcademyExecutionStore:
             require(self.control(cur,b),"PROJECT_DISABLED")
             at=self.locked_at(at)
             if phase=="begin":
-                row=self.query(cur,"SELECT status,session_id,model_digest,exam_version,step_id,checkpoint_digest,stage FROM academy_execution_jobs WHERE account_scope=%s AND reservation=%s",(b.account_scope,rid)).fetchone()
-                require(row is not None and tuple(row)==("reserved",b.session_id,b.model_digest,b.exam_version,plan.step_id,plan.checkpoint_digest,plan.stage),"RESERVATION_INVALID")
+                row=self.query(cur,"SELECT status,session_id,model_digest,exam_version,step_id,checkpoint_digest,stage,execution_kind FROM academy_execution_jobs WHERE account_scope=%s AND reservation=%s",(b.account_scope,rid)).fetchone()
+                require(row is not None and tuple(row)==("reserved",b.session_id,b.model_digest,b.exam_version,plan.step_id,plan.checkpoint_digest,plan.stage,plan.execution_kind),"RESERVATION_INVALID")
             # Limit live challenge fanout; expired challenges are disposable, not
             # training evidence. Used challenges remain auditable in this release.
             self.query(cur,"DELETE FROM academy_execution_challenges WHERE account_scope=%s AND consumed=FALSE AND expires_ms<=%s",(b.account_scope,at))
             n=self.query(cur,"SELECT COUNT(*) FROM academy_execution_challenges WHERE account_scope=%s AND consumed=FALSE",(b.account_scope,)).fetchone()[0]
             require(n<4,"CHALLENGE_BUSY")
             nonce=secrets.token_hex(16)
-            self.query(cur,"INSERT INTO academy_execution_challenges(nonce,account_scope,phase,reservation,step_id,checkpoint_digest,stage,expires_ms,consumed) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,FALSE)",
-                       (nonce,b.account_scope,phase,rid,plan.step_id,plan.checkpoint_digest,plan.stage,at+60000))
+            self.query(cur,"INSERT INTO academy_execution_challenges(nonce,account_scope,phase,reservation,step_id,checkpoint_digest,stage,execution_kind,expires_ms,consumed) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,FALSE)",
+                       (nonce,b.account_scope,phase,rid,plan.step_id,plan.checkpoint_digest,plan.stage,plan.execution_kind,at+60000))
             return nonce
 
     def consume_challenge(self,cur,plan,phase,rid,nonce,at):
         require(nonce_ok(nonce),"INVALID_NONCE")
-        row=self.query(cur,"SELECT phase,reservation,step_id,checkpoint_digest,stage,expires_ms,consumed FROM academy_execution_challenges WHERE account_scope=%s AND nonce=%s FOR UPDATE",(plan.binding.account_scope,nonce)).fetchone()
-        require(row is not None and tuple(row[:5])==(phase,rid,plan.step_id,plan.checkpoint_digest,plan.stage)
-                and not row[6] and at<row[5],"CHALLENGE_INVALID")
+        row=self.query(cur,"SELECT phase,reservation,step_id,checkpoint_digest,stage,execution_kind,expires_ms,consumed FROM academy_execution_challenges WHERE account_scope=%s AND nonce=%s FOR UPDATE",(plan.binding.account_scope,nonce)).fetchone()
+        require(row is not None and tuple(row[:6])==(phase,rid,plan.step_id,plan.checkpoint_digest,plan.stage,plan.execution_kind)
+                and not row[7] and at<row[6],"CHALLENGE_INVALID")
         require(self.query(cur,"UPDATE academy_execution_challenges SET consumed=TRUE WHERE account_scope=%s AND nonce=%s AND consumed=FALSE",(plan.binding.account_scope,nonce)).rowcount==1,"CHALLENGE_INVALID")
 
     def reserve(self,plan,q,at,nonce):
@@ -119,7 +119,7 @@ class AcademyExecutionStore:
             require(used+RESERVE<=DAILY,"DAILY_LIMIT")
             require(q["remaining"]>=RESERVE+MARGIN+lag,"LOW_QUOTA")
             rid=secrets.token_hex(32)
-            self.query(cur,"INSERT INTO academy_execution_jobs(reservation,account_scope,session_id,model_digest,exam_version,step_id,checkpoint_digest,stage,slot,created_ms,day,reserve,status) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'reserved')",(rid,b.account_scope,b.session_id,b.model_digest,b.exam_version,plan.step_id,plan.checkpoint_digest,plan.stage,slot,at,day,RESERVE))
+            self.query(cur,"INSERT INTO academy_execution_jobs(reservation,account_scope,session_id,model_digest,exam_version,step_id,checkpoint_digest,stage,execution_kind,slot,created_ms,day,reserve,status) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'reserved')",(rid,b.account_scope,b.session_id,b.model_digest,b.exam_version,plan.step_id,plan.checkpoint_digest,plan.stage,plan.execution_kind,slot,at,day,RESERVE))
             return rid
 
     def begin_call(self,plan,rid,q,at,nonce):
@@ -129,24 +129,58 @@ class AcademyExecutionStore:
             require(self.control(cur,b),"PROJECT_DISABLED")
             at=self.locked_at(at);check_quota(q,b,at)
             self.consume_challenge(cur,plan,"begin",rid,nonce,at)
-            row=self.query(cur,"SELECT status,session_id,model_digest,exam_version,step_id,checkpoint_digest,stage,slot,created_ms FROM academy_execution_jobs WHERE account_scope=%s AND reservation=%s",(b.account_scope,rid)).fetchone()
-            require(row is not None and tuple(row[:7])==("reserved",b.session_id,b.model_digest,b.exam_version,plan.step_id,plan.checkpoint_digest,plan.stage),"RESERVATION_INVALID")
-            require(at//INTERVAL_MS==row[7] and 0<=at-row[8]<=60_000,"RESERVATION_EXPIRED")
+            row=self.query(cur,"SELECT status,session_id,model_digest,exam_version,step_id,checkpoint_digest,stage,execution_kind,slot,created_ms FROM academy_execution_jobs WHERE account_scope=%s AND reservation=%s",(b.account_scope,rid)).fetchone()
+            require(row is not None and tuple(row[:8])==("reserved",b.session_id,b.model_digest,b.exam_version,plan.step_id,plan.checkpoint_digest,plan.stage,plan.execution_kind),"RESERVATION_INVALID")
+            require(at//INTERVAL_MS==row[8] and 0<=at-row[9]<=60_000,"RESERVATION_EXPIRED")
             lag=self.query(cur,"SELECT COALESCE(SUM(reserve),0) FROM academy_execution_jobs WHERE account_scope=%s AND reservation<>%s AND created_ms>=%s",(b.account_scope,rid,at-INTERVAL_MS)).fetchone()[0]
             require(q["remaining"]>=RESERVE+MARGIN+lag,"LOW_QUOTA")
             n=self.query(cur,"UPDATE academy_execution_jobs SET status='inflight' WHERE account_scope=%s AND reservation=%s AND status='reserved'",(b.account_scope,rid)).rowcount
             require(n==1,"RESERVATION_INVALID")
 
-    def finish(self,b,rid,result):
-        require(type(result) is Result and result.status=="assessment_pending" and digest(result.evidence_sha256) and uint(result.actual_tokens) and 0<result.actual_tokens<=RESERVE,"EVIDENCE_INVALID")
+    def job(self,cur,plan,rid):
+        b=plan.binding
+        row=self.query(cur,"SELECT session_id,model_digest,exam_version,step_id,checkpoint_digest,stage,execution_kind,status,created_ms,actual,evidence_sha256 FROM academy_execution_jobs WHERE account_scope=%s AND reservation=%s FOR UPDATE",(b.account_scope,rid)).fetchone()
+        require(row is not None and tuple(row[:7])==(b.session_id,b.model_digest,b.exam_version,plan.step_id,plan.checkpoint_digest,plan.stage,plan.execution_kind),"RESERVATION_INVALID")
+        return row
+
+    def finish(self,plan,rid,result):
+        b=plan.binding
+        plan.validate()
+        require(type(result) is Result and result.execution_kind==plan.execution_kind,"EVIDENCE_KIND_MISMATCH")
+        result.validate()
         with self.tx() as cur:
-            self.control(cur,b)  # finish is allowed after pause; never resumes work
+            self.control(cur,b)  # result recording can occur after a pause
+            row=self.job(cur,plan,rid)
+            require(row[7]=="inflight","RESERVATION_INVALID")
             n=self.query(cur,"UPDATE academy_execution_jobs SET status='assessment_pending',actual=%s,evidence_sha256=%s WHERE account_scope=%s AND reservation=%s AND status='inflight'",(result.actual_tokens,result.evidence_sha256,b.account_scope,rid)).rowcount
             require(n==1,"RESERVATION_INVALID")
+
+    def local_authorize(self,plan,rid,at):
+        # Read-only, no new dispatch reservation. The caller must still use the
+        # existing local journal before invoking the one bounded local model.
+        require(plan.execution_kind==LOCAL,"EVIDENCE_KIND_MISMATCH")
+        with self.tx() as cur:
+            require(self.control(cur,plan.binding),"PROJECT_DISABLED")
+            at=self.locked_at(at)
+            row=self.job(cur,plan,rid)
+            require(row[7]=="inflight" and 0<=at-row[8]<=60000 and
+                    at//INTERVAL_MS==row[8]//INTERVAL_MS,"RESERVATION_INVALID")
+
+    def local_ack(self,plan,rid,evidence):
+        # Lookup only; never makes an unknown/inflight result eligible.
+        # Allowed after pause/attestation expiry because it is not new work.
+        require(plan.execution_kind==LOCAL and digest(evidence),"EVIDENCE_KIND_MISMATCH")
+        with self.tx() as cur:
+            self.control(cur,plan.binding)
+            row=self.job(cur,plan,rid)
+            require(row[7]=="assessment_pending" and row[9]==0 and row[10]==evidence,
+                    "ACK_UNVERIFIED")
 
     def abort(self,b,rid,uncertain):
         with self.tx() as cur:
             self.control(cur,b)
+            row=self.query(cur,"SELECT session_id,model_digest,exam_version FROM academy_execution_jobs WHERE account_scope=%s AND reservation=%s FOR UPDATE",(b.account_scope,rid)).fetchone()
+            require(row is not None and tuple(row)==(b.session_id,b.model_digest,b.exam_version),"RESERVATION_INVALID")
             if uncertain:
                 # Any possibly dispatched call needs operator reconciliation.
                 self.query(cur,"UPDATE academy_execution_jobs SET status='unknown' WHERE account_scope=%s AND reservation=%s AND status IN ('reserved','inflight')",(b.account_scope,rid))

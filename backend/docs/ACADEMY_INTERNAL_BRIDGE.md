@@ -83,3 +83,49 @@ Live deployment remains blocked until the existing Academy/Orchestra ports,
 real Foundation checkpoint, admission issuer, quota broker and exact model/
 workspace/account binding are accepted together. Do not set enabled based on
 CI or an owner report alone. No new paid resources are required by these tests.
+
+## Typed protocol v2 — local Foundation is not Qwen consumption
+Stacked on draft #180 (exact parent 7787fc79ee3580823378cd019f48aa81cfadb05e).
+This is a coordinated **breaking candidate contract**, not a rollout or migration
+of live state. The base migration has not been applied by this work; before
+using the changed initial migration prove no prior installation exists. If
+already applied, stop and develop a reviewed additive migration retaining
+history. Do not overwrite a previously installed schema.
+
+Every plan has an explicit execution_kind: foundation-local-smoke only for
+foundation stage, qwen-provider only for specialist stage. No Qwen answer may
+stand in for the original local Foundation model; future teacher remediation
+would need its own separately reviewed role. Signed admission v2 includes
+executionKind in the exact plan binding; v1 and missing fields are rejected.
+The kind is also bound to challenge and reservation, and PostgreSQL schema
+constraints enforce kind/stage and result usage. Provider receipt remains
+positive (1–4096 actual tokens); local smoke is exactly zero provider tokens,
+with separately reviewed local model ownership and identity. Test callbacks
+do not prove an actual token charge. Both kinds retain all signed provider
+free-only gates and the conservative reservation/day/slot budget (4096
+reserve even for local, 10000/day, margin 4096, two reserve slots at most
+daily, min 600 seconds). No automatic rollback of reservations or paid fallback.
+
+The finish action now requires plan, reservation, execution_kind,
+actual_tokens and evidence_sha256; exact plan/original identity/stage/kind
+are checked against the durable inflight row. This records assessment_pending,
+never certification. Two new authenticated POST actions are non-dispatch:
+
+- local_authorize requires plan, reservation and exact identity (session_id,
+  model_digest, exam_version). Verifies fresh signed admission v2, still-enabled
+  control and exact local inflight reservation in the same dispatch slot within
+  60s of reservation. Local core uses it only before its one bounded invocation,
+  with its durable journal and exclusive model/DB ownership.
+- local_ack adds evidence_sha256 to those parameters. Read-only lookup checks
+  exact local identity, plan, reservation, status assessment_pending, zero
+  actual and evidence digest. It returns status/reservation/evidence_sha256.
+  Works after pause/expiry only to reconcile already committed evidence; never
+  starts a new call. Missing, unknown, inflight, mismatched or foreign evidence
+  fails closed. No automatic finish resend, reconciliation of unknown, or
+  new scheduler. The private authenticated TLS backend and its database are
+  the authority; no public receipt endpoint or caller-supplied approval.
+
+Actual admission signer, quota broker, original checkpoint and measured local
+model, private transport, runtime source packaging, exclusive legacy writer
+cutover, production release coordination and live state/context verification
+remain required. Source candidate and disposable fixtures are not live training.

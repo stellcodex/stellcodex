@@ -13,6 +13,9 @@ DAILY=10_000
 MODEL="qwen4-max"
 REGION="ap-southeast-1"
 DEPLOYMENT="International"
+LOCAL="foundation-local-smoke"
+PROVIDER="qwen-provider"
+STAGE_KIND={"foundation":LOCAL,"specialist":PROVIDER}
 ID=re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 SHA=re.compile(r"^[a-f0-9]{64}$")
 NONCE=re.compile(r"^[a-f0-9]{32}$")
@@ -108,13 +111,15 @@ class Plan:
     step_id:str
     checkpoint_digest:str
     stage:str
+    execution_kind:str
     def validate(self):
         self.binding.validate()
         require(ident(self.step_id) and digest(self.checkpoint_digest)
-                and self.stage in ("foundation","specialist"),"INVALID_PLAN")
+                and isinstance(self.stage,str) and self.stage in STAGE_KIND
+                and self.execution_kind==STAGE_KIND[self.stage], "INVALID_PLAN")
     @classmethod
     def from_wire(cls,binding,doc):
-        exact(doc,("step_id","checkpoint_digest","stage"))
+        exact(doc,("step_id","checkpoint_digest","stage","execution_kind"))
         p=cls(binding,**doc);p.validate();return p
 
 
@@ -122,7 +127,12 @@ class Plan:
 class Result:
     evidence_sha256:str
     actual_tokens:int
+    execution_kind:str
     status:str="assessment_pending"
+    def validate(self):
+        require(self.status=="assessment_pending" and digest(self.evidence_sha256)
+                and uint(self.actual_tokens) and ((self.execution_kind==LOCAL and self.actual_tokens==0)
+                or (self.execution_kind==PROVIDER and 0<self.actual_tokens<=RESERVE)), "EVIDENCE_INVALID")
 
 
 def check_quota(q,binding,now):
@@ -165,14 +175,14 @@ def verify_admission(envelope,key,plan,now):
     """
     q=verified_payload(envelope,key)
     exact(q,("v","kind","scope","workspaceId","sessionId","modelDigest","examVersion",
-             "stepId","checkpointDigest","stage","contextOK","stateAligned","ownerApproved",
+             "stepId","checkpointDigest","stage","executionKind","contextOK","stateAligned","ownerApproved",
              "resourceOK","foundationReady","observedMs","expiresMs"))
     b=plan.binding
-    require(type(q["v"]) is int and q["v"]==1 and q["kind"]=="academy-admission"
+    require(type(q["v"]) is int and q["v"]==2 and q["kind"]=="academy-admission"
             and (q["scope"],q["workspaceId"],q["sessionId"],q["modelDigest"],q["examVersion"],
-                 q["stepId"],q["checkpointDigest"],q["stage"])==
+                 q["stepId"],q["checkpointDigest"],q["stage"],q["executionKind"])==
             (b.account_scope,b.workspace,b.session_id,b.model_digest,b.exam_version,
-             plan.step_id,plan.checkpoint_digest,plan.stage),"ADMISSION_BINDING")
+             plan.step_id,plan.checkpoint_digest,plan.stage,plan.execution_kind),"ADMISSION_BINDING")
     require(all(q[x] is True for x in ("contextOK","stateAligned","ownerApproved","resourceOK")),
             "PROJECT_DISABLED")
     require(type(q["foundationReady"]) is bool and
