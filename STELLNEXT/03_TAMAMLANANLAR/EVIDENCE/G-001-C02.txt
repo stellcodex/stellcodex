@@ -1,0 +1,34 @@
+G-001 — GitHub Actions isolated CI (non-production)
+Implementation PR: https://github.com/stellcodex/stellcodex/pull/187
+Merge: e0e31ddfb53663d414d3798b420fdde3fc596fd3
+PR head: ca5ce24b94112c56b5deb4d292085afd404cb90b
+Actual tested merge SHA: 5fe5e39c7c5c16d33c00148d9ef9a22a1858736f
+Base SHA: 3bec256a7f37fb0fd0db3fd5681afe9c53b2c5c4
+Run: https://github.com/stellcodex/stellcodex/actions/runs/52127334731
+Job: https://github.com/stellcodex/stellcodex/actions/runs/52127334731/job/161185818921
+Owner-reviewed source excerpt: https://github.com/stellcodex/stellcodex/pull/187#issuecomment-8123383249
+Source excerpt SHA-256 (UTF-8, final LF): 2e2e43263437f6e7012c38ef803387b19a472796e58e21b1543f37deed36626a
+Provenance: GitHub Actions job logs fetched from GitHub and compared with the approved excerpt.
+Scope: actual CI runner and temporary Git repositories; no production health assertion.
+No independent cryptographic signature claimed; digest identifies the preserved redacted evidence.
+Criterion: C02 (security) — PASS
+
+Exact runner excerpts:
+2026-12-27T15:05:23.6461252Z Trusted baseline audit: PASS (17 rules, 14 goals)
+2026-12-27T15:05:23.6728293Z STELLNEXT RELEASE GATE: PASS
+2026-12-27T15:05:24.3085154Z test_base_audit_rejects_p0_even_when_candidate_auditor_weakened (test_release_gate.IsolatedGit.test_base_audit_rejects_p0_even_when_candidate_auditor_weakened) ... ok
+2026-12-27T15:05:25.9426606Z test_scope_violation_real_git (test_release_gate.IsolatedGit.test_scope_violation_real_git) ... ok
+
+GitHub compare: approved implementation base -> merge changed exactly 9 paths:
+modified .github/workflows/protected-release-gates.yml
+modified STELLNEXT/01_PLANLANANLAR/ROADMAP.md
+modified STELLNEXT/02_DEVAM_EDENLER/README.md
+modified STELLNEXT/README.md
+modified STELLNEXT/RULES/00_RULE_ENGINE.md
+modified STELLNEXT/SYSTEM_IMPROVEMENTS.md
+modified STELLNEXT/TOOLS/README.md
+added STELLNEXT/TOOLS/release_gate.py
+added STELLNEXT/TOOLS/test_release_gate.py
+
+Read-only main protection recheck: protected=true, required status enforcement=everyone, backend-contracts + frontend-release-gate. No ruleset or deployment settings modified.
+P0 change despite weakened candidate validator and mixed-scope change rejected by actual CLI tests in the CI runner. No backend/frontend/ops/infrastructure or V10 path changed.

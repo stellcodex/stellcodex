@@ -233,7 +233,16 @@ class IsolatedFiles(unittest.TestCase):
     def test_baseline_no_direct_completion(self):
         self.init_git()
         f = self.root / "03_TAMAMLANANLAR/README.md"
-        f.write_text(md("stellnext-goals", [completed()]))
+        # Preserve any real completed history; only the synthetic new ID
+        # should be rejected, not an accidental deletion of existing goals.
+        existing = s.extract(f.read_text(encoding="utf-8"), "stellnext-goals", str(f))
+        synthetic = completed()
+        used = {g["id"] for rel in s.GOAL_FILES for g in s.extract(
+            (self.root / rel).read_text(encoding="utf-8"), "stellnext-goals", rel)}
+        candidate_number = max(int(gid.split("-")[1]) for gid in used) + 1
+        synthetic["id"] = f"G-{candidate_number:03d}"
+        synthetic["completion"]["notification_event_id"] = f"test-{synthetic['id']}-direct"
+        f.write_text(md("stellnext-goals", [*existing, synthetic]), encoding="utf-8")
         with self.assertRaisesRegex(s.AuditError, "önce PLANNED"):
             s.audit(self.root, "HEAD")
 
