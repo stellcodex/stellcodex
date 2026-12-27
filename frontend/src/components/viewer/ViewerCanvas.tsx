@@ -23,6 +23,7 @@ import {
   MOUSE,
   Matrix3,
 } from "three";
+import { useAdaptiveRender } from "./useAdaptiveRender";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { apiFetch, apiJson } from "@/lib/api/fetch";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -150,9 +151,19 @@ function ModelScene({
   fitSequence,
   fitMode,
   studio,
+  highQuality,
+  onStartMotion,
+  onCameraChange,
+  onEndMotion,
+  onViewportResize,
   bindCapture,
 }: {
   studio: boolean;
+  highQuality: boolean;
+  onStartMotion: () => void;
+  onCameraChange: () => void;
+  onEndMotion: () => void;
+  onViewportResize: (width: number, height: number) => void;
   bindCapture: (capture: (() => Promise<Blob>) | null) => void;
   tools: Tools;
   nodes: ViewerNodeRecord[];
@@ -225,23 +236,44 @@ function ModelScene({
     [scene],
   );
   const controlsRef = React.useRef<OrbitControlsImpl | null>(null);
-  const { camera, scene: renderScene, gl, invalidate } = useThree();
+  const { camera, scene: renderScene, gl, invalidate, size } = useThree();
+  const cachedEnvironment = React.useRef<ReturnType<PMREMGenerator["fromScene"]> | null>(null);
+
   React.useEffect(() => {
-    if (!studio) return;
-    const room = new RoomEnvironment();
-    const generator = new PMREMGenerator(gl);
-    const environment = generator.fromScene(room, 0.04);
-    room.dispose();
-    generator.dispose();
+    onViewportResize(size.width, size.height);
+  }, [size.width, size.height, onViewportResize]);
+  React.useEffect(() => {
+    // A replacement assembly must settle before studio quality is enabled again.
+    onCameraChange();
+  }, [scene, onCameraChange]);
+  React.useEffect(() => () => {
+    cachedEnvironment.current?.dispose();
+    cachedEnvironment.current = null;
+  }, [gl, renderScene]);
+  React.useEffect(() => {
+    if (!studio || !highQuality) return;
     const previous = renderScene.environment;
-    renderScene.environment = environment.texture;
+    if (!cachedEnvironment.current) {
+      // Generate the studio lighting once, only after the first idle interval.
+      const room = new RoomEnvironment();
+      const generator = new PMREMGenerator(gl);
+      try {
+        cachedEnvironment.current = generator.fromScene(room, 0.04);
+      } catch {
+        // Keep the direct-light render if environment processing is unavailable.
+        return;
+      } finally {
+        room.dispose();
+        generator.dispose();
+      }
+    }
+    renderScene.environment = cachedEnvironment.current.texture;
     invalidate();
     return () => {
       renderScene.environment = previous;
-      environment.dispose();
       invalidate();
     };
-  }, [studio, gl, renderScene, invalidate]);
+  }, [studio, highQuality, gl, renderScene, invalidate]);
   React.useEffect(() => {
     bindCapture(() => new Promise<Blob>((resolve, reject) => {
       const previous = renderScene.background;
@@ -474,14 +506,17 @@ function ModelScene({
           </span>
         </Html>
       ))}
-      <hemisphereLight args={["#f4f8ff", "#bcc6d1", studio ? 0.45 : 1.55]} />
-      <directionalLight intensity={studio ? 2.8 : 2.1} position={[4, 9, 6]} />
-      <directionalLight intensity={studio ? 1.5 : 1.15} position={[-6, 2, -4]} />
+      <hemisphereLight args={["#f4f8ff", "#bcc6d1", studio && highQuality ? 0.45 : 1.55]} />
+      <directionalLight intensity={studio && highQuality ? 2.8 : 2.1} position={[4, 9, 6]} />
+      <directionalLight intensity={studio && highQuality ? 1.5 : 1.15} position={[-6, 2, -4]} />
       <primitive object={scene} />
       <OrbitControls
         ref={controlsRef}
         mouseButtons={buttons}
         enableDamping={false}
+        onStart={onStartMotion}
+        onChange={onCameraChange}
+        onEnd={onEndMotion}
       />
     </>
   );
@@ -489,6 +524,7 @@ function ModelScene({
 
 export interface ViewerCanvasProps {
   fileId?: string;
+  fullscreen?: boolean;
   assembly?: Object3D;
   onClear?: () => void;
   onPopup?: (popup: CadPopup) => void;
@@ -507,6 +543,7 @@ export interface ViewerCanvasProps {
 
 export function ViewerCanvas({
   fileId,
+  fullscreen = false,
   assembly,
   onClear,
   onPopup,
@@ -521,8 +558,11 @@ export function ViewerCanvas({
 }: ViewerCanvasProps) {
   const [measuring, toggle] = React.useState(false),
     [points, set] = React.useState<Vector3[]>([]);
-  const [studio, setStudio] = React.useState(false);
+  const [mode, setMode] = React.useState<"cad" | "adaptive" | null>(null);
+  const studio = (mode ?? (fullscreen ? "adaptive" : "cad")) === "adaptive";
+  React.useEffect(() => setMode(null), [fullscreen]);
   const [ready, setReady] = React.useState(false);
+  const adaptive = useAdaptiveRender(studio, ready);
   const [message, setMessage] = React.useState("");
   const [rendering, setRendering] = React.useState(false);
   const [serverAvailable, setServerAvailable] = React.useState(false);
@@ -545,12 +585,12 @@ export function ViewerCanvas({
     return () => { controller.abort(); renderAbort.current?.abort(); };
   }, [fileId, viewer.modelUrl, viewer.state]);
   async function screenshot() {
-    if (!capture.current) return;
+    if (!capture.current || (studio && !adaptive.highQuality)) return;
     try { downloadCopy(await capture.current(), "stellcodex-render.png"); }
     catch { setMessage("Görüntü kaydedilemedi."); }
   }
   async function serverRender() {
-    if (!fileId || !serverAvailable || rendering) return;
+    if (!fileId || !serverAvailable || rendering || (studio && !adaptive.highQuality)) return;
     const controller = new AbortController();
     renderAbort.current = controller;
     setRendering(true);
@@ -681,22 +721,30 @@ export function ViewerCanvas({
           <>
             <button onClick={() => save("stl")}>STL indir</button>
             <button onClick={() => save("obj")}>OBJ indir</button>
-            <button aria-pressed={studio} onClick={() => setStudio(!studio)}>{studio ? "CAD görünümü" : "Stüdyo"}</button>
-            <button disabled={!ready} onClick={() => void screenshot()}>PNG indir</button>
-            {serverAvailable && <button disabled={rendering} onClick={() => void serverRender()}>{rendering ? "Render…" : "Blender render"}</button>}
+            <button aria-pressed={studio} onClick={() => setMode(studio ? "cad" : "adaptive")}>{studio ? "Hızlı CAD" : "Adaptif render"}</button>
+            <button disabled={!ready || (studio && !adaptive.highQuality)} title={studio && !adaptive.highQuality ? "Model sabitlenince kaliteli PNG hazır olur" : "PNG indir"} onClick={() => void screenshot()}>PNG indir</button>
+            {serverAvailable && <button disabled={rendering || (studio && !adaptive.highQuality)} onClick={() => void serverRender()}>{rendering ? "Render…" : "Blender render"}</button>}
           </>
         )}
+        {studio && ready && <span className="text-xs text-slate-600" role="status" data-render-phase={adaptive.phase}>
+          {adaptive.phase === "studio" ? "Stüdyo hazır" : adaptive.phase === "paused" ? "Beklemede" : adaptive.phase === "settling" ? "Kalite hazırlanıyor…" : "Hızlı görüntüleme"}
+        </span>}
         {message && <span role="status" className="text-xs text-slate-600">{message}</span>}
       </div>
       <Canvas
         frameloop="demand"
-        dpr={[1, 1.5]}
-        gl={{ antialias: true, alpha: true, toneMapping: ACESFilmicToneMapping, outputColorSpace: SRGBColorSpace, powerPreference: "high-performance" }}
+        dpr={adaptive.dpr}
+        gl={{ antialias: true, alpha: true, toneMapping: ACESFilmicToneMapping, outputColorSpace: SRGBColorSpace, powerPreference: "default" }}
         camera={{ position: [10, 10, 10], fov: 45 }}
       >
         <React.Suspense fallback={<Html center>Loading model...</Html>}>
           <ModelScene
             studio={studio}
+            highQuality={adaptive.highQuality}
+            onStartMotion={adaptive.start}
+            onCameraChange={adaptive.change}
+            onEndMotion={adaptive.end}
+            onViewportResize={adaptive.resize}
             bindCapture={bindCapture}
             tools={{
               source: bindScene,

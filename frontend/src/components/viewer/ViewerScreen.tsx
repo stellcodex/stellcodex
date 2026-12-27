@@ -141,6 +141,7 @@ export function ViewerScreen({ fileId }: ViewerScreenProps) {
         </aside>
         <section className={(fullscreen.active ? "min-h-0 " : "min-h-[55dvh] ") + "order-first min-w-0 xl:order-none bg-[var(--background-shell)] p-4"}>
           <ViewerCanvas
+            fullscreen={fullscreen.active}
             fileId={fileId}
             fitMode={fitMode}
             fitSequence={fitSequence}

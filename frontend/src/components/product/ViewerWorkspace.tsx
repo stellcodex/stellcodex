@@ -395,6 +395,7 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
         )}
         <section ref={viewport} className="relative min-h-0 min-w-0 flex-1">
           <ViewerCanvas
+            fullscreen={full || expanded}
             fileId={fileId}
             direction={fit.direction}
             onPopup={openMenu}
