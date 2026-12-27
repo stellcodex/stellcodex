@@ -1,0 +1,684 @@
+{
+  "antivirus": {
+    "job_id": 161202965656,
+    "prior_attempts": [
+      {
+        "job_id": 161201842144,
+        "reason": "initial config parse failure",
+        "run_id": 52132320846,
+        "status": "UNKNOWN"
+      },
+      {
+        "job_id": 161202524150,
+        "reason": "temporary directory permission",
+        "run_id": 52132536468,
+        "status": "UNKNOWN"
+      }
+    ],
+    "result": {
+      "clean_exit": 0,
+      "database_sha256": {
+        "bytecode.cvd": "6d4aa01f219e988060fc419f495d07f27e0cdf1a2cccc065971da922c76f7ffb",
+        "daily.cvd": "c3d70006b366a98c4efe3c97338afd6106bb8f2a5a4857012e2776bfd1bd2495",
+        "main.cvd": "0b2182d229f46981ec8f535382222f7c9dfdd656b250ad47988b910a8d302365"
+      },
+      "eicar_exit": 1,
+      "engine": "ClamAV 1.5.5",
+      "mode": "av",
+      "observed_at": "2026-12-27T15:48:39.047977+00:00",
+      "status": "PASS"
+    },
+    "run_id": 52132673697,
+    "source_commit": "d7dc139e97a39be129f19c447a6db0e716652865"
+  },
+  "baseline_lock_sha256": "26059cc565aea9e49776496411498b3fa915451210b54707a4b073ca80609474",
+  "baseline_sca": {
+    "job_id": 161201841811,
+    "result": {
+      "advisory_matches": 30,
+      "mode": "sca",
+      "observed_at": "2026-12-27T15:45:12.518844+00:00",
+      "queried": 26,
+      "rows": [
+        {
+          "advisories": [],
+          "name": "annotated-doc",
+          "pypi_version_verified": true,
+          "version": "0.0.5"
+        },
+        {
+          "advisories": [],
+          "name": "annotated-types",
+          "pypi_version_verified": true,
+          "version": "0.8.0"
+        },
+        {
+          "advisories": [],
+          "name": "anyio",
+          "pypi_version_verified": true,
+          "version": "4.14.2"
+        },
+        {
+          "advisories": [],
+          "name": "certifi",
+          "pypi_version_verified": true,
+          "version": "2026.10.19"
+        },
+        {
+          "advisories": [],
+          "name": "cffi",
+          "pypi_version_verified": true,
+          "version": "2.1.1"
+        },
+        {
+          "advisories": [],
+          "name": "click",
+          "pypi_version_verified": true,
+          "version": "8.4.2"
+        },
+        {
+          "advisories": [],
+          "name": "cryptography",
+          "pypi_version_verified": true,
+          "version": "50.0.0"
+        },
+        {
+          "advisories": [],
+          "name": "ezdxf",
+          "pypi_version_verified": true,
+          "version": "1.4.5"
+        },
+        {
+          "advisories": [],
+          "name": "fastapi",
+          "pypi_version_verified": true,
+          "version": "0.141.1"
+        },
+        {
+          "advisories": [],
+          "name": "fonttools",
+          "pypi_version_verified": true,
+          "version": "4.61.1"
+        },
+        {
+          "advisories": [],
+          "name": "h11",
+          "pypi_version_verified": true,
+          "version": "0.16.0"
+        },
+        {
+          "advisories": [],
+          "name": "httpcore",
+          "pypi_version_verified": true,
+          "version": "1.0.9"
+        },
+        {
+          "advisories": [],
+          "name": "httpx",
+          "pypi_version_verified": true,
+          "version": "0.28.1"
+        },
+        {
+          "advisories": [],
+          "name": "idna",
+          "pypi_version_verified": true,
+          "version": "3.18"
+        },
+        {
+          "advisories": [],
+          "name": "numpy",
+          "pypi_version_verified": true,
+          "version": "2.3.5"
+        },
+        {
+          "advisories": [],
+          "name": "packaging",
+          "pypi_version_verified": true,
+          "version": "26.4"
+        },
+        {
+          "advisories": [],
+          "name": "pycparser",
+          "pypi_version_verified": true,
+          "version": "3.0"
+        },
+        {
+          "advisories": [],
+          "name": "pydantic",
+          "pypi_version_verified": true,
+          "version": "2.13.4"
+        },
+        {
+          "advisories": [],
+          "name": "pydantic-core",
+          "pypi_version_verified": true,
+          "version": "2.46.4"
+        },
+        {
+          "advisories": [
+            "GHSA-2gx3-rcp4-g85q",
+            "GHSA-42vr-xj54-vc7v",
+            "GHSA-8wjv-2p76-3863",
+            "GHSA-9j54-fg26-wv3r",
+            "GHSA-9v7f-9g4p-ffgj",
+            "GHSA-ffc3-869f-jxw9",
+            "GHSA-gvp8-978c-rx2q",
+            "GHSA-hxm8-2xgr-2p9m",
+            "GHSA-jwrc-g2q2-pq5p",
+            "GHSA-p4g4-x82p-q773",
+            "GHSA-pxh4-856f-4h89",
+            "GHSA-r6x4-923q-g947",
+            "GHSA-w2cx-738m-mc7w",
+            "GHSA-w6j9-cwv2-h6wq",
+            "GHSA-x33g-cr3x-6449",
+            "PYSEC-2026-4140",
+            "PYSEC-2026-4141",
+            "PYSEC-2026-4142",
+            "PYSEC-2026-4143",
+            "PYSEC-2026-4144",
+            "PYSEC-2026-4145",
+            "PYSEC-2026-4146",
+            "PYSEC-2026-4147",
+            "PYSEC-2026-4148",
+            "PYSEC-2026-4149",
+            "PYSEC-2026-4150",
+            "PYSEC-2026-4151",
+            "PYSEC-2026-4152",
+            "PYSEC-2026-4183"
+          ],
+          "name": "pyjwt",
+          "pypi_version_verified": true,
+          "version": "2.13.0"
+        },
+        {
+          "advisories": [],
+          "name": "pyparsing",
+          "pypi_version_verified": true,
+          "version": "3.3.2"
+        },
+        {
+          "advisories": [
+            "GHSA-vxwm-8m4v-3m2w"
+          ],
+          "name": "pypdf",
+          "pypi_version_verified": true,
+          "version": "6.21.4"
+        },
+        {
+          "advisories": [],
+          "name": "starlette",
+          "pypi_version_verified": true,
+          "version": "1.6.0"
+        },
+        {
+          "advisories": [],
+          "name": "typing-extensions",
+          "pypi_version_verified": true,
+          "version": "4.16.0"
+        },
+        {
+          "advisories": [],
+          "name": "typing-inspection",
+          "pypi_version_verified": true,
+          "version": "0.4.3"
+        },
+        {
+          "advisories": [],
+          "name": "uvicorn",
+          "pypi_version_verified": true,
+          "version": "0.52.1"
+        }
+      ],
+      "source": "OSV querybatch + PyPI exact version",
+      "status": "FAIL",
+      "verified_published": 26
+    },
+    "run_id": 52132320846,
+    "source_commit": "592861c0aa313ab86f95f0061b2408f3143a15fb"
+  },
+  "candidate_diagnostic": {
+    "job_id": 161203591836,
+    "result": {
+      "candidate_versions": {
+        "pyjwt": "2.15.1",
+        "pypdf": "7.4.2"
+      },
+      "mode": "candidate-runtime",
+      "observed_at": "2026-12-27T15:50:05.590937+00:00",
+      "regressions": {
+        "baseline": {
+          "deprecated_api_error": false,
+          "error_class": null,
+          "failure_test": null,
+          "passed": 40,
+          "returncode": 0,
+          "status": "PASS",
+          "test_count": 40
+        },
+        "hardening": {
+          "deprecated_api_error": false,
+          "error_class": null,
+          "failure_test": null,
+          "passed": 0,
+          "returncode": 1,
+          "status": "FAIL",
+          "test_count": 0
+        }
+      },
+      "scan": {
+        "advisory_matches": 0,
+        "observed_at": "2026-12-27T15:49:53.393554+00:00",
+        "queried": 26,
+        "rows": [
+          {
+            "advisories": [],
+            "name": "annotated-doc",
+            "pypi_version_verified": true,
+            "version": "0.0.5"
+          },
+          {
+            "advisories": [],
+            "name": "annotated-types",
+            "pypi_version_verified": true,
+            "version": "0.8.0"
+          },
+          {
+            "advisories": [],
+            "name": "anyio",
+            "pypi_version_verified": true,
+            "version": "4.14.2"
+          },
+          {
+            "advisories": [],
+            "name": "certifi",
+            "pypi_version_verified": true,
+            "version": "2026.10.19"
+          },
+          {
+            "advisories": [],
+            "name": "cffi",
+            "pypi_version_verified": true,
+            "version": "2.1.1"
+          },
+          {
+            "advisories": [],
+            "name": "click",
+            "pypi_version_verified": true,
+            "version": "8.4.2"
+          },
+          {
+            "advisories": [],
+            "name": "cryptography",
+            "pypi_version_verified": true,
+            "version": "50.0.0"
+          },
+          {
+            "advisories": [],
+            "name": "ezdxf",
+            "pypi_version_verified": true,
+            "version": "1.4.5"
+          },
+          {
+            "advisories": [],
+            "name": "fastapi",
+            "pypi_version_verified": true,
+            "version": "0.141.1"
+          },
+          {
+            "advisories": [],
+            "name": "fonttools",
+            "pypi_version_verified": true,
+            "version": "4.61.1"
+          },
+          {
+            "advisories": [],
+            "name": "h11",
+            "pypi_version_verified": true,
+            "version": "0.16.0"
+          },
+          {
+            "advisories": [],
+            "name": "httpcore",
+            "pypi_version_verified": true,
+            "version": "1.0.9"
+          },
+          {
+            "advisories": [],
+            "name": "httpx",
+            "pypi_version_verified": true,
+            "version": "0.28.1"
+          },
+          {
+            "advisories": [],
+            "name": "idna",
+            "pypi_version_verified": true,
+            "version": "3.18"
+          },
+          {
+            "advisories": [],
+            "name": "numpy",
+            "pypi_version_verified": true,
+            "version": "2.3.5"
+          },
+          {
+            "advisories": [],
+            "name": "packaging",
+            "pypi_version_verified": true,
+            "version": "26.4"
+          },
+          {
+            "advisories": [],
+            "name": "pycparser",
+            "pypi_version_verified": true,
+            "version": "3.0"
+          },
+          {
+            "advisories": [],
+            "name": "pydantic",
+            "pypi_version_verified": true,
+            "version": "2.13.4"
+          },
+          {
+            "advisories": [],
+            "name": "pydantic-core",
+            "pypi_version_verified": true,
+            "version": "2.46.4"
+          },
+          {
+            "advisories": [],
+            "name": "pyjwt",
+            "pypi_version_verified": true,
+            "version": "2.15.1"
+          },
+          {
+            "advisories": [],
+            "name": "pyparsing",
+            "pypi_version_verified": true,
+            "version": "3.3.2"
+          },
+          {
+            "advisories": [],
+            "name": "pypdf",
+            "pypi_version_verified": true,
+            "version": "7.4.2"
+          },
+          {
+            "advisories": [],
+            "name": "starlette",
+            "pypi_version_verified": true,
+            "version": "1.6.0"
+          },
+          {
+            "advisories": [],
+            "name": "typing-extensions",
+            "pypi_version_verified": true,
+            "version": "4.16.0"
+          },
+          {
+            "advisories": [],
+            "name": "typing-inspection",
+            "pypi_version_verified": true,
+            "version": "0.4.3"
+          },
+          {
+            "advisories": [],
+            "name": "uvicorn",
+            "pypi_version_verified": true,
+            "version": "0.52.1"
+          }
+        ],
+        "source": "OSV querybatch + PyPI exact version",
+        "status": "PASS",
+        "verified_published": 26
+      },
+      "scope": "disposable runner only; baseline source unchanged",
+      "status": "FAIL"
+    },
+    "run_id": 52132869693,
+    "source_commit": "45c60bf99f0ccef49208fc78ac264de90ac7e30b"
+  },
+  "candidate_runtime": {
+    "job_id": 161202965883,
+    "result": {
+      "candidate_versions": {
+        "pyjwt": "2.15.1",
+        "pypdf": "7.4.2"
+      },
+      "mode": "candidate-runtime",
+      "observed_at": "2026-12-27T15:48:22.688084+00:00",
+      "regressions": {
+        "baseline": {
+          "deprecated_api_error": false,
+          "passed": 40,
+          "returncode": 0,
+          "status": "PASS",
+          "test_count": 40
+        },
+        "hardening": {
+          "deprecated_api_error": false,
+          "passed": 0,
+          "returncode": 1,
+          "status": "FAIL",
+          "test_count": 0
+        }
+      },
+      "scan": {
+        "advisory_matches": 0,
+        "observed_at": "2026-12-27T15:48:11.922979+00:00",
+        "queried": 26,
+        "rows": [
+          {
+            "advisories": [],
+            "name": "annotated-doc",
+            "pypi_version_verified": true,
+            "version": "0.0.5"
+          },
+          {
+            "advisories": [],
+            "name": "annotated-types",
+            "pypi_version_verified": true,
+            "version": "0.8.0"
+          },
+          {
+            "advisories": [],
+            "name": "anyio",
+            "pypi_version_verified": true,
+            "version": "4.14.2"
+          },
+          {
+            "advisories": [],
+            "name": "certifi",
+            "pypi_version_verified": true,
+            "version": "2026.10.19"
+          },
+          {
+            "advisories": [],
+            "name": "cffi",
+            "pypi_version_verified": true,
+            "version": "2.1.1"
+          },
+          {
+            "advisories": [],
+            "name": "click",
+            "pypi_version_verified": true,
+            "version": "8.4.2"
+          },
+          {
+            "advisories": [],
+            "name": "cryptography",
+            "pypi_version_verified": true,
+            "version": "50.0.0"
+          },
+          {
+            "advisories": [],
+            "name": "ezdxf",
+            "pypi_version_verified": true,
+            "version": "1.4.5"
+          },
+          {
+            "advisories": [],
+            "name": "fastapi",
+            "pypi_version_verified": true,
+            "version": "0.141.1"
+          },
+          {
+            "advisories": [],
+            "name": "fonttools",
+            "pypi_version_verified": true,
+            "version": "4.61.1"
+          },
+          {
+            "advisories": [],
+            "name": "h11",
+            "pypi_version_verified": true,
+            "version": "0.16.0"
+          },
+          {
+            "advisories": [],
+            "name": "httpcore",
+            "pypi_version_verified": true,
+            "version": "1.0.9"
+          },
+          {
+            "advisories": [],
+            "name": "httpx",
+            "pypi_version_verified": true,
+            "version": "0.28.1"
+          },
+          {
+            "advisories": [],
+            "name": "idna",
+            "pypi_version_verified": true,
+            "version": "3.18"
+          },
+          {
+            "advisories": [],
+            "name": "numpy",
+            "pypi_version_verified": true,
+            "version": "2.3.5"
+          },
+          {
+            "advisories": [],
+            "name": "packaging",
+            "pypi_version_verified": true,
+            "version": "26.4"
+          },
+          {
+            "advisories": [],
+            "name": "pycparser",
+            "pypi_version_verified": true,
+            "version": "3.0"
+          },
+          {
+            "advisories": [],
+            "name": "pydantic",
+            "pypi_version_verified": true,
+            "version": "2.13.4"
+          },
+          {
+            "advisories": [],
+            "name": "pydantic-core",
+            "pypi_version_verified": true,
+            "version": "2.46.4"
+          },
+          {
+            "advisories": [],
+            "name": "pyjwt",
+            "pypi_version_verified": true,
+            "version": "2.15.1"
+          },
+          {
+            "advisories": [],
+            "name": "pyparsing",
+            "pypi_version_verified": true,
+            "version": "3.3.2"
+          },
+          {
+            "advisories": [],
+            "name": "pypdf",
+            "pypi_version_verified": true,
+            "version": "7.4.2"
+          },
+          {
+            "advisories": [],
+            "name": "starlette",
+            "pypi_version_verified": true,
+            "version": "1.6.0"
+          },
+          {
+            "advisories": [],
+            "name": "typing-extensions",
+            "pypi_version_verified": true,
+            "version": "4.16.0"
+          },
+          {
+            "advisories": [],
+            "name": "typing-inspection",
+            "pypi_version_verified": true,
+            "version": "0.4.3"
+          },
+          {
+            "advisories": [],
+            "name": "uvicorn",
+            "pypi_version_verified": true,
+            "version": "0.52.1"
+          }
+        ],
+        "source": "OSV querybatch + PyPI exact version",
+        "status": "PASS",
+        "verified_published": 26
+      },
+      "scope": "disposable runner only; baseline source unchanged",
+      "status": "FAIL"
+    },
+    "run_id": 52132673697,
+    "source_commit": "d7dc139e97a39be129f19c447a6db0e716652865"
+  },
+  "candidate_versions": {
+    "job_id": 161202523881,
+    "result": {
+      "baseline_matches": 30,
+      "candidates": [
+        {
+          "baseline_version": "2.13.0",
+          "candidate_matches": [],
+          "candidate_version": "2.15.1",
+          "name": "pyjwt",
+          "status": "PASS"
+        },
+        {
+          "baseline_version": "6.21.4",
+          "candidate_matches": [],
+          "candidate_version": "7.4.2",
+          "name": "pypdf",
+          "status": "PASS"
+        }
+      ],
+      "limitations": "Exact candidate versions only; new resolved dependency graph and runtime regression still required.",
+      "mode": "candidates",
+      "observed_at": "2026-12-27T15:46:59.008250+00:00",
+      "status": "PASS"
+    },
+    "run_id": 52132536468,
+    "source_commit": "1ee226b04ac2e9f9e3f9f3bc2571165f2c04e7f8"
+  },
+  "environment": "approved-disposable-public-standard-runner",
+  "external_probe_sha256": "e92dceb86da8f18ca7dcafe779a70fabfbd213663ce5c2d5ee74d85b4b5344a8",
+  "goal": "G-002",
+  "kernel_report_sha256": "12644631f032ec35d2a0bb01f1d087cd730e3fc55311fd3e1e516da2f7d56fac",
+  "kernel_source_commit": "390e083cf99eee68c9c63611ce57968c4f731a3e",
+  "limitations": [
+    "advisory record count is not distinct CVE count; aliases possible",
+    "zero candidate matches does not establish safety",
+    "candidate hardening regression failed twice; cause not established",
+    "offline laboratory isolation only, not production certification"
+  ],
+  "new_paid_resources": 0,
+  "production_touched": false,
+  "temporary_workflow": {
+    "branch": "docs/stellnext-g002-external-probe",
+    "cleanup_commit": "2a2de9df1abcf07332e8d922af61e7f24cfe716f",
+    "never_merged": true,
+    "removed": true
+  }
+}

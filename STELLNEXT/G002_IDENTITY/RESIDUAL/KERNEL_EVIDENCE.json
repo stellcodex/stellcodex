@@ -1,0 +1,76 @@
+{
+  "baseline_sha256": "f58fa2f5c3665a1480c9b1af2f9b098eed6aa1fc299915c3763dd28159adc242",
+  "environment": "isolated-local-linux-kernel-allowlist-fixtures",
+  "finished_at": "2026-12-27T15:47:03.938572+00:00",
+  "goal": "G-002",
+  "metrics": {
+    "external_api_calls": 0,
+    "https_requests": 4,
+    "kernel_probes_per_process": 11,
+    "new_paid_resources": 0,
+    "probe_processes": 4
+  },
+  "passed": 13,
+  "scope": "Fixture parser processes and a narrow HTTPS/domain adapter; preopened listener/FD only, no filesystem access, no new network socket, no exec; not full production runtime/container certification.",
+  "source_sha256": {
+    "isolation_worker.py": "90a1343fda961cfe19e50621574c3bda13df616ffd5a728b9749f4a47621fcee",
+    "kernel_guard.py": "205616aab2c741c7a5d9a963a6acfe47656e94a0a98dbebf8769333af81d49cf",
+    "run_isolation.py": "1603a2837684d2239b20e4bea837c93d491e8bcefd6899759d21ab223291e4b2"
+  },
+  "started_at": "2026-12-27T15:46:59.225564+00:00",
+  "test_count": 13,
+  "tests": [
+    {
+      "result": "PASS",
+      "test": "pdf_real_parse"
+    },
+    {
+      "result": "PASS",
+      "test": "pdf_all_kernel_probes"
+    },
+    {
+      "result": "PASS",
+      "test": "dxf_real_parse"
+    },
+    {
+      "result": "PASS",
+      "test": "dxf_all_kernel_probes"
+    },
+    {
+      "result": "PASS",
+      "test": "malformed_input_rejected"
+    },
+    {
+      "result": "PASS",
+      "test": "service_all_kernel_probes"
+    },
+    {
+      "result": "PASS",
+      "test": "service_https_health"
+    },
+    {
+      "result": "PASS",
+      "test": "service_valid_authenticated_read"
+    },
+    {
+      "result": "PASS",
+      "test": "service_cross_tenant_rejected"
+    },
+    {
+      "result": "PASS",
+      "test": "service_without_token_rejected"
+    },
+    {
+      "result": "PASS",
+      "test": "service_clean_exit"
+    },
+    {
+      "result": "PASS",
+      "test": "outside_fixture_unchanged"
+    },
+    {
+      "result": "PASS",
+      "test": "loopback_only"
+    }
+  ]
+}
