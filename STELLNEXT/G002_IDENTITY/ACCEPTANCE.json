@@ -1,0 +1,287 @@
+{
+  "goal": "G-002",
+  "environment": "isolated-staging-local-loopback",
+  "started_at": "2026-12-27T15:24:41.989082+00:00",
+  "finished_at": "2026-12-27T15:24:50.678700+00:00",
+  "duration_seconds": 8.69,
+  "test_count": 40,
+  "passed": 40,
+  "metrics": {
+    "cross_tenant_attempts": 100,
+    "max_file_bytes": 1048576,
+    "compute_resources_created": 0,
+    "external_paid_api_calls": 0,
+    "cloud_changes": 0,
+    "budget_currency_usd": 0,
+    "cross_tenant_denied": 100,
+    "unauthorized_access": 0,
+    "cross_tenant_status_counts": {
+      "404": 100
+    },
+    "loopback_connect_calls": 9,
+    "blocked_non_loopback_attempts": 1
+  },
+  "tests": [
+    {
+      "test": "non_loopback_egress_blocked",
+      "criterion": "C03",
+      "result": "PASS",
+      "details": "guard rejected before socket connect"
+    },
+    {
+      "test": "discovery",
+      "criterion": "C01",
+      "result": "PASS",
+      "details": "local IdP, separate OAuth clients"
+    },
+    {
+      "test": "mfa_wrong_code",
+      "criterion": "C03",
+      "result": "PASS",
+      "details": "wrong second factor rejected"
+    },
+    {
+      "test": "mfa_wrong_password",
+      "criterion": "C03",
+      "result": "PASS",
+      "details": "correct OTP alone is insufficient"
+    },
+    {
+      "test": "mfa_valid_login",
+      "criterion": "C03",
+      "result": "PASS",
+      "details": "password + TOTP; HttpOnly local cookie"
+    },
+    {
+      "test": "mfa_replay_rejected",
+      "criterion": "C03",
+      "result": "PASS",
+      "details": "same TOTP counter rejected"
+    },
+    {
+      "test": "redirect_allowlist",
+      "criterion": "C01",
+      "result": "PASS",
+      "details": "nonregistered redirect rejected"
+    },
+    {
+      "test": "pkce_wrong_verifier",
+      "criterion": "C01",
+      "result": "PASS",
+      "details": "wrong verifier rejected"
+    },
+    {
+      "test": "authorization_code_replay",
+      "criterion": "C01",
+      "result": "PASS",
+      "details": "one-time code"
+    },
+    {
+      "test": "id_nonce_validation",
+      "criterion": "C01",
+      "result": "PASS",
+      "details": "client rejects mismatched nonce"
+    },
+    {
+      "test": "sso_two_apps_one_login",
+      "criterion": "C01",
+      "result": "PASS",
+      "details": "CAD and Doc distinct aud/client using same IdP cookie"
+    },
+    {
+      "test": "two_device_sessions",
+      "criterion": "C01",
+      "result": "PASS",
+      "details": "same user, independent device sessions"
+    },
+    {
+      "test": "id_token_not_access",
+      "criterion": "C02",
+      "result": "PASS",
+      "details": "ID token cannot access API"
+    },
+    {
+      "test": "tampered_jwt",
+      "criterion": "C02",
+      "result": "PASS",
+      "details": "signature tampering rejected"
+    },
+    {
+      "test": "jwt_wrong_issuer",
+      "criterion": "C02",
+      "result": "PASS",
+      "details": "validly signed but invalid claims rejected"
+    },
+    {
+      "test": "jwt_wrong_audience",
+      "criterion": "C02",
+      "result": "PASS",
+      "details": "validly signed but invalid claims rejected"
+    },
+    {
+      "test": "jwt_expired",
+      "criterion": "C02",
+      "result": "PASS",
+      "details": "validly signed but invalid claims rejected"
+    },
+    {
+      "test": "foreign_origin",
+      "criterion": "C02",
+      "result": "PASS",
+      "details": "foreign Origin denied"
+    },
+    {
+      "test": "refresh_client_binding",
+      "criterion": "C01",
+      "result": "PASS",
+      "details": "other registered client cannot exchange this refresh token"
+    },
+    {
+      "test": "refresh_rotation",
+      "criterion": "C01",
+      "result": "PASS",
+      "details": "new refresh/access token accepted"
+    },
+    {
+      "test": "refresh_replay_family_revoked",
+      "criterion": "C01",
+      "result": "PASS",
+      "details": "old refresh replay revokes its session family"
+    },
+    {
+      "test": "refresh_concurrent_reuse",
+      "criterion": "C01",
+      "result": "PASS",
+      "details": "one rotation, replay revokes family; concurrent requests cannot duplicate valid session"
+    },
+    {
+      "test": "device_revocation",
+      "criterion": "C01",
+      "result": "PASS",
+      "details": "device B revoked; device A continues"
+    },
+    {
+      "test": "encrypted_download_roundtrip",
+      "criterion": "C02",
+      "result": "PASS",
+      "details": "byte-exact encrypted storage roundtrip"
+    },
+    {
+      "test": "rbac_viewer",
+      "criterion": "C02",
+      "result": "PASS",
+      "details": "viewer read-only"
+    },
+    {
+      "test": "quarantine_download_denied",
+      "criterion": "C02",
+      "result": "PASS",
+      "details": "EICAR fixture quarantined, no download/list leak"
+    },
+    {
+      "test": "file_guard",
+      "criterion": "C02",
+      "result": "PASS",
+      "details": "path traversal and size rejected; archive and unsupported PDF quarantined"
+    },
+    {
+      "test": "cross_tenant_100_real_http",
+      "criterion": "C02",
+      "result": "PASS",
+      "details": "100 denied / 100, no file or session side effects"
+    },
+    {
+      "test": "ciphertext_not_plaintext",
+      "criterion": "C02",
+      "result": "PASS",
+      "details": "AES-256-GCM, wrapped per-file DEK"
+    },
+    {
+      "test": "aead_tamper_rejected",
+      "criterion": "C02",
+      "result": "PASS",
+      "details": "authentication tag fails closed"
+    },
+    {
+      "test": "key_rotation_old_and_new",
+      "criterion": "C02",
+      "result": "PASS",
+      "details": "old and new key versions decrypt"
+    },
+    {
+      "test": "recovery_wrong_key",
+      "criterion": "C02",
+      "result": "PASS",
+      "details": "authenticated recovery rejects invalid input"
+    },
+    {
+      "test": "recovery_tampered_bundle",
+      "criterion": "C02",
+      "result": "PASS",
+      "details": "authenticated recovery rejects invalid input"
+    },
+    {
+      "test": "old_signer_token_rejected",
+      "criterion": "C03",
+      "result": "PASS",
+      "details": "new ephemeral issuer/signing key; prior JWT rejected"
+    },
+    {
+      "test": "restore_old_refresh_revoked",
+      "criterion": "C01",
+      "result": "PASS",
+      "details": "restored old refresh family cannot mint tokens"
+    },
+    {
+      "test": "key_restore_real_http",
+      "criterion": "C02",
+      "result": "PASS",
+      "details": "encrypted snapshot restored to new service, both versions byte-exact"
+    },
+    {
+      "test": "rollback_snapshot",
+      "criterion": "C03",
+      "result": "PASS",
+      "details": "post-backup mutation absent; new instance healthy"
+    },
+    {
+      "test": "secret_detector_negative_fixture",
+      "criterion": "C03",
+      "result": "PASS",
+      "details": "synthetic credential assignment rejected without logging it"
+    },
+    {
+      "test": "targeted_secret_scan",
+      "criterion": "C03",
+      "result": "PASS",
+      "details": "lab source + generated credential search; no matching secrets"
+    },
+    {
+      "test": "zero_cloud_cost",
+      "criterion": "C03",
+      "result": "PASS",
+      "details": "only loopback connects observed; one synthetic external attempt blocked before connection; no paid resource requested"
+    }
+  ],
+  "source_sha256": {
+    "lab.py": "4c6e31345c59b59e5da9927aeb63e865af53664ed551f180b93cf1d9e01c8328",
+    "run_acceptance.py": "58127bd664dd1e58d510e11c43236d555c168938b6b6404b543a8b6982a36aec",
+    "requirements.txt": "048d5ffe1b1be20318ce0b763ee0abc42f4cf83da20782f19afd7e6946832660",
+    "README.md": "3b93120df306cded870821300a2e858c19545aa28f70e243eb0404cf1f495e7e"
+  },
+  "dependencies": {
+    "fastapi": "0.141.1",
+    "uvicorn": "0.52.1",
+    "PyJWT": "2.13.0",
+    "cryptography": "50.0.0",
+    "httpx": "0.28.1"
+  },
+  "limitations": [
+    "test identity provider, not certified/production OIDC",
+    "HTTP loopback only; production TLS and mature IdP required",
+    "quarantine uses conservative test scanner, not antivirus",
+    "local SQLite and temporary keys, not production DB/KMS/vault",
+    "targeted secret scan, not full SCA or external security audit",
+    "production cutover and final owner approval not performed"
+  ]
+}
