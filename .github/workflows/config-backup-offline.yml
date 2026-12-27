@@ -1,0 +1,14 @@
+name: config-backup-offline
+on:
+  push:
+    branches: [fix/backup-no-automatic-purge]
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y rclone
+      - run: bash scripts/test-config-backup.sh

@@ -1,0 +1,27 @@
+name: Share resolution contract
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'backend/app/main.py'
+      - 'backend/app/api/v1/routes/share.py'
+      - 'backend/tests/test_share_resolution_contract.py'
+      - '.github/workflows/share-resolution-contract.yml'
+      - 'backend/requirements.txt'
+permissions:
+  contents: read
+jobs:
+  offline-share-resolution:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned serializer and ASGI runtime
+        run: pip install 'fastapi==0.110.0' 'pydantic==2.6.4'
+      - name: Test UTC output and public route request forwarding
+        run: python -m unittest discover -s backend/tests -p test_share_resolution_contract.py -v
