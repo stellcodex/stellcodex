@@ -33,6 +33,8 @@ class GuardTests(unittest.TestCase):
         self.bin.mkdir()
         mock = self.bin / "curl"
         mock.write_text("""#!/bin/bash
+[[ "$#" == 7 && "$1" == "--noproxy" && "$2" == "*" && "$3" == "--fail" &&
+   "$4" == "--silent" && "$5" == "--max-time" && "$6" == 5 ]] || exit 98
 case "${*: -1}" in
  http://127.0.0.1:8000/api/v1/health) [[ "$MOCK_BACKEND" != "HTTP_ERROR" ]] || exit 22; printf '%s' "$MOCK_BACKEND" ;;
  http://127.0.0.1:8000/api/v1/stell/health) [[ "$MOCK_AI" != "HTTP_ERROR" ]] || exit 22; printf '%s' "$MOCK_AI" ;;
@@ -66,6 +68,32 @@ esac
         self.state['forbidden_reopen']='UI_REBUILD'; self.write(); self.run_guard()
     def test_authority(self):
         self.state['authorities']['server']='CODE'; self.write(); self.run_guard()
+    def test_other_authorities(self):
+        for key in ("github", "drive"):
+            with self.subTest(key=key):
+                original = self.state["authorities"][key]
+                self.state["authorities"][key] = "RUNTIME_ONLY"
+                self.write()
+                self.run_guard()
+                self.state["authorities"][key] = original
+    def test_wrong_version(self):
+        self.state["system_version"] = "V9"; self.write(); self.run_guard()
+    def test_missing_required_tool_fails_before_health(self):
+        # Only the fixture's curl and explicit local tools are visible.
+        # Omit jq; a marker distinguishes a failure before health from one after.
+        marker = self.temp / "network-attempt"
+        for tool in ("bash", "realpath", "dirname", "grep"):
+            executable = shutil.which(tool)
+            self.assertIsNotNone(executable)
+            (self.bin / tool).symlink_to(executable)
+        mock = self.bin / "curl"
+        mock.write_text('#!/bin/bash\nprintf "called" > "$MARKER"\nexit 99\n')
+        self.run_guard(PATH=str(self.bin), MARKER=str(marker))
+        self.assertFalse(marker.exists())
+    def test_nonobject_health(self):
+        for payload in ('[]', 'null', '"ok"', '{"status":true}', '{}'):
+            with self.subTest(payload=payload):
+                self.run_guard(MOCK_AI=payload)
     def test_missing_state(self):
         self.statefile.unlink(); self.run_guard()
     def test_invalid_json(self):
