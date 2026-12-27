@@ -6,6 +6,17 @@ on:
   pull_request:
     branches:
       - social/pause-hidden
+      - main
+    paths:
+      - '.github/workflows/account-routing-followup.yml'
+      - 'frontend/src/components/admin/AccountRouting.tsx'
+      - 'frontend/src/components/admin/ConnectionVault.tsx'
+      - 'frontend/src/lib/admin/account-refresh.ts'
+      - 'frontend/src/tests/frontend-contracts.test.tsx'
+      - 'frontend/scripts/*account-refresh*'
+      - 'frontend/package.json'
+      - 'frontend/package-lock.json'
+      - 'frontend/tsconfig*.json'
 permissions:
   contents: read
 jobs:
@@ -25,3 +36,5 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run typecheck
+      - name: Real Chromium account routing behavior
+        run: node scripts/test-account-refresh-browser.cjs
