@@ -329,6 +329,7 @@ export default function ConnectionVault({
     } else if (exists !== undefined || unavailable) onSession?.(null);
   }, [client, generation, exists, unavailable, onSession]);
   useEffect(() => () => onSession?.(null), [onSession]);
+  const routingPaused = !aiMode && (!accounts || services);
   return (
     <div className="space-y-4 text-sm">
       <div hidden={!!info && (aiMode||socialMode||accounts) && !error} className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-2">
@@ -527,8 +528,9 @@ export default function ConnectionVault({
         <button className={socialKeys?primary:secondary} aria-pressed={socialKeys} onClick={()=>setSocialKeys(true)}>Sosyal hesaplar ve Drive</button>
       </nav>}
       {client && (
-        <div hidden={!aiMode && (!accounts || services)}>
+        <div hidden={routingPaused}>
           <AccountRouting
+            paused={routingPaused}
             accounts={accounts}
             key={"routing:" + info.profile}
             client={client}
