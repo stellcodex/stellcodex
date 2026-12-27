@@ -1,14 +1,18 @@
 "use client";
 import AiWorkbench, { Voice } from "./AiWorkbench";
-import { useState } from "react";
+import { useState, useRef, useEffect, useLayoutEffect } from "react";
 import type { VaultClient } from "./ConnectionVault";
 import { services, type Message } from "@/lib/admin/connections";
+import { refreshOwnerAccounts } from "@/lib/admin/account-refresh";
 import { detectTask, tasks, type Entry, type Task } from "@/lib/admin/routing";
 const field =
   "block mt-1 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2";
 const primary =
   "rounded-lg bg-blue-700 px-4 py-2 font-semibold text-white disabled:opacity-50";
 const names = {
+  drive: "Google Drive",
+  business: "Google İşletme Profili",
+  pinterest: "Pinterest",
   meta: "Facebook ve Instagram",
   youtube: "YouTube",
   x: "X",
@@ -53,7 +57,15 @@ function Usage({ entry }: { entry: Entry }) {
     </div>
   );
 }
-export default function AccountRouting({ client }: { client: VaultClient }) {
+export default function AccountRouting({
+  client,
+  paused = false,
+  accounts = false,
+}: {
+  client: VaultClient;
+  paused?: boolean;
+  accounts?: boolean;
+}) {
   const { routes = [], identities = [] } = client.info;
   const [task, choose] = useState<Task | "auto">("auto"),
     [prompt, edit] = useState(""),
@@ -62,6 +74,7 @@ export default function AccountRouting({ client }: { client: VaultClient }) {
     [history, setHistory] = useState<Message[]>([]),
     [economy, setEconomy] = useState(false),
     [source, via] = useState("");
+  const [before, setBefore] = useState(0);
   const [thread, pick] = useState(""),
     [revision, rev] = useState(0),
     [cloud, sync] = useState(true);
@@ -72,34 +85,47 @@ export default function AccountRouting({ client }: { client: VaultClient }) {
     if (JSON.stringify([...pair, ...messages]).length > 108000) break;
     messages.unshift(...pair);
   }
-  async function refreshAccounts() {
-    wait(true);
-    const failed: string[] = [];
-    let updated = 0;
-    try {
-      for (const e of routes) {
-        if (e.service !== "deepseek" && e.service !== "openrouter") continue;
-        show(e.label + " · " + services[e.service][0] + " sorgulanıyor…");
-        try {
-          await client.call({
-            action: "balance",
-            target: e.profile,
-            service: e.service,
-          });
-          updated++;
-        } catch {
-          failed.push(services[e.service][0] + " · " + e.label);
-        }
-      }
-      show(
-        updated +
-          " ölçüm güncellendi." +
-          (failed.length ? " Okunamadı: " + failed.join(", ") : ""),
-      );
-    } finally {
-      wait(false);
-    }
+  const [measurement, status] = useState("");
+  const refreshState = useRef({ running: false, lastDrive: 0 });
+  const current = useRef({ client, busy, paused, active: false });
+  useLayoutEffect(() => {
+    current.current = { client, busy, paused, active: true };
+    return () => {
+      current.current.active = false;
+    };
+  });
+  function refreshAccounts(manual = false) {
+    return refreshOwnerAccounts({
+      state: refreshState.current,
+      read: () => current.current,
+      visible: () => document.visibilityState === "visible",
+      status,
+      manual,
+    });
   }
+  useEffect(() => {
+    if (paused) return;
+    let last = 0;
+    const check = () => {
+      if (
+        document.visibilityState !== "visible" ||
+        current.current.busy ||
+        refreshState.current.running ||
+        Date.now() - last < 300000
+      )
+        return;
+      last = Date.now();
+      void refreshAccounts();
+    };
+    const start = setTimeout(check, 200),
+      timer = setInterval(check, 15000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      clearTimeout(start);
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [paused]);
   function report() {
     const rows = routes.map(({ label, service, policy, meter }) => ({
       label,
@@ -156,7 +182,13 @@ export default function AccountRouting({ client }: { client: VaultClient }) {
         pick(result.thread.id);
         rev(result.thread.version);
         sync(true);
-        setHistory(result.thread.messages);
+        setBefore(result.thread.before);
+        setHistory(
+          data.before
+            ? [...result.thread.messages, ...history]
+            : result.thread.messages,
+        );
+        if (data.before) return;
         edit("");
         via("");
         show("");
@@ -165,6 +197,7 @@ export default function AccountRouting({ client }: { client: VaultClient }) {
       if (data.action === "deleteThread" && data.thread === thread) {
         setHistory([]);
         pick("");
+        setBefore(0);
         rev(0);
       }
 
@@ -196,14 +229,25 @@ export default function AccountRouting({ client }: { client: VaultClient }) {
         Standart seçimde önce iş için tercih ettiğiniz hesaplar, ardından
         önerilen servisler ve daha az kullanılan hesaplar seçilir.
       </p>
-      <AiWorkbench client={client} />
-      <details>
+      <div hidden={accounts}>
+        <AiWorkbench client={client} />
+      </div>
+      <div hidden={!accounts}>
+      <p className="text-xs text-slate-600" role="status">
+        {measurement} · Kasa açık ve sekme görünürken 5 dakikada bir kontrol
+        edilir. Hizmet hesapları saatte bir doğrulanır.
+      </p>
+      <details open={accounts || undefined}>
         <summary className="cursor-pointer font-semibold text-blue-700">
           Hesaplar, kalan haklar ve maliyetler ({routes.length})
         </summary>
         <div className="my-3 flex flex-wrap gap-3">
-          <button type="button" className={primary} onClick={refreshAccounts}>
-            DeepSeek ve OpenRouter ölçümlerini yenile
+          <button
+            type="button"
+            className={primary}
+            onClick={() => refreshAccounts(true)}
+          >
+            Hesapları şimdi kontrol et
           </button>
           <button
             type="button"
@@ -239,6 +283,8 @@ export default function AccountRouting({ client }: { client: VaultClient }) {
                   Site hakkı · Bugün {left(e.policy.daily, day.requests)} · Bu
                   ay {left(e.policy.monthly, month.requests)}
                 </p>
+                {balance?.empty && <p className="font-semibold text-amber-800">Yetersiz bakiye</p>}
+                <details><summary className="cursor-pointer py-2 text-blue-700">Kullanım ve bakiye</summary>
                 <Usage entry={e} />
                 <p>
                   {e.policy.rate
@@ -273,6 +319,7 @@ export default function AccountRouting({ client }: { client: VaultClient }) {
                 ) : (
                   <p>Sağlayıcı bakiyesi okunmuyor.</p>
                 )}
+                </details>
               </article>
             );
           })}
@@ -417,7 +464,8 @@ export default function AccountRouting({ client }: { client: VaultClient }) {
           </details>
         ))}
       </details>
-      <details>
+      </div>
+      <details hidden={accounts}>
         <summary className="cursor-pointer font-semibold text-blue-700">
           Şifreli sohbet arşivi ({client.info.threads?.length || 0})
         </summary>
@@ -452,7 +500,7 @@ export default function AccountRouting({ client }: { client: VaultClient }) {
           </div>
         ))}
       </details>
-      {enabled.length > 0 && (
+      {enabled.length > 0 && !accounts && (
         <>
           <label className="block">
             <input
@@ -463,6 +511,16 @@ export default function AccountRouting({ client }: { client: VaultClient }) {
             Ekonomik seçim · En düşük kayıtlı fiyat iş tercihinden önce gelir.
             Fiyatı bilinmeyenler son sırada.
           </label>
+          {before > 0 && (
+            <button
+              className="text-blue-700"
+              onClick={() =>
+                run({ action: "openThread", thread, revision, before })
+              }
+            >
+              Önceki mesajları yükle
+            </button>
+          )}
           {history.map((m, i) => (
             <div
               key={i}
@@ -477,6 +535,7 @@ export default function AccountRouting({ client }: { client: VaultClient }) {
             className="text-blue-700"
             onClick={() => {
               pick("");
+              setBefore(0);
               rev(0);
               sync(true);
               setHistory([]);
@@ -492,16 +551,39 @@ export default function AccountRouting({ client }: { client: VaultClient }) {
               className="text-blue-700 disabled:opacity-50"
               type="button"
               disabled={!history.length}
-              onClick={() => {
-                const link = document.createElement("a");
-                link.href = URL.createObjectURL(
-                  new Blob([JSON.stringify(history)], {
-                    type: "application/json",
-                  }),
-                );
-                link.download = "stell-sohbet-" + Date.now() + ".json";
-                link.click();
-                setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+              onClick={async () => {
+                wait(true);
+                try {
+                  const chunks = [history];
+                  let index = before;
+                  while (index > 0) {
+                    const page = (
+                      await client.call({
+                        action: "openThread",
+                        thread,
+                        revision,
+                        before: index,
+                      })
+                    ).thread;
+                    if (!page || page.before >= index)
+                      throw Error("Arşiv okunamadı.");
+                    chunks.unshift(page.messages);
+                    index = page.before;
+                  }
+                  const link = document.createElement("a");
+                  link.href = URL.createObjectURL(
+                    new Blob([JSON.stringify(chunks.flat())], {
+                      type: "application/json",
+                    }),
+                  );
+                  link.download = "stell-sohbet-" + Date.now() + ".json";
+                  link.click();
+                  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+                } catch (e) {
+                  show(e.message);
+                } finally {
+                  wait(false);
+                }
               }}
             >
               Sohbeti indir (şifresiz JSON)
@@ -593,7 +675,7 @@ export default function AccountRouting({ client }: { client: VaultClient }) {
           </label>
           <p className="text-xs text-slate-600">
             {cloud
-              ? "Otomatik sohbet kasaya kaydedilir (toplam 1 MB)."
+              ? "Otomatik sohbet şifreli arşive kaydedilir."
               : "Bu sohbet yalnızca açık panelde tutulur."}{" "}
             Son {Math.floor(messages.length / 2)} soru ve yanıt (en fazla 5
             çift) ile mesajınız kota veya hizmet hatasında en fazla üç farklı
@@ -619,7 +701,7 @@ export default function AccountRouting({ client }: { client: VaultClient }) {
           {source && <p className="break-words text-xs">{source}</p>}
         </>
       )}
-      <details>
+      <details hidden={!accounts}>
         <summary className="cursor-pointer font-semibold text-blue-700">
           Sosyal hesaplar ve günlük kontrol sınırları
         </summary>
