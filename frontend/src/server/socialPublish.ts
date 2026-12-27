@@ -1,27 +1,63 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { channels, chunkSize, maxText, type Post } from "../lib/admin/social";
 import { appFor, type Profile, type Store } from "./connectionVault";
 import { renewAccess } from "./socialAccounts";
+const draftFields = z
+  .object({
+    campaign: z.string().trim().min(1).max(80).optional(),
+    planned: z.number().int().min(1).max(8640000000000000).optional(),
+    channel: z.enum(channels),
+    text: z.string().trim().min(1).max(5000),
+    title: z.string().trim().min(1).max(100).optional(),
+    media: z
+      .string()
+      .url()
+      .max(2048)
+      .refine((x) => {
+        if (!URL.canParse(x)) return false;
+        const url = new URL(x);
+        return url.protocol === "https:" && !url.username && !url.password;
+      })
+      .optional(),
+    visibility: z.enum(["private", "public", "unlisted"]).optional(),
+  })
+  .strict();
 export const postInput = z.discriminatedUnion("kind", [
   z
     .object({
-      kind: z.literal("save"),
-      planned: z.number().int().min(1).max(8640000000000000).optional(),
-      channel: z.enum(channels),
-      text: z.string().trim().min(1).max(5000),
-      title: z.string().trim().min(1).max(100).optional(),
-      media: z
-        .string()
-        .url()
-        .max(2048)
-        .refine((x) => {
-          if (!URL.canParse(x)) return false;
-          const url = new URL(x);
-          return url.protocol === "https:" && !url.username && !url.password;
+      kind: z.literal("recoverable"),
+      id: z.string().uuid(),
+      draft: draftFields.extend({
+        title: z.string().max(100).optional(),
+        text: z.string().max(5000),
+        media: z.string().max(2048).optional(),
+      }),
+      variants: z
+        .object({
+          x: z.string().max(5000).optional(),
+          linkedin: z.string().max(5000).optional(),
+          facebook: z.string().max(5000).optional(),
         })
-        .optional(),
-      visibility: z.enum(["private", "public", "unlisted"]).optional(),
+        .strict(),
+    })
+    .strict(),
+  z
+    .object({ kind: z.literal("discardRecovery"), id: z.string().uuid() })
+    .strict(),
+  draftFields.extend({ kind: z.literal("save") }),
+  z
+    .object({
+      kind: z.literal("batch"),
+      items: z.array(draftFields).min(1).max(12),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("revise"),
+      id: z.string().uuid(),
+      revision: z.string().uuid(),
+      draft: draftFields,
     })
     .strict(),
   z.object({ kind: z.literal("dispatch"), id: z.string().uuid() }).strict(),
@@ -33,6 +69,12 @@ export const postInput = z.discriminatedUnion("kind", [
       id: z.string().uuid(),
       destination: z.string().min(1).max(256),
       approved: z.literal(true),
+      revision: z.string().uuid(),
+      chunks: z
+        .array(z.string().regex(/^[a-f0-9]{64}$/))
+        .min(1)
+        .max(128)
+        .optional(),
       schedule: z.boolean().optional(),
       size: z
         .number()
@@ -211,6 +253,65 @@ async function send(
     }
   }
 }
+export function conflicts(store: Store, post: Post, destination: string) {
+  return store.profiles.some((profile) =>
+    profile.posts?.some(
+      (other) =>
+        other.status === "scheduled" &&
+        other.scheduledFor === destination &&
+        other.channel === post.channel &&
+        Math.floor(other.planned / 60000) === Math.floor(post.planned / 60000),
+    ),
+  );
+}
+export function revoke(post: Post) {
+  (post.history ??= []).push({
+    at: Date.now(),
+    action: "Onay geri çekildi",
+    target: post.scheduledFor,
+  });
+  post.revision = randomUUID();
+  delete post.approvalHash;
+  post.status = "draft";
+  delete post.scheduledFor;
+  delete post.destination;
+  delete post.approved;
+}
+
+export function approvalHash(profile: string, post: Post, target: string) {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        profile,
+        post.id,
+        post.revision,
+        post.channel,
+        target,
+        post.text,
+        post.title,
+        post.media,
+        post.visibility,
+        post.planned,
+        post.approved,
+        post.nativeSchedule,
+        post.chunks,
+      ]),
+    )
+    .digest("hex");
+}
+
+function record(p: Profile, post: Post, target: string, scheduled: boolean) {
+  post.approved = Date.now();
+  post.approvalHash = approvalHash(p.id, post, target);
+  (post.history ??= []).push({
+    at: post.approved,
+    action: scheduled ? "Plan onaylandı" : "Gönderim onaylandı",
+    target,
+    planned: scheduled ? post.planned : undefined,
+    hash: post.approvalHash,
+  });
+}
+
 export async function processPost(
   store: Store,
   p: Profile,
@@ -218,37 +319,89 @@ export async function processPost(
   write: () => Promise<void>,
   request = fetch,
 ) {
-  const posts = (p.posts ??= []);
-  if (input.kind === "save") {
-    const { kind, ...draft } = input;
-    if (
-      input.text.length > maxText[input.channel] ||
-      (["instagram", "tiktok"].includes(input.channel) && !input.media) ||
-      (input.channel === "youtube" && (!input.title || !input.visibility))
-    )
-      return { error: "Metin, medya veya görünürlük alanını kontrol edin." };
-    if (posts.length >= 100)
-      return {
-        error: "Bu profilde 100 kayıt var. Önce eski bir yerel kaydı kaldırın.",
-      };
-    posts.unshift({
-      ...draft,
-      id: randomUUID(),
-      created: Date.now(),
-      status: "draft",
-    });
+  if (input.kind === "recoverable" || input.kind === "discardRecovery") {
+    const rest = (p.recovery ?? []).filter((x) => x.id !== input.id);
+    if (input.kind === "recoverable")
+      rest.unshift({
+        id: input.id,
+        at: Date.now(),
+        draft: input.draft,
+        variants: input.variants,
+      });
+    p.recovery = rest.slice(0, 5);
     await write();
-    return { notice: "Taslak kaydedildi. Paylaşım yapılmadı." };
+    return {
+      notice:
+        input.kind === "recoverable"
+          ? "Kurtarma kopyası kaydedildi."
+          : "Kurtarma kopyası kaldırıldı.",
+    };
+  }
+  const posts = (p.posts ??= []);
+  if (
+    input.kind === "save" ||
+    input.kind === "batch" ||
+    input.kind === "revise"
+  ) {
+    const drafts =
+      input.kind === "batch"
+        ? input.items
+        : input.kind === "revise"
+          ? [input.draft]
+          : [draftFields.strip().parse(input)];
+    for (const d of drafts) {
+      if (
+        d.text.length > maxText[d.channel] ||
+        (["instagram", "tiktok"].includes(d.channel) && !d.media) ||
+        (d.channel === "youtube" && (!d.title || !d.visibility))
+      )
+        return { error: "Metin, medya veya görünürlük alanını kontrol edin." };
+    }
+    if (input.kind === "revise") {
+      const index = posts.findIndex((x) => x.id === input.id);
+      const current = posts[index];
+      if (
+        !current ||
+        current.status !== "draft" ||
+        input.revision !== (current.revision ?? current.id)
+      )
+        return { error: "Taslak değişti. Planlıysa önce onayı geri çekin." };
+      const previous = {
+        ...draftFields.strip().parse(current),
+        at: Date.now(),
+      };
+      posts[index] = {
+        ...input.draft,
+        id: current.id,
+        created: current.created,
+        status: "draft",
+        revision: randomUUID(),
+        history: current.history,
+        versions: [previous, ...(current.versions ?? [])].slice(0, 5),
+      };
+    } else {
+      if (posts.length + drafts.length > 100)
+        return { error: "Bu işlem profilin 100 kayıt sınırını aşar." };
+      posts.unshift(
+        ...drafts.map((d) => ({
+          ...d,
+          id: randomUUID(),
+          created: Date.now(),
+          status: "draft" as const,
+        })),
+      );
+    }
+    await write();
+    return {
+      notice: drafts.length + " taslak kaydedildi. Paylaşım yapılmadı.",
+    };
   }
   const post = posts.find((x) => x.id === input.id);
   if (!post) return { error: "Kayıt bulunamadı." };
   if (input.kind === "cancel") {
-    if (post.status !== "scheduled")
+    if (post.status !== "scheduled" && post.status !== "blocked")
       return { error: "Plan değişti. Yeniden kontrol edin." };
-    post.status = "draft";
-    delete post.scheduledFor;
-    delete post.destination;
-    delete post.approved;
+    revoke(post);
     await write();
     return { notice: "Zamanlanmış gönderim iptal edildi." };
   }
@@ -272,6 +425,13 @@ export async function processPost(
     const bytes = Buffer.from(input.data, "base64");
     if (bytes.length !== Math.min(chunkSize, upload.size - upload.offset))
       return { error: "Video parçası eksik." };
+    if (
+      post.chunks?.[upload.offset / chunkSize] !==
+        createHash("sha256").update(bytes).digest("hex") ||
+      post.approvalHash !==
+        approvalHash(p.id, post, p.social?.youtube?.subject ?? "")
+    )
+      return { error: "Video veya hesap onayla eşleşmiyor." };
     const end = upload.offset + bytes.length;
     post.status = "sending";
     await write();
@@ -299,6 +459,7 @@ export async function processPost(
         post.remote = safeId((await res.json()).id);
         delete post.upload;
         post.status = "uploaded";
+        post.completed = Date.now();
       } else throw Error("upload");
     } catch {
       post.status = "uncertain";
@@ -311,6 +472,7 @@ export async function processPost(
         post.status !== "scheduled" ||
         !post.scheduledFor ||
         !post.approved ||
+        post.approvalHash !== approvalHash(p.id, post, post.scheduledFor) ||
         !post.planned ||
         Date.now() < post.planned ||
         Date.now() - post.planned > 900000
@@ -320,6 +482,19 @@ export async function processPost(
         };
     } else if (post.status !== "draft")
       return { error: "İşleme alınmış bir kayıt tekrar gönderilemez." };
+    if (input.kind === "publish") {
+      if (
+        input.approved !== true ||
+        input.revision !== (post.revision ?? post.id)
+      )
+        return { error: "Taslak değişti. Güncel içeriği yeniden onaylayın." };
+      if (
+        post.channel === "youtube" &&
+        (!input.size ||
+          input.chunks?.length !== Math.ceil(input.size / chunkSize))
+      )
+        return { error: "Video doğrulanamadı. Dosyayı yeniden seçin." };
+    }
     const n = post.channel;
     let token: string,
       subject =
@@ -370,13 +545,16 @@ export async function processPost(
         return { error: "Bu içerik için gelecekte bir zaman seçin." };
       post.scheduledFor = subject;
       post.status = "scheduled";
-      post.approved = Date.now();
+      record(p, post, subject, true);
       await write();
       return {
         notice: "Onaylandı. Zamanlanmış iş sunucu kuyruğuna alındı.",
       };
     }
-    if (input.kind === "publish") post.approved = Date.now();
+    if (input.kind === "publish") {
+      if (n === "youtube") post.chunks = input.chunks;
+      record(p, post, subject, !!input.schedule);
+    }
     post.status = "sending";
     // Claim this draft in the immutable vault revision before contacting a publishing endpoint.
     await write();
@@ -391,6 +569,8 @@ export async function processPost(
       );
       post.status =
         n === "tiktok" ? "inbox" : n === "youtube" ? "uploading" : "published";
+      if (post.status === "published" || post.status === "inbox")
+        post.completed = Date.now();
     } catch {
       post.status = "uncertain";
     }

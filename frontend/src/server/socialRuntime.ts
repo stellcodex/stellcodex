@@ -45,9 +45,11 @@ function snapshot(store: Store): Store {
         syncing: p.syncing,
         interactions: p.syncing ? p.interactions : undefined,
         monitor: p.monitor,
-        posts: p.posts?.filter(
-          (x) => x.scheduledFor && x.approved && x.channel !== "youtube",
-        ),
+        posts: p.posts
+          ?.filter(
+            (x) => x.scheduledFor && x.approved && x.channel !== "youtube",
+          )
+          .map(({ versions, ...post }) => post),
       };
     }),
   };
@@ -94,7 +96,10 @@ export async function decode(
       p.interactions = q.interactions;
     }
     if (q.meta) p.meta = q.meta;
-    p.posts = p.posts?.map((x) => q.posts?.find((y) => y.id === x.id) ?? x);
+    p.posts = p.posts?.map((x) => {
+      const runtime = q.posts?.find((y) => y.id === x.id);
+      return runtime ? { ...runtime, versions: x.versions } : x;
+    });
   }
   return s;
 }

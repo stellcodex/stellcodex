@@ -8,7 +8,12 @@ import {
 import { register, unregister, queue } from "@/server/socialQueue";
 import { listenInput, listenAction } from "@/server/socialListening";
 import { readInbox } from "@/server/socialInbox";
-import { postInput, processPost } from "@/server/socialPublish";
+import {
+  postInput,
+  processPost,
+  revoke,
+  conflicts,
+} from "@/server/socialPublish";
 import { vendors } from "@/lib/admin/infrastructure";
 import { inspectAccount } from "@/server/infrastructure";
 import { archive } from "@/server/chatArchive";
@@ -34,6 +39,8 @@ import { ids } from "@/lib/admin/connections";
 import { studioOwner } from "@/lib/server/studioOwner";
 import { device, remember, restore, forget } from "@/server/deviceSession";
 import { routeChat } from "@/server/usageRouting";
+import { readNotice } from "@/lib/admin/socialHealth";
+import { compose, studioInput } from "@/server/socialStudio";
 import { tasks, type Task, periodCounters } from "@/lib/admin/routing";
 import { connect, input, model as modelId } from "@/server/ownerConnections";
 import {
@@ -46,6 +53,13 @@ import {
   validState,
 } from "@/server/connectionVault";
 import { exchange, loginUrl, pages } from "@/server/metaConnections";
+import { capabilities, executeAgentTool, AgentToolError, assertNoVaultSecrets } from "@/server/stellAgent";
+import { conversationInstructions, conversationTask, parseConversationReply } from "@/lib/admin/stellConversation";
+import { state as memoryState, editMemory, saveNote, feedback, memoryView, memoryContext, recordTool } from "@/server/stellMemory";
+import { detectTask } from "@/lib/admin/routing";
+import { managementContext } from "@/server/stellManagement";
+import { reportContext } from "@/lib/admin/managementCore";
+import { agentPrompt, parseAgentPlan, validateAction, type AgentReceipt } from "@/lib/admin/agentProtocol";
 export const maxDuration = 60;
 const schema = z
   .object({
@@ -56,6 +70,17 @@ const schema = z
       "prepareProfiles",
       "setPolicy",
       "automatic",
+      "memoryList",
+      "memorySave",
+      "memoryDelete",
+      "memoryToggle",
+      "memoryClear",
+      "memoryFeedback",
+      "memoryContext",
+      "agentCapabilities",
+      "agentPlan",
+      "agentExecute",
+      "socialStudio",
       "tool",
       "openThread",
       "deleteThread",
@@ -94,7 +119,21 @@ const schema = z
       "refresh",
       "disconnect",
     ]),
+    readApproved: z.literal(true).optional(),
+    agentApproved: z.literal(true).optional(),
+    stellConversation: z.literal(true).optional(),
+    stellMemory: z.literal(true).optional(),
+    memoryNote: z.string().trim().min(3).max(500).optional(),
+    memoryScope: z.union([z.literal("all"), z.enum(Object.keys(tasks) as Task[])]).optional(),
+    memoryId: z.string().uuid().optional(),
+    memoryEnabled: z.boolean().optional(),
+    memoryRating: z.enum(["useful","notUseful"]).optional(),
+    agentLocal: z.literal(true).optional(),
+    agentAction: z.unknown().optional(),
+    agentGoal: z.string().trim().min(1).max(4000).optional(),
+    agentTrace: z.array(z.object({tool:z.string().max(40),ok:z.boolean(),detail:z.string().max(16000)}).strict()).max(12).optional(),
     listen: listenInput.optional(),
+    studio: studioInput.optional(),
     post: postInput.optional(),
     engage: z.boolean().optional(),
     comments: z.boolean().optional(),
@@ -152,6 +191,7 @@ const schema = z
     before: z.number().int().positive().optional(),
     revision: z.number().int().nonnegative().optional(),
     economy: z.boolean().optional(),
+    balanceFallback: z.boolean().optional(),
     task: z.enum(Object.keys(tasks) as Task[]).optional(),
     policy: z
       .object({
@@ -269,6 +309,11 @@ export async function POST(req: Request) {
     state,
     code,
   } = parsed.data;
+  if (
+    action === "socialMaintain" ||
+    (readNotice(parsed.data) && parsed.data.readApproved !== true)
+  )
+    return fail("Sağlayıcı okuması için açık onay gerekli.", 403);
   const origin = new URL(req.url).origin;
   const redirect = origin + "/owner-connections/callback";
   if (
@@ -412,22 +457,6 @@ export async function POST(req: Request) {
         ? store.profiles[0]
         : store.profiles.find((p) => p.id === profile);
     if (!vault) return fail("Hesap bulunamadı. Kasayı yeniden açın.", 409);
-    if (
-      (action === "resume" || action === "unlock") &&
-      !store.paused &&
-      !store.background &&
-      ready() &&
-      store.profiles.some(
-        (p) => p.meta || Object.keys(p.social ?? {}).some((n) => n !== "drive"),
-      )
-    ) {
-      try {
-        await enable();
-        await write();
-      } catch {
-        delete store.background;
-      }
-    }
     if (action === "refresh" || action === "socialCheck") {
       const network = action === "refresh" ? "meta" : parsed.data.network;
       if (!network) return fail("Platform seçin.");
@@ -448,7 +477,41 @@ export async function POST(req: Request) {
       await write();
     }
     const chats = archive(path, password);
+    // Stored inside the existing owner's encrypted vault; no key or settings migration.
+    function safeMemoryContext(task:Task,agent=false) {
+      const context=memoryContext(store,task,agent);
+      try { assertNoVaultSecrets(store,context); return context; } catch { return ""; }
+    }
     switch (action) {
+      case "memoryList": return json({memory:memoryView(store)});
+      case "memoryContext": return json({context:safeMemoryContext(parsed.data.task??"general")});
+      case "memorySave": {
+        if(!parsed.data.memoryNote || !parsed.data.memoryScope) return fail("Hafıza notu ve kapsam gerekli.",422);
+        try {
+          assertNoVaultSecrets(store,parsed.data.memoryNote);
+          saveNote(store,parsed.data.memoryNote,parsed.data.memoryScope);
+        } catch(e) { return fail(e instanceof Error?e.message:"Not kaydedilemedi.",422); }
+        await write();
+        return json({memory:memoryView(store)});
+      }
+      case "memoryDelete": {
+        if(!parsed.data.memoryId)return fail("Not kimliği gerekli.",422);
+        const m=editMemory(store); m.notes=m.notes.filter(n=>n.id!==parsed.data.memoryId);
+        await write();return json({memory:memoryView(store)});
+      }
+      case "memoryToggle": {
+        if(typeof parsed.data.memoryEnabled!=="boolean")return fail("Hafıza durumu gerekli.",422);
+        editMemory(store).enabled=parsed.data.memoryEnabled;
+        await write();return json({memory:memoryView(store)});
+      }
+      case "memoryClear": {
+        store.stellMemory={enabled:memoryState(store).enabled,notes:[],experiences:[],tools:[]};
+        await write();return json({memory:memoryView(store)});
+      }
+      case "memoryFeedback": {
+        if(!parsed.data.memoryId||!parsed.data.memoryRating||!feedback(store,parsed.data.memoryId,parsed.data.memoryRating))return fail("Bu yanıt için etkin bir deneyim kaydı bulunamadı.",409);
+        await write();return json({memory:memoryView(store)});
+      }
       case "prepareProfiles": {
         for (let i = 1; store.profiles.length < 10 && i <= 25; i++)
           addProfile(store, "Hesap " + i, reuseApp ? vault : undefined);
@@ -581,7 +644,6 @@ export async function POST(req: Request) {
         break;
       }
       case "socialLimit":
-      case "socialMaintain":
       case "checkNext": {
         const { platform, limit, target } = parsed.data;
         if (!platform) return fail("Platform seçin.");
@@ -619,15 +681,6 @@ export async function POST(req: Request) {
           );
         const { p, meter } = choice;
         const account = platform === "meta" ? p.meta : p.social?.[platform];
-        if (action === "socialMaintain") {
-          const due = choice.renewable && choice.expires <= Date.now() + 600000;
-          if (
-            platform === "drive" ||
-            (!due && Date.now() - (account.checked ?? 0) < 21600000) ||
-            Date.now() - (account.failed ?? 0) < 1800000
-          )
-            return json(overview(store, vault));
-        }
         meter.day.requests++;
         meter.month.requests++;
         (p.readUsage ??= {})[platform] = meter;
@@ -691,12 +744,7 @@ export async function POST(req: Request) {
         store.paused = true;
         for (const p of store.profiles)
           for (const post of p.posts ?? [])
-            if (post.status === "scheduled") {
-              post.status = "draft";
-              delete post.approved;
-              delete post.scheduledFor;
-              delete post.destination;
-            }
+            if (post.status === "scheduled") revoke(post);
         await write();
         await unregister(runtimeId).catch(() => {});
         return json({
@@ -730,6 +778,10 @@ export async function POST(req: Request) {
           );
           if (!post?.planned || post.planned <= Date.now())
             return fail("İleri bir tarih seçin.");
+          if (input.revision !== (post.revision ?? post.id))
+            return fail("Taslak değişti. Tekrar inceleyin.");
+          if (conflicts(store, post, input.destination))
+            return fail("Bu hesapta aynı dakikaya planlanmış bir yayın var.");
           if (post.channel !== "youtube") {
             if (!store.background) await enable();
             await queue(
@@ -741,6 +793,43 @@ export async function POST(req: Request) {
         }
         const result = await processPost(store, vault, input, write);
         return json({ ...overview(store, vault), ...result });
+      }
+      case "agentCapabilities":
+        return json({ capabilities: capabilities(store) });
+      case "agentPlan": {
+        const { agentGoal, agentTrace, task } = parsed.data;
+        if (!agentGoal || (!parsed.data.agentLocal && !task && (!service || !model))) return fail("Ajan görevi veya model seçimi eksik.", 422);
+        const learnedTask=task??detectTask(agentGoal);
+        const supervision=await bounded(3000,()=>managementContext(String(owner))).catch(()=>reportContext([]));
+        const learnedContext=safeMemoryContext(learnedTask,true)+"\n"+supervision;
+        const budget=parsed.data.agentLocal?7800:28000;
+        const prompt = agentPrompt(agentGoal, (agentTrace ?? []) as AgentReceipt[], capabilities(store), budget-learnedContext.length) + learnedContext;
+        try { assertNoVaultSecrets(store,prompt); } catch(error) { return fail(error instanceof AgentToolError ? error.message : "Güvenli bağlam oluşturulamadı.",422); }
+        if(parsed.data.agentLocal) return prompt.length<=8000 ? json({prompt}) : fail("AWS yerleşik model bağlam sınırı. Daha kısa görev veya kayıtlı API modeli seçin.",422);
+        const result = await routeChat(store, vault, {task,service,model,experienceTask:learnedTask,messages:[{role:"user",content:prompt}]}, write);
+        if (!result.reply) return json({ ...overview(store,vault), ...result });
+        try {
+          const plan=parseAgentPlan(result.reply);
+          assertNoVaultSecrets(store,plan);
+          return json({ ...overview(store,vault), plan, attempts:result.attempts, notice:result.notice });
+        } catch {
+          return json({ ...overview(store,vault), error:"Model geçerli araç planı döndürmedi. Hiçbir araç çalıştırılmadı.", attempts:result.attempts });
+        }
+      }
+      case "agentExecute": {
+        if (parsed.data.agentApproved !== true) return fail("Ajan aracı için açık işlem onayı gerekiyor.",403);
+        const validated=validateAction(parsed.data.agentAction);
+        if(!validated)return fail("Geçersiz ajan aracı.",422);
+        try {
+          assertNoVaultSecrets(store,parsed.data.agentAction);
+          const receipt = await executeAgentTool(store,parsed.data.agentAction,write);
+          assertNoVaultSecrets(store,receipt);
+          if(recordTool(store,validated.tool,"confirmed")) await write().catch(()=>undefined);
+          return json({ receipt });
+        } catch (error) {
+          if(recordTool(store,validated.tool,"unconfirmed")) await write().catch(()=>undefined);
+          return fail(error instanceof AgentToolError ? error.message : "İşlem doğrulanamadı. Özellikle yazma işlemlerinde tekrar denemeden önce sağlayıcı tarafını kontrol edin.",422);
+        }
       }
       case "tool": {
         const { target, tool } = parsed.data;
@@ -788,6 +877,10 @@ export async function POST(req: Request) {
         }
         return json(overview(store, vault));
       }
+      case "socialStudio": {
+        const result = await compose(store, vault, parsed.data.studio, write);
+        return json({ ...overview(store, vault), ...result });
+      }
       case "automatic":
       case "chat": {
         if (action === "automatic" && !parsed.data.task)
@@ -796,19 +889,31 @@ export async function POST(req: Request) {
         const existing = store.threads?.find((t) => t.id === id);
         if (id && (existing?.version ?? 0) !== revision)
           return fail("Sohbet başka bir sekmede değişti. Yeniden açın.", 409);
-        const result = await routeChat(
+        const conversational=parsed.data.stellConversation===true;
+        const useMemory=conversational||parsed.data.stellMemory===true;
+        const classified=conversational?conversationTask(messages??[]):parsed.data.task??conversationTask(messages??[]);
+        const inventory=conversational?capabilities(store):undefined;
+        const instructions=inventory?conversationInstructions({models:[...new Set(inventory.models.map(m=>m.service+" / "+m.model.slice(0,80)))].slice(0,12),tools:[...new Set([...inventory.infrastructure,...inventory.accounts.flatMap(a=>a.networks),"Shell","Studio","Yönetim"]) ]}):undefined;
+        const remembered=useMemory?safeMemoryContext(classified??"general"):"";
+        const systemMap=conversational?reportContext([]).split("\n")[0]:"";
+        const routed = await routeChat(
           store,
           vault,
           {
             economy: parsed.data.economy,
-            task: action === "automatic" ? parsed.data.task : undefined,
+            balanceFallback: parsed.data.balanceFallback,
+            task: action === "automatic" ? classified : undefined,
             service,
             model,
             messages,
+            system:instructions?instructions+remembered+"\n"+systemMap:remembered||undefined,
+            experienceTask:useMemory?(classified??"general"):undefined,
           },
           write,
         );
-        if (id && action === "automatic" && result.reply) {
+        const parsedReply=conversational&&routed.reply?parseConversationReply(routed.reply,classified??"general"):undefined;
+        const result=parsedReply?{...routed,reply:parsedReply.answer,suggestions:parsedReply.suggestions}:routed;
+        if (id && result.reply) {
           const last = z
             .object({
               role: z.literal("user"),
@@ -973,6 +1078,10 @@ export async function POST(req: Request) {
           vault.app ||
           Object.keys(vault.social ?? {}).length ||
           vault.meta ||
+          vault.recovery?.length ||
+          vault.interactions?.length ||
+          vault.monitor ||
+          vault.syncing ||
           vault.posts?.length
         )
           return fail(
@@ -1121,17 +1230,6 @@ export async function POST(req: Request) {
         delete vault.pending;
         delete vault.app;
         break;
-    }
-    if (
-      (action === "finish" ||
-        (action === "socialFinish" && parsed.data.network !== "drive")) &&
-      !store.paused &&
-      !store.background &&
-      ready()
-    ) {
-      try {
-        await enable();
-      } catch {}
     }
     await write();
     if (action === "create") return opened(overview(store, vault));

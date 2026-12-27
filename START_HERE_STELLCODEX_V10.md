@@ -6,7 +6,8 @@
 ## CURRENT PHASE
 
 ```
-current_phase: SELF_LEARNING_ACTIVE
+current_phase: CONTINUATION_AND_MAINTENANCE
+v10_status: CLOSED
 ```
 
 ---
@@ -18,7 +19,7 @@ current_phase: SELF_LEARNING_ACTIVE
 | V1–V7 | Legacy Builds | ARCHIVED |
 | V8 | AI Ops Core | COMPLETE — LOCKED |
 | V9 | Snapshot Pipeline + Async | COMPLETE — LOCKED |
-| V10 | Self-Learning + State Lock | ACTIVE |
+| V10 | Self-Learning + State Lock | CLOSED — LOCKED |
 
 > **HARD RULE:** Completed phases CANNOT be reopened. No exceptions.
 
@@ -61,7 +62,7 @@ SERVER  = DISPOSABLE RUNTIME → can be rebuilt from GitHub + Drive
 
 ## WHAT TO DO FIRST (every session)
 
-1. Read `SYSTEM_STATE.json` — verify `current_phase`
+1. Read the canonical `docs/v10/16_V10_CONTEXT_CONTINUATION_PROTOCOL.md` and `SYSTEM_STATE.json` — verify maintenance and V10 closure
 2. Run `ops/preflight_context_guard.sh` — assert `CONTEXT_OK=1`
 3. Check `OPERATOR_RULES.md` — do not violate any rule
 4. Proceed with task

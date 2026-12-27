@@ -70,6 +70,12 @@ const { sentiment } = require("../src/lib/admin/listening");
       make("scheduled"),
     ],
   };
+  const { approvalHash } = require("../src/server/socialPublish");
+  p.posts[0].approvalHash = approvalHash(p.id, p.posts[0], "person");
+  const expired = make("scheduled", Date.now() - 2000000);
+  expired.planned -= 1000000;
+  expired.approvalHash = approvalHash(p.id, expired, "person");
+  p.posts.push(expired);
   const store = {
     profiles: [p],
     background: { since: Date.now() },
@@ -95,7 +101,26 @@ const { sentiment } = require("../src/lib/admin/listening");
   assert(!JSON.stringify(jobs).includes("dummy-x"));
   const latest = await r.read(),
     full = await decode(latest.file, id, latest.encrypted, "demo");
+  assert.equal(
+    full.profiles[0].posts.find((x) => x.id === expired.id).status,
+    "blocked",
+  );
   assert.equal(full.profiles[0].posts[0].status, "published");
+  assert.equal(full.background.events.length, 2);
+  assert.equal(
+    full.background.slots.reduce((n, s) => n + s.runs, 0),
+    2,
+  );
+  assert.equal(
+    full.background.slots.reduce((n, s) => n + s.failures, 0),
+    1,
+  );
+  assert.deepEqual(
+    full.background.events.map((e) => e.ok),
+    [true, false],
+  );
+  assert(full.background.next > full.background.last);
+  assert(full.background.success && full.profiles[0].posts[0].completed);
   assert.equal(full.profiles[0].keys.openai, "hidden-key");
   assert.equal(full.profiles[0].social.drive.token, "hidden-drive");
   p.monitor = { terms: ["brand"], enabled: true, sources: ["x"], rows: [] };
@@ -104,13 +129,39 @@ const { sentiment } = require("../src/lib/admin/listening");
   p.interactions = [
     { account: "person", id: "x:person:public:123", source: "x", text: "test" },
   ];
+  const { listenInput } = require("../src/server/socialListening");
+  for (const flag of ["read", "priority", "archived"]) {
+    const mark = { kind: "mark", id: p.interactions[0].id, flag, value: true };
+    assert(!listenInput.safeParse({ ...mark, flag: "answer" }).success);
+    assert(
+      (await listenAction(store, { interactions: [] }, mark, async () => {}))
+        .error,
+    );
+    await listenAction(store, p, listenInput.parse(mark), async () => {});
+    assert.equal(p.interactions[0][flag], true);
+    await listenAction(store, p, { ...mark, value: false }, async () => {});
+    assert.equal(p.interactions[0][flag], false);
+  }
+  assert.equal(sent, 1);
   const reply = {
     kind: "reply",
     approved: true,
     text: "hello",
     id: p.interactions[0].id,
   };
+  assert(
+    (
+      await listenAction(
+        store,
+        p,
+        { ...reply, approved: false },
+        async () => {},
+      )
+    ).error,
+  );
+  assert.equal(sent, 1);
   await listenAction(store, p, reply, async () => {});
+  assert(p.interactions[0].answeredAt);
   await listenAction(store, p, reply, async () => {});
   assert.equal(sent, 2);
   console.log(

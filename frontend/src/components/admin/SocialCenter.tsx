@@ -1,4 +1,6 @@
 "use client";
+import { SocialStudio, MediaEditor } from "./SocialStudio";
+import { WorkerPanel, ActivityReport } from "./SocialInsights";
 import Listening from "./Listening";
 import SocialCalendar from "./SocialCalendar";
 import { useEffect, useRef, useState } from "react";
@@ -6,6 +8,8 @@ import type { VaultClient } from "./ConnectionVault";
 import {
   channels,
   channelNames,
+  profileOnly,
+  profileNetworks,
   chunkSize,
   maxText,
   type Channel,
@@ -18,7 +22,7 @@ const field = "mt-1 w-full rounded-lg border border-slate-300 bg-white p-2";
 const card = "rounded-xl border border-slate-200 bg-white p-4";
 const names = {
   draft: "Onay bekliyor",
-  blocked: "Gönderilemedi · izinleri kontrol edin",
+  blocked: "Gönderim durduruldu · geçmişi kontrol edin",
   scheduled: "Onaylandı · zamanlandı",
   sending: "Gönderim başladı · sonucu kontrol edin",
   published: "Yayınlandı",
@@ -35,7 +39,7 @@ const portals = {
   youtube: "https://studio.youtube.com/",
   tiktok: "https://www.tiktok.com/tiktokstudio",
 };
-const platform = (n: Channel) =>
+const platform = (n: (typeof profileNetworks)[number]) =>
   n === "instagram" || n === "facebook" ? "meta" : n;
 const tabs = [
   "Hesaplar",
@@ -46,12 +50,16 @@ const tabs = [
   "Raporlar",
   "Birleşik kutu",
   "Marka ve rakip takibi",
+  "Sistem sağlığı",
+  "Stell AI stüdyosu",
+  "Medya düzenleyici",
 ];
 const date = (n: number) =>
   new Date(n).toLocaleString("tr-TR", {
+    timeZone: "Europe/Istanbul",
     dateStyle: "medium",
     timeStyle: "short",
-  });
+  }) + " TSİ";
 function encoded(blob: Blob) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -62,10 +70,11 @@ function encoded(blob: Blob) {
 }
 export default function SocialCenter({
   client,
-  visible,
+  visible, connect,
 }: {
   client: VaultClient;
   visible: boolean;
+  connect: (network:string)=>void;
 }) {
   const { info } = client;
   const profile = info.identities.find((p) => p.id === info.profile);
@@ -77,6 +86,14 @@ export default function SocialCenter({
     [media, attach] = useState(""),
     [title, name] = useState(""),
     [privacy, visibility] = useState("private"),
+    [query, search] = useState(""),
+    [status, setStatus] = useState(""),
+    [editing, setEditing] = useState<{ id: string; revision: string }>(),
+    [campaign, setCampaign] = useState(""),
+    [repeat, setRepeat] = useState(1),
+    [gap, setGap] = useState(7),
+    [variants, variant] = useState<Partial<Record<Channel, string>>>({}),
+    [backupNote, backup] = useState(""),
     [plan, when] = useState(""),
     [review, select] = useState(""),
     [target, dest] = useState(""),
@@ -87,6 +104,12 @@ export default function SocialCenter({
     [filter, filterBy] = useState("");
   const active = posts.find((p) => p.id === review && p.status === "draft");
   const account = active && info.social?.[active.channel];
+  const selectedAccount = info.social?.[channel];
+  const readyToPublish = platform(channel) === "meta"
+    ? info.metaPublishing && info.expires > Date.now() &&
+      info.pages?.some(page => channel === "facebook" || page.instagramId)
+    : selectedAccount?.publishing && selectedAccount.subject &&
+      (selectedAccount.renewable || selectedAccount.expires > Date.now());
   const destinations =
     active && platform(active.channel) === "meta"
       ? info.metaPublishing && info.expires > Date.now()
@@ -118,56 +141,6 @@ export default function SocialCenter({
     watch(url);
     return () => URL.revokeObjectURL(url);
   }, [file]);
-  useEffect(() => {
-    const attempted = new Map<string, number>();
-    async function maintain() {
-      const { client, busy } = state.current;
-      if (document.visibilityState !== "visible" || busy || locked.current)
-        return;
-      const now = Date.now();
-      for (const p of client.info.identities)
-        for (const a of p.accounts) {
-          const key = p.id + a.platform;
-          if (
-            a.platform === "drive" ||
-            (!a.renewable && a.expires <= now) ||
-            (a.limit && a.used >= a.limit) ||
-            now - (a.failed ?? 0) < 1800000 ||
-            now - (attempted.get(key) ?? 0) < 600000
-          )
-            continue;
-          if (
-            !(a.renewable && a.expires <= now + 600000) &&
-            now - (a.checked ?? 0) < 21600000
-          )
-            continue;
-          attempted.set(key, now);
-          locked.current = true;
-          try {
-            await client.call({
-              action: "socialMaintain",
-              target: p.id,
-              platform: a.platform,
-            });
-          } catch {
-            show(
-              "Otomatik kontrol tamamlanamadı. Hesap izinlerini kontrol edin.",
-            );
-          } finally {
-            locked.current = false;
-          }
-          return;
-        }
-    }
-    const start = setTimeout(maintain, 1800),
-      interval = setInterval(maintain, 30000);
-    document.addEventListener("visibilitychange", maintain);
-    return () => {
-      clearTimeout(start);
-      clearInterval(interval);
-      document.removeEventListener("visibilitychange", maintain);
-    };
-  }, []);
   useEffect(() => {
     const dispatched = new Set<string>();
     async function tick() {
@@ -205,7 +178,109 @@ export default function SocialCenter({
     const timer = setInterval(tick, 15000);
     return () => clearInterval(timer);
   }, []);
+  useEffect(() => {
+    if (!visible || !info.background || info.background.last) return;
+    let pending = false;
+    const started = Date.now();
+    const timer = setInterval(async () => {
+      if (Date.now() - started > 90000) {
+        clearInterval(timer);
+        return;
+      }
+      if (
+        pending ||
+        state.current.busy ||
+        document.visibilityState !== "visible"
+      )
+        return;
+      pending = true;
+      try {
+        const r = await state.current.client.call({ action: "selectProfile" });
+        if (!r.background || r.background.last) clearInterval(timer);
+      } catch {
+        clearInterval(timer);
+        show("Sunucu durumu okunamadı. Durumu yenileyin.");
+      } finally {
+        pending = false;
+      }
+    }, 20000);
+    return () => clearInterval(timer);
+  }, [visible, info.background?.since, info.background?.last]);
+  const recoveryId = useRef<string>(undefined);
+  const saved = useRef("");
+  const copies = Object.entries(variants) as [Channel, string][];
+  const totalDrafts = repeat * (copies.length + 1);
+  const snapshot = JSON.stringify({
+    draft: {
+      channel,
+      text,
+      title: channel === "youtube" ? title : undefined,
+      visibility: channel === "youtube" ? privacy : undefined,
+      media: ["instagram", "tiktok"].includes(channel) ? media : undefined,
+      campaign: campaign.trim() || undefined,
+      planned: plan ? Date.parse(plan + "+03:00") : undefined,
+    },
+    variants,
+  });
+  useEffect(() => {
+    if (!visible || tab !== 1 || busy || snapshot === saved.current) return;
+    if (!text.trim() && !title.trim() && !media.trim() && !copies.length) {
+      backup("");
+      return;
+    }
+    backup("Kurtarma kopyası bekliyor…");
+    const timer = setTimeout(async () => {
+      const id = (recoveryId.current ??= crypto.randomUUID());
+      try {
+        await state.current.client.call({
+          action: "socialPost",
+          post: { kind: "recoverable", id, ...JSON.parse(snapshot) },
+        });
+        if (recoveryId.current === id) {
+          saved.current = snapshot;
+          backup("Kurtarma kopyası kaydedildi · " + date(Date.now()));
+        }
+      } catch {
+        backup("Kurtarma kopyası kaydedilemedi. Taslağı elle kaydedin.");
+      }
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [snapshot, visible, tab, busy]);
   if (!visible) return null;
+  function loadDraft(
+    d: import("@/lib/admin/social").Draft,
+    source?: (typeof posts)[number],
+    restored?: import("@/lib/admin/social").Recovery,
+  ) {
+    if (
+      text.trim() &&
+      !confirm("Düzenleyicideki kaydedilmemiş metin değiştirilsin mi?")
+    )
+      return;
+    close();
+    variant(restored?.variants ?? {});
+    backup("");
+    saved.current = "";
+    recoveryId.current = restored?.id;
+    setRepeat(1);
+    edit(d.text);
+    attach(d.media || "");
+    name(d.title || "");
+    visibility(d.visibility || "private");
+    choose(d.channel);
+    setCampaign(d.campaign || "");
+    when(
+      (source || restored) && d.planned
+        ? new Date(d.planned + 10800000).toISOString().slice(0, 16)
+        : "",
+    );
+    setEditing(
+      source
+        ? { id: source.id, revision: source.revision ?? source.id }
+        : undefined,
+    );
+    go(1);
+  }
   function close() {
     select("");
     dest("");
@@ -243,6 +318,19 @@ export default function SocialCenter({
         channelNames[active.channel] +
           " · " +
           destination.label +
+          " (" +
+          target +
+          ")\n" +
+          [
+            active.title,
+            active.text,
+            active.media,
+            video && file.name,
+            active.visibility,
+          ]
+            .filter(Boolean)
+            .join("\n") +
+          "\n" +
           " · " +
           (schedule
             ? "Planlanan saatte gönderim onaylansın mı? " + date(active.planned)
@@ -257,11 +345,28 @@ export default function SocialCenter({
     wait(true);
     show("Onay kaydediliyor…");
     try {
+      const chunks: string[] = [];
+      if (video) {
+        show("Video doğrulanıyor…");
+        for (let i = 0; i < file.size; i += chunkSize) {
+          const digest = await crypto.subtle.digest(
+            "SHA-256",
+            await file.slice(i, i + chunkSize).arrayBuffer(),
+          );
+          chunks.push(
+            Array.from(new Uint8Array(digest), (b) =>
+              b.toString(16).padStart(2, "0"),
+            ).join(""),
+          );
+        }
+      }
       let result = await client.call({
         action: "socialPost",
         post: {
           kind: "publish",
           approved: true,
+          revision: active.revision ?? active.id,
+          chunks: video ? chunks : undefined,
           schedule,
           id: active.id,
           destination: target,
@@ -301,6 +406,12 @@ export default function SocialCenter({
   const rows = posts
     .filter(
       (p) =>
+        (!query.trim() ||
+          [p.title, p.text, p.destination, p.remote, p.campaign]
+            .join(" ")
+            .toLocaleLowerCase("tr")
+            .includes(query.trim().toLocaleLowerCase("tr"))) &&
+        (tab !== 4 || !status || p.status === status) &&
         (!filter || filter === p.channel) &&
         (tab === 2
           ? !!p.planned
@@ -317,7 +428,16 @@ export default function SocialCenter({
     <fieldset disabled={busy} className="min-w-0 space-y-4">
       <div className={card}>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-bold">{profile?.label} · Sosyal medya</h2>
+          <label className="flex min-w-0 flex-wrap items-center gap-2 font-semibold">
+            Profil
+            <select value={info.profile} className="min-w-0 rounded-lg border px-3" onChange={e=>{
+              if (!(text || media || title || editing || copies.length || file) ||
+                confirm("Profil değişince kaydedilmemiş içerik kapanır. Devam edilsin mi?"))
+                void run({action:"selectProfile",profile:e.target.value});
+            }}>
+              {info.identities.map(p=><option key={p.id} value={p.id}>{p.label} · {p.accounts.reduce((sum,a)=>sum+Object.values(a.targets??{}).reduce<number>((x,y)=>x+Number(y),0),0)} hedef</option>)}
+            </select>
+          </label>
           <span>
             {count} taslak ·{" "}
             {posts.filter((p) => p.status === "published").length} doğrulanmış
@@ -347,9 +467,10 @@ export default function SocialCenter({
             className={secondary}
             onClick={() => {
               if (
-                !info.background ||
                 confirm(
-                  "Tüm profiller için sunucu durdurulsun ve bekleyen planlar taslağa dönsün mü?",
+                  info.background
+                    ? "Tüm profiller için sunucu durdurulsun ve bekleyen planlar taslağa dönsün mü?"
+                    : "Tüm profiller için sunucu başlatılsın mı? Daha önce onayladığınız kutu ve tarama görevleri devam eder. API ücreti oluşabilir.",
                 )
               )
                 run({ action: info.background ? "workerOff" : "workerOn" });
@@ -358,23 +479,18 @@ export default function SocialCenter({
             {info.background ? "Durdur" : "7/24 başlat"}
           </button>
         </div>
-        <nav className="mt-3 flex flex-wrap gap-2">
-          {tabs.map((label, i) => (
-            <button
-              type="button"
-              key={label}
-              className={tab === i ? primary : secondary}
-              aria-pressed={tab === i}
-              onClick={() => {
-                close();
-                go(i);
-                show("");
-                filterBy("");
-              }}
-            >
-              {label}
+        <nav aria-label="StellSosyal" className="mt-3 flex flex-wrap items-center gap-2">
+          {[0,1,3,2,4].map(i => (
+            <button type="button" key={i} className={tab === i ? primary : secondary}
+              aria-pressed={tab === i} onClick={()=>{close(); go(i); show(""); filterBy("");}}>
+              {tabs[i]}{i===3 ? " ("+count+")":""}
             </button>
           ))}
+          <select aria-label="Diğer sosyal araçlar" className="rounded-lg border px-3"
+            value={tab>=5?tab:""} onChange={e=>{close();go(Number(e.target.value));show("");filterBy("");}}>
+            <option value="" disabled>Diğer araçlar</option>
+            {[9,10,6,7,5,8].map(i=><option key={i} value={i}>{tabs[i]}</option>)}
+          </select>
         </nav>
         {note && (
           <p
@@ -387,7 +503,7 @@ export default function SocialCenter({
       </div>
       {tab === 0 && (
         <>
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {channels.map((n) => {
               const k = platform(n),
                 a = accounts.find((x) => x.platform === k);
@@ -462,13 +578,31 @@ export default function SocialCenter({
                       </button>
                     </>
                   )}
+                  {label && writing && <button type="button" className={primary} onClick={()=>{
+                    if (channel!==n && (editing || text || media || file || copies.length)) {
+                      show("Açık taslağı önce kaydedin ve yeni içerik başlatın.");
+                      go(1);
+                      return;
+                    }
+                    choose(n);
+                    show("");
+                    go(1);
+                  }}>İçerik hazırla</button>}
                   <div className="flex flex-wrap gap-4">
-                    <a
-                      href={"#connect-" + k}
+                    <button type="button"
+                      onClick={()=>connect(k)}
                       className="font-semibold text-blue-700"
                     >
-                      {a ? "İzinleri yönet" : "Hesabı bağla"}
-                    </a>
+                      {a
+                        ? "İzinleri yönet"
+                        : (
+                              k === "meta"
+                                ? info.appId
+                                : info.available?.includes(k)
+                            )
+                          ? "Hesabı bağla"
+                          : "Uygulama kurulumuna git"}
+                    </button>
                     <a
                       href={portals[n]}
                       target="_blank"
@@ -481,20 +615,71 @@ export default function SocialCenter({
                 </article>
               );
             })}
+            {Object.entries(profileOnly).map(([network, name]) => {
+              const a = accounts.find((x) => x.platform === network);
+              return (
+                <article
+                  className={card + " space-y-2 break-words"}
+                  key={network}
+                >
+                  <h3 className="text-base font-bold">{name}</h3>
+                  <p>{a?.name || "Bağlı değil"} · Yalnızca hesap bilgisi</p>
+                  {a && (
+                    <>
+                      <p>
+                        {a.failed
+                          ? "Son kontrol başarısız"
+                          : a.expires <= Date.now()
+                            ? "Erişim süresi doldu"
+                            : a.checked
+                              ? "Son kontrol · " + date(a.checked)
+                              : "Kontrol bekleniyor"}
+                      </p>
+                      <p>{a.metrics || "Ek ölçüm bildirilmedi."}</p>
+                      <button
+                        className={secondary}
+                        onClick={() =>
+                          run({
+                            action: "checkNext",
+                            platform: network,
+                            target: info.profile,
+                          })
+                        }
+                      >
+                        Kontrol et
+                      </button>
+                    </>
+                  )}
+                  <button type="button"
+                    className="block font-semibold text-blue-700"
+                    onClick={()=>connect(network)}
+                  >
+                    {a
+                      ? "İzinleri yönet"
+                      : info.available?.includes(network)
+                        ? "Hesabı bağla"
+                        : "Uygulama kurulumuna git"}
+                  </button>
+                </article>
+              );
+            })}
           </div>
           <p className="text-sm">
-            Sunucu etkinse yenileme izinleri tarayıcıdan bağımsız kullanılır.
-            Açık panelde profil bilgileri ayrıca yaklaşık 6 saatte bir kontrol
-            edilir. API kullanımı ücretli olabilir. Facebook ve Instagram aynı
-            Meta bağlantısını kullanır. Yenileme izni verilirse erişim
-            gerektiğinde yenilenir. İzin iptali veya süre sonu yeni onay
-            gerektirebilir.
+            Facebook ve Instagram aynı Meta bağlantısını kullanır. Kontroller API ücreti oluşturabilir.
           </p>
           <details className={card}>
             <summary className="cursor-pointer font-semibold">
               Günlük kontrol sınırları
             </summary>
-            {["meta", "linkedin", "x", "tiktok", "youtube"].map((k) => (
+            {[
+              "meta",
+              "linkedin",
+              "x",
+              "tiktok",
+              "youtube",
+              "business",
+              "pinterest",
+            ].map((k) => (
               <form
                 key={k}
                 className="my-2 flex flex-wrap items-center gap-3"
@@ -509,7 +694,9 @@ export default function SocialCenter({
                 }}
               >
                 <label>
-                  {k === "meta" ? "Facebook ve Instagram" : channelNames[k]}{" "}
+                  {k === "meta"
+                    ? "Facebook ve Instagram"
+                    : { ...channelNames, ...profileOnly }[k]}{" "}
                   <input
                     className="w-24 rounded border p-2"
                     type="number"
@@ -534,22 +721,45 @@ export default function SocialCenter({
           className={card + " space-y-4"}
           onSubmit={async (e) => {
             e.preventDefault();
-            if (
-              await run({
-                action: "socialPost",
-                post: {
-                  kind: "save",
+            const draft = {
+              channel,
+              text,
+              planned: plan ? Date.parse(plan + "+03:00") : undefined,
+              media: ["instagram", "tiktok"].includes(channel)
+                ? media
+                : undefined,
+              title: channel === "youtube" ? title : undefined,
+              visibility: channel === "youtube" ? privacy : undefined,
+              campaign: campaign.trim() || undefined,
+            };
+            const items = Array.from({ length: repeat }, (_, i) => {
+              const planned = draft.planned
+                ? draft.planned + i * gap * 86400000
+                : undefined;
+              return [
+                { ...draft, planned },
+                ...copies.map(([channel, text]) => ({
                   channel,
                   text,
-                  planned: plan ? new Date(plan).getTime() : undefined,
-                  media: ["instagram", "tiktok"].includes(channel)
-                    ? media
-                    : undefined,
-                  title: channel === "youtube" ? title : undefined,
-                  visibility: channel === "youtube" ? privacy : undefined,
-                },
-              })
-            ) {
+                  planned,
+                  campaign: draft.campaign,
+                })),
+              ];
+            }).flat();
+            const post = editing
+              ? { kind: "revise", ...editing, draft }
+              : items.length > 1
+                ? { kind: "batch", items }
+                : { kind: "save", ...draft };
+            if (await run({ action: "socialPost", post })) {
+              recoveryId.current = undefined;
+              saved.current = "";
+              backup("");
+              variant({});
+              setEditing(undefined);
+              setCampaign("");
+              setRepeat(1);
+              search("");
               edit("");
               name("");
               attach("");
@@ -559,6 +769,63 @@ export default function SocialCenter({
             }
           }}
         >
+          <div className="rounded-xl bg-slate-50 p-4">
+            <strong>{channelNames[channel]} · {profile?.label}</strong>
+            <p className="mt-1">Kaydettiğiniz içerik onay kuyruğuna eklenir. Yayın ve zamanlama için hedef hesabı seçip ayrıca onay verin.</p>
+            {!readyToPublish && <div className="mt-2 text-amber-900">
+              Bu kanal için yayın hedefi bulunamadı. Taslak hazırlayabilirsiniz.
+              <button type="button" className={secondary+" ml-2"} onClick={()=>connect(platform(channel))}>Bağlantı ve izinleri aç</button>
+            </div>}
+          </div>
+          <details>
+            <summary className="cursor-pointer">
+              Şifreli kurtarma kopyaları ({info.recovery?.length ?? 0})
+            </summary>
+            <p>
+              Yazmaya 5 saniye ara verince bir kopya saklanır. En son 5 kopyayı
+              yeni taslak olarak açabilirsiniz. Tekrar ayarları ve video dosyası
+              saklanmaz.
+            </p>
+            {info.recovery?.map((r) => (
+              <div key={r.id} className="border-t py-2 break-words">
+                <p>
+                  {date(r.at)} · {channelNames[r.draft.channel]} ·{" "}
+                  {r.draft.text.slice(0, 100)}
+                </p>
+                <button
+                  type="button"
+                  className={secondary}
+                  onClick={() => loadDraft(r.draft, undefined, r)}
+                >
+                  Kopyayı aç
+                </button>
+                <button
+                  type="button"
+                  className={secondary}
+                  onClick={() => {
+                    if (
+                      confirm("Yalnızca bu kurtarma kopyası kaldırılsın mı?")
+                    ) {
+                      if (recoveryId.current === r.id) {
+                        saved.current = snapshot;
+                        backup("");
+                        recoveryId.current = undefined;
+                      }
+                      run({
+                        action: "socialPost",
+                        post: { kind: "discardRecovery", id: r.id },
+                      });
+                    }
+                  }}
+                >
+                  Kopyayı kaldır
+                </button>
+              </div>
+            ))}
+          </details>
+          <p role="status" className="text-xs">
+            {backupNote}
+          </p>
           <div className="grid gap-3 sm:grid-cols-2">
             <label>
               Platform
@@ -566,6 +833,9 @@ export default function SocialCenter({
                 className={field}
                 value={channel}
                 onChange={(e) => {
+                  if (copies.length && !confirm("Ek metinler temizlensin mi?"))
+                    return;
+                  variant({});
                   choose(e.target.value as Channel);
                   attach("");
                 }}
@@ -578,7 +848,7 @@ export default function SocialCenter({
               </select>
             </label>
             <label>
-              Planlanan zaman · isteğe bağlı
+              Planlanan zaman · Türkiye saati · isteğe bağlı
               <input
                 type="datetime-local"
                 className={field}
@@ -587,6 +857,71 @@ export default function SocialCenter({
               />
             </label>
           </div>
+          <label className="block">
+            Kampanya adı · isteğe bağlı
+            <input
+              className={field}
+              value={campaign}
+              maxLength={80}
+              onChange={(e) => setCampaign(e.target.value)}
+            />
+          </label>
+          {editing ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <strong>Taslak düzenleniyor</strong>
+              <button
+                type="button"
+                className={secondary}
+                onClick={() => setEditing(undefined)}
+              >
+                Yeni kopya olarak devam et
+              </button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-3">
+              <label>
+                Taslak sayısı
+                <select
+                  className={field}
+                  value={repeat}
+                  onChange={(e) => setRepeat(Number(e.target.value))}
+                >
+                  {Array.from({ length: 12 }, (_, i) => (
+                    <option key={i} value={i + 1}>
+                      {i + 1}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {repeat > 1 && (
+                <label>
+                  Tekrar aralığı
+                  <select
+                    className={field}
+                    value={gap}
+                    onChange={(e) => setGap(Number(e.target.value))}
+                  >
+                    {[1, 2, 3, 7, 14, 28].map((n) => (
+                      <option key={n} value={n}>
+                        {n} gün
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+          )}
+          {repeat > 1 && (
+            <p>
+              {plan
+                ? "Son taslak · " +
+                  date(
+                    Date.parse(plan + "+03:00") + (repeat - 1) * gap * 86400000,
+                  )
+                : "İlk tarihi seçin."}{" "}
+              Her taslak ayrı onay gerektirir.
+            </p>
+          )}
           {channel === "youtube" && (
             <>
               <label>
@@ -644,6 +979,56 @@ export default function SocialCenter({
               />
             </label>
           )}
+          {!editing && (
+            <section className="space-y-2">
+              <strong>Diğer platformlara ayrı metin hazırla</strong>
+              <p className="text-xs">
+                Metin kopyaları bağımsız taslaklar olarak saklanır. Görsel ve
+                video aktarılmaz.
+              </p>
+              {(["x", "facebook", "linkedin"] as const)
+                .filter((n) => n !== channel)
+                .map((n) => (
+                  <div key={n}>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={variants[n] !== undefined}
+                        onChange={(e) => {
+                          const copy = { ...variants };
+                          if (e.target.checked) copy[n] = text;
+                          else delete copy[n];
+                          variant(copy);
+                        }}
+                      />{" "}
+                      {channelNames[n]}
+                    </label>
+                    {variants[n] !== undefined && (
+                      <>
+                        <textarea
+                          className={field}
+                          required
+                          rows={3}
+                          aria-label={channelNames[n] + " metni"}
+                          value={variants[n]}
+                          onChange={(e) =>
+                            variant({ ...variants, [n]: e.target.value })
+                          }
+                        />
+                        <p>
+                          {variants[n].length} / {maxText[n]} karakter
+                        </p>
+                      </>
+                    )}
+                  </div>
+                ))}
+              {totalDrafts > 12 && (
+                <p role="alert">
+                  Tek işlemde en fazla 12 taslak kaydedilebilir.
+                </p>
+              )}
+            </section>
+          )}
           <p>
             Tarih eklemek paylaşımı başlatmaz. Onay kuyruğunda ayrıca zamanlama
             onayı verin. Sunucu, tarayıcı kapalıyken de onaylanan planları
@@ -652,9 +1037,19 @@ export default function SocialCenter({
           </p>
           <button
             className={primary}
-            disabled={!text.trim() || text.length > maxText[channel]}
+            disabled={
+              !text.trim() ||
+              text.length > maxText[channel] ||
+              totalDrafts > 12 ||
+              copies.some(([n, t]) => !t.trim() || t.length > maxText[n]) ||
+              (repeat > 1 && !plan)
+            }
           >
-            Taslağı kaydet
+            {editing
+              ? "Değişiklikleri kaydet"
+              : totalDrafts > 1
+                ? totalDrafts + " taslak oluştur"
+                : "Taslağı kaydet"}
           </button>
         </form>
       )}
@@ -676,14 +1071,79 @@ export default function SocialCenter({
               </option>
             ))}
           </select>
-          {tab === 2 && <SocialCalendar rows={rows} />}
+          <input
+            type="search"
+            className={field}
+            aria-label="İçerik ara"
+            placeholder="Metin, başlık, kampanya, hesap veya kayıt numarası ara"
+            value={query}
+            onChange={(e) => {
+              search(e.target.value);
+              close();
+            }}
+          />
+          {tab === 4 && (
+            <select
+              className={field}
+              aria-label="Gönderim durumu"
+              value={status}
+              onChange={(e) => setStatus(e.target.value)}
+            >
+              <option value="">Tüm gönderim durumları</option>
+              {Object.entries(names)
+                .filter(([key]) => key !== "draft")
+                .map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+            </select>
+          )}
+          {tab === 2 && (
+            <SocialCalendar
+              rows={rows}
+              onMove={(p, planned) => {
+                if (
+                  !busy &&
+                  confirm(
+                    "Taslak " +
+                      date(planned) +
+                      " tarihine taşınsın mı? Yayın yapılmaz.",
+                  )
+                ) {
+                  close();
+                  const { channel, text, title, media, visibility, campaign } =
+                    p;
+                  run({
+                    action: "socialPost",
+                    post: {
+                      kind: "revise",
+                      id: p.id,
+                      revision: p.revision ?? p.id,
+                      draft: {
+                        channel,
+                        text,
+                        title,
+                        media,
+                        visibility,
+                        campaign,
+                        planned,
+                      },
+                    },
+                  });
+                }
+              }}
+            />
+          )}
           {!rows.length && (
             <p className={card}>
-              {tab === 2
-                ? "Zaman belirlediğiniz taslaklar burada listelenir."
-                : tab === 3
-                  ? "Onay bekleyen taslak yok."
-                  : "Bu profilde henüz gönderim yok."}
+              {query || filter || (tab === 4 && status)
+                ? "Filtrelere uyan kayıt yok."
+                : tab === 2
+                  ? "Zaman belirlediğiniz taslaklar burada listelenir."
+                  : tab === 3
+                    ? "Onay bekleyen taslak yok."
+                    : "Bu profilde henüz gönderim yok."}
             </p>
           )}
           {rows.map((p) => (
@@ -720,9 +1180,50 @@ export default function SocialCenter({
                   Medyayı incele · {p.media}
                 </a>
               )}
+              {!!p.history?.length && (
+                <details>
+                  <summary className="cursor-pointer">
+                    Onay ve işlem geçmişi ({p.history.length})
+                  </summary>
+                  {p.history.map((event, i) => (
+                    <p key={i}>
+                      {date(event.at)} · {event.action} {event.target}
+                      {event.planned && " · Plan " + date(event.planned)}
+                    </p>
+                  ))}
+                </details>
+              )}
+              {p.campaign && <p>Kampanya · {p.campaign}</p>}
+              {!!p.versions?.length && (
+                <details>
+                  <summary className="cursor-pointer">
+                    Önceki sürümler · en son 5
+                  </summary>
+                  {p.versions.map((v, i) => (
+                    <div key={i} className="border-t py-2">
+                      <p>
+                        {date(v.at)} · {channelNames[v.channel]} · {v.title}{" "}
+                        {v.campaign}
+                      </p>
+                      <p className="whitespace-pre-wrap">{v.text}</p>
+                      {v.media && <p>{v.media}</p>}
+                      <button
+                        className={secondary}
+                        onClick={() =>
+                          loadDraft(v, p.status === "draft" ? p : undefined)
+                        }
+                      >
+                        {p.status === "draft"
+                          ? "Düzenleyiciye yükle"
+                          : "Yeni taslağa kopyala"}
+                      </button>
+                    </div>
+                  ))}
+                </details>
+              )}
               {p.remote && <p>Platform kayıt numarası · {p.remote}</p>}
               <div className="flex flex-wrap gap-2">
-                {p.status === "scheduled" && (
+                {(p.status === "scheduled" || p.status === "blocked") && (
                   <>
                     <button
                       className={secondary}
@@ -733,12 +1234,14 @@ export default function SocialCenter({
                         })
                       }
                     >
-                      Planı iptal et
+                      Onayı geri çek ve taslağa dön
                     </button>
                     <span>
-                      {p.planned + 900000 < Date.now()
-                        ? "Süre geçti. İptal edip yeni zaman seçin."
-                        : "Sunucuda planlandı · tarayıcı kapatılabilir."}
+                      {p.status === "blocked"
+                        ? "Yeniden onay gerekiyor."
+                        : p.planned + 900000 < Date.now()
+                          ? "Süre geçti. İptal edip yeni zaman seçin."
+                          : "Sunucuda planlandı · tarayıcı kapatılabilir."}
                     </span>
                   </>
                 )}
@@ -753,19 +1256,12 @@ export default function SocialCenter({
                     İncele ve onayla
                   </button>
                 )}
-                <button
-                  className={secondary}
-                  onClick={() => {
-                    close();
-                    edit(p.text);
-                    attach(p.media || "");
-                    name(p.title || "");
-                    visibility(p.visibility || "private");
-                    choose(p.channel);
-                    when("");
-                    go(1);
-                  }}
-                >
+                {p.status === "draft" && (
+                  <button className={secondary} onClick={() => loadDraft(p, p)}>
+                    Taslağı düzenle
+                  </button>
+                )}
+                <button className={secondary} onClick={() => loadDraft(p)}>
                   Kopyasını düzenle
                 </button>
                 <button
@@ -799,13 +1295,13 @@ export default function SocialCenter({
               {active?.id === p.id && (
                 <div className="space-y-3 rounded-xl bg-blue-50 p-4">
                   {!destinations.length ? (
-                    <a
+                    <button type="button"
                       className="text-blue-800 underline"
-                      href={"#connect-" + platform(p.channel)}
+                      onClick={()=>connect(platform(p.channel))}
                     >
                       Yayın iznini seçip hesabı bağlayın veya yeniden
                       yetkilendirin
-                    </a>
+                    </button>
                   ) : (
                     <>
                       <label>
@@ -898,8 +1394,14 @@ export default function SocialCenter({
       {(tab === 6 || tab === 7) && (
         <Listening client={client} watch={tab === 7} />
       )}
+      {tab === 9 && (
+        <SocialStudio client={client} transfer={(d) => loadDraft(d)} />
+      )}
+      {tab === 10 && <MediaEditor />}
+      {tab === 8 && <WorkerPanel info={info} />}
       {tab === 5 && (
         <div className={card}>
+          <ActivityReport info={info} />
           <h3 className="font-bold">Bu profilin kayıtları</h3>
           {channels.map((n) => (
             <div className="border-b py-3" key={n}>

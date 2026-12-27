@@ -1,6 +1,6 @@
 import { pageMetadata } from "@/lib/pageMetadata";
 import Link from "next/link";
-import Image from "next/image";
+import MoldPreview from "@/components/MoldPreview";
 import { PublicHeader } from "@/components/PublicHeader";
 import { SIGN_IN_ROUTE } from "@/lib/auth/session";
 
@@ -26,19 +26,7 @@ export default function Home() {
               Ücretsiz keşfet →
             </Link>
           </div>
-          <figure className="rounded-3xl border border-slate-200 bg-slate-50 p-6">
-            <Image
-              className="mx-auto h-auto max-w-full"
-              priority
-              src="/demo-cad/plate-36f2ad9b.png"
-              width={354}
-              height={363}
-              alt="Merkez deliği olan örnek CAD plakası"
-            />
-            <figcaption className="mt-3 flex justify-between font-mono text-xs text-slate-600">
-              <span>01 / PLAKA</span>İZOMETRİK
-            </figcaption>
-          </figure>
+          <MoldPreview />
         </section>
         <section className="mt-12 grid gap-7 border-t border-slate-200 pt-8 sm:grid-cols-3">
           {["Montajı keşfedin", "Kesiti ayarlayın", "Görünümü indirin"].map(

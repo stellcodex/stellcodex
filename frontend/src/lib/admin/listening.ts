@@ -8,6 +8,7 @@ export type Entry = {
   topic?: string;
 };
 export type Monitor = {
+  approvedAt?: number;
   enabled: boolean;
   terms: string[];
   sources: ("youtube" | "x")[];
@@ -21,6 +22,10 @@ export type Interaction = Entry & {
   page?: string;
   private?: boolean;
   answer?: string;
+  read?: boolean;
+  priority?: boolean;
+  archived?: boolean;
+  answeredAt?: number;
 };
 export function sentiment(text: string) {
   const words = text.toLocaleLowerCase("tr-TR").split(/[^\p{L}]+/u);
