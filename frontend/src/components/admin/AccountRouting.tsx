@@ -1,6 +1,6 @@
 "use client";
 import AiWorkbench, { Voice } from "./AiWorkbench";
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useLayoutEffect } from "react";
 import type { VaultClient } from "./ConnectionVault";
 import { services, type Message } from "@/lib/admin/connections";
 import { detectTask, tasks, type Entry, type Task } from "@/lib/admin/routing";
@@ -87,12 +87,12 @@ export default function AccountRouting({
   const [measurement, status] = useState("");
   const running = useRef(false);
   const lastDrive = useRef(0);
-  const current = useRef({ client, busy });
-  useEffect(() => {
-    current.current = { client, busy };
+  const current = useRef({ client, busy, paused });
+  useLayoutEffect(() => {
+    current.current = { client, busy, paused };
   });
   async function refreshAccounts(manual = false) {
-    if (running.current || current.current.busy) return;
+    if (running.current || current.current.busy || current.current.paused) return;
     running.current = true;
     status("Hesaplar kontrol ediliyor…");
     try {
@@ -102,6 +102,8 @@ export default function AccountRouting({
       });
       status(result.notice || "");
       if (
+        !current.current.paused &&
+        document.visibilityState === "visible" &&
         result.social?.drive &&
         (manual || Date.now() - lastDrive.current >= 3600000)
       ) {
