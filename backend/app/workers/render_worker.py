@@ -23,7 +23,7 @@ def process_render(job_id: str, preset_name: str) -> None:
 
         project_id = str(job.revision.project_id)
         revision_id = str(job.revision_id)
-        write_render_artifact(db, storage, project_id, revision_id)
+        write_render_artifact(db, storage, project_id, revision_id, _preset.name)
         mark_job_done(db, job)
         db.commit()
     except Exception as exc:

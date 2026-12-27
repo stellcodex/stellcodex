@@ -141,11 +141,28 @@ def write_drawing_artifacts(db: Session, storage: Storage, project_id: str, revi
     write_artifact(db, revision_id, ArtifactType.DRAWING_THUMB, thumb_key, "image/webp", len(thumb_bytes))
 
 
-def write_render_artifact(db: Session, storage: Storage, project_id: str, revision_id: str) -> None:
+def write_render_artifact(db: Session, storage: Storage, project_id: str, revision_id: str, preset: str) -> None:
+    from uuid import UUID
+    from .blender_render import render_glb, MAX_GLB_BYTES
+    artifact = db.query(Artifact).filter(
+        Artifact.revision_id == UUID(revision_id),
+        Artifact.type == ArtifactType.LOD0_GLB,
+        Artifact.ready.is_(True),
+    ).one_or_none()
+    if artifact is None or artifact.storage_key != storage_key_for_3d(project_id, revision_id, "lod0.glb"):
+        raise ValueError("Ready revision GLB derivative not available")
+    if settings.s3_enabled:
+        response = get_s3_client(settings).get_object(Bucket=settings.s3_bucket, Key=artifact.storage_key)
+        with response["Body"] as body:
+            data = body.read(MAX_GLB_BYTES + 1)
+    else:
+        with (storage.root / artifact.storage_key).open("rb") as source:
+            data = source.read(MAX_GLB_BYTES + 1)
+    image = render_glb(data, preset)
     render_key = storage_key_for_render(project_id, revision_id, "render.webp")
-    storage.write_bytes(render_key, WEBP_1X1)
-    _upload_if_enabled(render_key, WEBP_1X1, "image/webp")
-    write_artifact(db, revision_id, ArtifactType.RENDER_WEBP, render_key, "image/webp", len(WEBP_1X1))
+    storage.write_bytes(render_key, image)
+    _upload_if_enabled(render_key, image, "image/webp")
+    write_artifact(db, UUID(revision_id), ArtifactType.RENDER_WEBP, render_key, "image/webp", len(image))
 
 
 def write_3d_artifacts(db: Session, storage: Storage, project_id: str, revision_id: str, source_path: Path) -> None:

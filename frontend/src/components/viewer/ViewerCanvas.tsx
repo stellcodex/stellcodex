@@ -5,6 +5,10 @@ import { Canvas, useLoader, useThree } from "@react-three/fiber";
 import { downloadCopy } from "./FileTools";
 import { Line, Html, OrbitControls } from "@react-three/drei";
 import {
+  ACESFilmicToneMapping,
+  SRGBColorSpace,
+  Color,
+  PMREMGenerator,
   Box3,
   EdgesGeometry,
   LineSegments,
@@ -19,6 +23,9 @@ import {
   MOUSE,
   Matrix3,
 } from "three";
+import { useAdaptiveRender } from "./useAdaptiveRender";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { apiFetch, apiJson } from "@/lib/api/fetch";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 
@@ -143,7 +150,21 @@ function ModelScene({
   modelUrl,
   fitSequence,
   fitMode,
+  studio,
+  highQuality,
+  onStartMotion,
+  onCameraChange,
+  onEndMotion,
+  onViewportResize,
+  bindCapture,
 }: {
+  studio: boolean;
+  highQuality: boolean;
+  onStartMotion: () => void;
+  onCameraChange: () => void;
+  onEndMotion: () => void;
+  onViewportResize: (width: number, height: number) => void;
+  bindCapture: (capture: (() => Promise<Blob>) | null) => void;
   tools: Tools;
   nodes: ViewerNodeRecord[];
   onClear?: () => void;
@@ -171,19 +192,19 @@ function ModelScene({
       meshes.reduce((n, m) => n + m.geometry.attributes.position.count, 0) <
         600000;
     for (const mesh of meshes) {
-      const mat = Array.isArray(mesh.material)
-        ? mesh.material[0]
-        : mesh.material;
-      if (!(mat instanceof MeshStandardMaterial)) continue;
-      const material = mat.clone();
-      mesh.material = material;
-      mesh.userData.base = material.color.clone();
-      material.metalness = 0.12;
-      material.roughness = 0.56;
+      const materials = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((mat) => mat.clone());
+      mesh.material = Array.isArray(mesh.material) ? materials : materials[0];
+      mesh.userData.renderMaterials = materials.map((material) =>
+        material instanceof MeshStandardMaterial
+          ? { color: material.color.clone(), emissive: material.emissive.clone(), intensity: material.emissiveIntensity }
+          : null,
+      );
       if (edges) {
-        material.polygonOffset = true;
-        material.polygonOffsetFactor = 1;
-        material.polygonOffsetUnits = 1;
+        for (const material of materials) {
+          material.polygonOffset = true;
+          material.polygonOffsetFactor = 1;
+          material.polygonOffsetUnits = 1;
+        }
         const lines = new LineSegments(
           new EdgesGeometry(mesh.geometry, 26),
           new LineBasicMaterial({
@@ -207,13 +228,64 @@ function ModelScene({
           o.geometry.dispose();
           o.material.dispose();
         }
-        if (o instanceof Mesh && o.userData.base) o.material.dispose();
+        if (o instanceof Mesh && o.userData.renderMaterials) {
+          (Array.isArray(o.material) ? o.material : [o.material]).forEach((mat) => mat.dispose());
+        }
       });
     },
     [scene],
   );
   const controlsRef = React.useRef<OrbitControlsImpl | null>(null);
-  const { camera, size, gl, invalidate } = useThree();
+  const { camera, scene: renderScene, gl, invalidate, size } = useThree();
+  const cachedEnvironment = React.useRef<ReturnType<PMREMGenerator["fromScene"]> | null>(null);
+
+  React.useEffect(() => {
+    onViewportResize(size.width, size.height);
+  }, [size.width, size.height, onViewportResize]);
+  React.useEffect(() => {
+    // A replacement assembly must settle before studio quality is enabled again.
+    onCameraChange();
+  }, [scene, onCameraChange]);
+  React.useEffect(() => () => {
+    cachedEnvironment.current?.dispose();
+    cachedEnvironment.current = null;
+  }, [gl, renderScene]);
+  React.useEffect(() => {
+    if (!studio || !highQuality) return;
+    const previous = renderScene.environment;
+    if (!cachedEnvironment.current) {
+      // Generate the studio lighting once, only after the first idle interval.
+      const room = new RoomEnvironment();
+      const generator = new PMREMGenerator(gl);
+      try {
+        cachedEnvironment.current = generator.fromScene(room, 0.04);
+      } catch {
+        // Keep the direct-light render if environment processing is unavailable.
+        return;
+      } finally {
+        room.dispose();
+        generator.dispose();
+      }
+    }
+    renderScene.environment = cachedEnvironment.current.texture;
+    invalidate();
+    return () => {
+      renderScene.environment = previous;
+      invalidate();
+    };
+  }, [studio, highQuality, gl, renderScene, invalidate]);
+  React.useEffect(() => {
+    bindCapture(() => new Promise<Blob>((resolve, reject) => {
+      const previous = renderScene.background;
+      try {
+        renderScene.background = new Color(studio ? "#dce2ea" : "#edf2f7");
+        gl.render(renderScene, camera);
+        gl.domElement.toBlob((blob) => blob ? resolve(blob) : reject(new Error("PNG unavailable")), "image/png");
+      } catch (error) { reject(error); }
+      finally { renderScene.background = previous; invalidate(); }
+    }));
+    return () => bindCapture(null);
+  }, [bindCapture, studio, gl, camera, renderScene, invalidate]);
 
   const nodeNameToOccurrence = React.useMemo(
     () => buildNodeNameIndex(nodes),
@@ -251,17 +323,24 @@ function ModelScene({
         return;
       }
       object.visible = true;
+      if (object.name === "__cad_edges") object.visible = !studio;
       if (object instanceof Mesh && object.material) {
-        const material = Array.isArray(object.material)
-          ? object.material[0]
-          : object.material;
-        if (!(material instanceof MeshStandardMaterial)) return;
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
         const selected = selectedNodeNames.has(object.name);
-        if (selected) material.color.set("#409ff2");
-        else if (object.userData.base)
-          material.color.copy(object.userData.base);
-        material.emissive.set(selected ? "#0853a0" : "#000000");
-        material.emissiveIntensity = selected ? 0.36 : 0;
+        materials.forEach((material, index) => {
+          if (!(material instanceof MeshStandardMaterial)) return;
+          const base = object.userData.renderMaterials?.[index];
+          if (!base) return;
+          if (selected) {
+            material.color.set("#409ff2");
+            material.emissive.set("#0853a0");
+            material.emissiveIntensity = 0.36;
+          } else {
+            material.color.copy(base.color);
+            material.emissive.copy(base.emissive);
+            material.emissiveIntensity = base.intensity;
+          }
+        });
       }
     });
   }, [
@@ -270,6 +349,7 @@ function ModelScene({
     nodeNameToOccurrence,
     scene,
     selectedNodeNames,
+    studio,
   ]);
 
   const press = React.useRef<PointerEvent | null>(null);
@@ -400,7 +480,7 @@ function ModelScene({
       controlsRef.current as OrbitControlsHandle | null,
       scene,
     );
-  }, [camera, scene, size.width, size.height]);
+  }, [camera, scene]);
 
   React.useEffect(() => {
     tools.source(scene);
@@ -426,20 +506,25 @@ function ModelScene({
           </span>
         </Html>
       ))}
-      <hemisphereLight args={["#f4f8ff", "#bcc6d1", 1.55]} />
-      <directionalLight intensity={2.1} position={[4, 9, 6]} />
-      <directionalLight intensity={1.15} position={[-6, 2, -4]} />
+      <hemisphereLight args={["#f4f8ff", "#bcc6d1", studio && highQuality ? 0.45 : 1.55]} />
+      <directionalLight intensity={studio && highQuality ? 2.8 : 2.1} position={[4, 9, 6]} />
+      <directionalLight intensity={studio && highQuality ? 1.5 : 1.15} position={[-6, 2, -4]} />
       <primitive object={scene} />
       <OrbitControls
         ref={controlsRef}
         mouseButtons={buttons}
         enableDamping={false}
+        onStart={onStartMotion}
+        onChange={onCameraChange}
+        onEnd={onEndMotion}
       />
     </>
   );
 }
 
 export interface ViewerCanvasProps {
+  fileId?: string;
+  fullscreen?: boolean;
   assembly?: Object3D;
   onClear?: () => void;
   onPopup?: (popup: CadPopup) => void;
@@ -457,6 +542,8 @@ export interface ViewerCanvasProps {
 }
 
 export function ViewerCanvas({
+  fileId,
+  fullscreen = false,
   assembly,
   onClear,
   onPopup,
@@ -471,6 +558,69 @@ export function ViewerCanvas({
 }: ViewerCanvasProps) {
   const [measuring, toggle] = React.useState(false),
     [points, set] = React.useState<Vector3[]>([]);
+  const [mode, setMode] = React.useState<"cad" | "adaptive" | null>(null);
+  const studio = (mode ?? (fullscreen ? "adaptive" : "cad")) === "adaptive";
+  React.useEffect(() => setMode(null), [fullscreen]);
+  const [ready, setReady] = React.useState(false);
+  const adaptive = useAdaptiveRender(studio, ready);
+  const [message, setMessage] = React.useState("");
+  const [rendering, setRendering] = React.useState(false);
+  const [serverAvailable, setServerAvailable] = React.useState(false);
+  const capture = React.useRef<(() => Promise<Blob>) | null>(null);
+  const renderAbort = React.useRef<AbortController | null>(null);
+  const bindCapture = React.useCallback((fn: (() => Promise<Blob>) | null) => {
+    capture.current = fn;
+    setReady(Boolean(fn));
+  }, []);
+  React.useEffect(() => {
+    setServerAvailable(false);
+    if (!fileId || !viewer.modelUrl || viewer.state !== "ready") return;
+    const controller = new AbortController();
+    apiFetch("/files/" + encodeURIComponent(fileId) + "/render/capabilities", { signal: controller.signal })
+      .then(async (response) => response.ok ? await response.json() : null)
+      .then((value) => {
+        if (!controller.signal.aborted) setServerAvailable(value?.available === true && value?.engine === "cycles");
+      })
+      .catch(() => {});
+    return () => { controller.abort(); renderAbort.current?.abort(); };
+  }, [fileId, viewer.modelUrl, viewer.state]);
+  async function screenshot() {
+    if (!capture.current || (studio && !adaptive.highQuality)) return;
+    try { downloadCopy(await capture.current(), "stellcodex-render.png"); }
+    catch { setMessage("Görüntü kaydedilemedi."); }
+  }
+  async function serverRender() {
+    if (!fileId || !serverAvailable || rendering || (studio && !adaptive.highQuality)) return;
+    const controller = new AbortController();
+    renderAbort.current = controller;
+    setRendering(true);
+    setMessage("Blender render hazırlanıyor…");
+    const path = "/files/" + encodeURIComponent(fileId) + "/render";
+    try {
+      // Reuse an already rendered version before scheduling new CPU work.
+      let response = await apiFetch(path + "/studio_soft", { signal: controller.signal });
+      if (response.status === 404) {
+        await apiJson(path, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ preset: "studio_soft" }), signal: controller.signal,
+        });
+        for (let attempt = 0; attempt < 45; attempt++) {
+          await new Promise((resolve) => setTimeout(resolve, 5000));
+          if (controller.signal.aborted) return;
+          response = await apiFetch(path + "/studio_soft", { signal: controller.signal });
+          if (response.status !== 404) break;
+        }
+      }
+      if (!response.ok || !response.headers.get("content-type")?.startsWith("image/jpeg"))
+        throw new Error("Render unavailable");
+      downloadCopy(await response.blob(), "stellcodex-studio.jpg");
+      setMessage("Blender render hazır.");
+    } catch {
+      if (!controller.signal.aborted) setMessage("Render henüz hazır değil veya başarısız oldu. Tekrar deneyin.");
+    } finally {
+      if (!controller.signal.aborted) setRendering(false);
+    }
+  }
   const source = React.useRef<Object3D | null>(null);
   const bindScene = React.useCallback((o: Object3D | null) => {
     source.current = o;
@@ -552,7 +702,7 @@ export function ViewerCanvas({
 
   return (
     <div className="relative h-full min-h-0 overflow-hidden rounded-[12px] border border-[#eeeeee] bg-gradient-to-b from-slate-100 to-slate-200">
-      <div className="absolute left-2 top-2 z-10 flex flex-wrap gap-3 rounded-lg border bg-white px-3 py-2 text-sm">
+      <div className="absolute inset-x-2 top-2 z-10 flex w-fit max-w-[calc(100%-1rem)] flex-wrap items-center gap-3 rounded-lg border bg-white px-3 py-2 text-sm">
         <button
           onClick={() => {
             toggle(!measuring);
@@ -571,17 +721,31 @@ export function ViewerCanvas({
           <>
             <button onClick={() => save("stl")}>STL indir</button>
             <button onClick={() => save("obj")}>OBJ indir</button>
+            <button aria-pressed={studio} onClick={() => setMode(studio ? "cad" : "adaptive")}>{studio ? "Hızlı CAD" : "Adaptif render"}</button>
+            <button disabled={!ready || (studio && !adaptive.highQuality)} title={studio && !adaptive.highQuality ? "Model sabitlenince kaliteli PNG hazır olur" : "PNG indir"} onClick={() => void screenshot()}>PNG indir</button>
+            {serverAvailable && <button disabled={rendering || (studio && !adaptive.highQuality)} onClick={() => void serverRender()}>{rendering ? "Render…" : "Blender render"}</button>}
           </>
         )}
+        {studio && ready && <span className="text-xs text-slate-600" role="status" data-render-phase={adaptive.phase}>
+          {adaptive.phase === "studio" ? "Stüdyo hazır" : adaptive.phase === "paused" ? "Beklemede" : adaptive.phase === "settling" ? "Kalite hazırlanıyor…" : "Hızlı görüntüleme"}
+        </span>}
+        {message && <span role="status" className="text-xs text-slate-600">{message}</span>}
       </div>
       <Canvas
         frameloop="demand"
-        dpr={[1, 2]}
-        gl={{ antialias: true, alpha: true }}
+        dpr={adaptive.dpr}
+        gl={{ antialias: true, alpha: true, toneMapping: ACESFilmicToneMapping, outputColorSpace: SRGBColorSpace, powerPreference: "default" }}
         camera={{ position: [10, 10, 10], fov: 45 }}
       >
         <React.Suspense fallback={<Html center>Loading model...</Html>}>
           <ModelScene
+            studio={studio}
+            highQuality={adaptive.highQuality}
+            onStartMotion={adaptive.start}
+            onCameraChange={adaptive.change}
+            onEndMotion={adaptive.end}
+            onViewportResize={adaptive.resize}
+            bindCapture={bindCapture}
             tools={{
               source: bindScene,
               points,
