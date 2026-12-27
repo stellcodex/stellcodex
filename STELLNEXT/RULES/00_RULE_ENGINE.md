@@ -37,4 +37,4 @@ ALL her modülü kapsar ve tek başına yazılır; modül listeleri çakışıyo
 5. PR scope ve evidence, owner review, mevcut release gate; merge sonrası yürürlüğe girecek runtime politikalar ayrıca uygulanır. Belgeler kendi başına runtime yetkisi oluşturmaz.
 6. Aylık gözden geçirme: teknoloji/SDK/lisans/platform kuralı değişmiş mi, kanıt kaç yaşında, SLO ihlali var mı; değişiklik önerisi ve risk raporu. Kritik yeni güvenlik riski derhal eskalasyon.
 
-Yerel denetleyici hata halinde nonzero döner, ağ/cloud/secret erişmez. Otomatik CI bağlama kök workflow'a dokunacağından bu klasör dışıdır; G-001 ayrı onaylı hedeftir.
+Yerel denetleyici hata halinde nonzero döner, ağ/cloud/secret erişmez. G-001 açık owner onayıyla korumalı GitHub release gate içinde STELLNEXT denetimini tanımlar; ayrıntı ve çalışma kanıtı [araçlar belgesinde](../TOOLS/README.md).
