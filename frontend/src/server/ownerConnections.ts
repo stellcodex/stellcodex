@@ -30,6 +30,7 @@ export const input = z.discriminatedUnion("action", [
     .extend({
       action: z.literal("chat"),
       model,
+      system: z.string().min(1).max(6000).optional(),
       messages: z
         .array(
           z.object({
@@ -76,6 +77,7 @@ export async function connect(
   data: z.infer<typeof input>,
   request = fetch,
   timeout = 55000,
+  listUserModels = false,
 ): Promise<{
   reply?: string;
   models?: string[];
@@ -96,33 +98,42 @@ export async function connect(
     headers["anthropic-version"] = "2023-06-01";
   } else if (google) headers["x-goog-api-key"] = key;
   else headers.Authorization = "Bearer " + key;
+  const responses =
+    data.action === "chat" && service === "openai" && /codex/i.test(data.model);
   let path = "/models",
     body: string | undefined;
   if (data.action === "chat") {
-    const { messages, model } = data;
-    path = claude
-      ? "/messages"
-      : google
-        ? "/models/" + encodeURIComponent(model) + ":generateContent"
-        : "/chat/completions";
+    const { messages, model, system } = data;
+    path = responses
+      ? "/responses"
+      : claude
+        ? "/messages"
+        : google
+          ? "/models/" + encodeURIComponent(model) + ":generateContent"
+          : "/chat/completions";
     body = JSON.stringify(
-      google
-        ? {
-            contents: messages.map((m) => ({
-              role: m.role === "assistant" ? "model" : "user",
-              parts: [{ text: m.content }],
-            })),
-            generationConfig: { maxOutputTokens: 4096 },
-          }
-        : {
-            model,
-            messages,
-            ...(service === "openai"
-              ? { max_completion_tokens: 4096 }
-              : { max_tokens: 4096 }),
-          },
+      responses
+        ? { model, input: messages, ...(system?{instructions:system}:{}), store: false, max_output_tokens: 8192 }
+        : google
+          ? {
+              ...(system?{system_instruction:{parts:[{text:system}]}}:{}),
+              contents: messages.map((m) => ({
+                role: m.role === "assistant" ? "model" : "user",
+                parts: [{ text: m.content }],
+              })),
+              generationConfig: { maxOutputTokens: 4096 },
+            }
+          : {
+              model,
+              messages: system && !claude ? [{role:"system",content:system},...messages] : messages,
+              ...(system&&claude?{system}:{}),
+              ...(service === "openai"
+                ? { max_completion_tokens: 4096 }
+                : { max_tokens: 4096 }),
+            },
     );
-  } else if (service === "openrouter") path = "/key";
+  } else if (service === "openrouter")
+    path = listUserModels ? "/models/user" : "/key";
   else if (google) path += "?pageSize=1000";
   const response = await request(bases[service] + path, {
     headers,
@@ -158,7 +169,8 @@ export async function connect(
   }
   const result = await response.json();
   if (data.action === "models") {
-    if (service === "openrouter" && result.data) return { models: [] };
+    if (service === "openrouter" && !listUserModels && result.data)
+      return { models: [] };
     const rows = google ? result.models : result.data;
     if (!Array.isArray(rows)) return { error: "Model listesi alınamadı." };
     const models: string[] = rows
@@ -171,14 +183,23 @@ export async function connect(
       .slice(0, 500);
     return { models };
   }
-  const reply = claude
-    ? result.content?.map((p) => p.text).join("")
-    : google
-      ? result.candidates?.[0]?.content?.parts
-          ?.filter((p) => !p.thought)
-          .map((p) => p.text)
-          .join("")
-      : result.choices?.[0]?.message?.content;
+  const reply = responses
+    ? result.status === "completed" && Array.isArray(result.output)
+      ? result.output
+          .filter((item: any) => item.type === "message")
+          .flatMap((item: any) => item.content ?? [])
+          .filter((p: any) => p.type === "output_text")
+          .map((p: any) => p.text)
+          .join("\n")
+      : undefined
+    : claude
+      ? result.content?.map((p) => p.text).join("")
+      : google
+        ? result.candidates?.[0]?.content?.parts
+            ?.filter((p) => !p.thought)
+            .map((p) => p.text)
+            .join("")
+        : result.choices?.[0]?.message?.content;
   const tokens =
     result.usage?.total_tokens ??
     result.usageMetadata?.totalTokenCount ??

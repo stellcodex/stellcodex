@@ -1,0 +1,23 @@
+name: Admin CAD health contract
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'backend/app/api/v1/routes/admin.py'
+      - 'backend/app/cad_demand.py'
+      - 'backend/app/services/preview_pool.py'
+      - 'backend/tests/test_admin_cad_health_contract.py'
+      - '.github/workflows/admin-cad-health-contract.yml'
+
+jobs:
+  offline-admin-cad-health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Check CAD health classification with mocked dependencies
+        run: python -m unittest discover -s backend/tests -p test_admin_cad_health_contract.py -v

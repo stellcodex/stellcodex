@@ -68,6 +68,7 @@ function Workspace({ fileId }: { fileId: string }) {
 function Inspector({ viewer }: { viewer: ViewerModel }) {
   const { fileId, originalName } = viewer.file;
   const step = /\.ste?p$/i.test(originalName) && viewer.state === "ready";
+  const [attempt, retry] = React.useReducer((n: number) => n + 1, 0);
   const [assembly, setAssembly] = React.useState<ReturnType<
     typeof buildAssembly
   > | null>();
@@ -92,11 +93,14 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
     if (!step) return;
     const controller = new AbortController();
     let data: ReturnType<typeof buildAssembly> | undefined;
-    loadAssembly(fileId, controller.signal, (parts) => {
+    const start = () => loadAssembly(fileId, controller.signal, (parts) => {
       if (parts?.length) data = buildAssembly(parts);
       setAssembly(data ?? null);
     });
+    // Give the preview a head start and skip abandoned mounts.
+    const timer = window.setTimeout(start, viewer.modelUrl ? 150 : 0);
     return () => {
+      clearTimeout(timer);
       controller.abort();
       data?.scene.children.forEach((o) => {
         if ("isMesh" in o) {
@@ -106,7 +110,7 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
         }
       });
     };
-  }, [fileId, step]);
+  }, [fileId, step, attempt, viewer.modelUrl]);
   React.useEffect(() => {
     const change = () => setFull(document.fullscreenElement === root.current);
     document.addEventListener("fullscreenchange", change);
@@ -156,6 +160,50 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
         .toLocaleLowerCase("tr")
         .includes(search.trim().toLocaleLowerCase("tr")),
     );
+  function renderParts(items: typeof filtered, depth = 0): React.ReactNode {
+    const groups = new Map<string, typeof items>();
+    const rows: React.ReactNode[] = [];
+    for (const item of items) {
+      const { n, i } = item;
+      const branch = step && assembly?.paths?.[i]?.[depth];
+      if (branch) {
+        const children = groups.get(branch.id) ?? [];
+        children.push(item);
+        groups.set(branch.id, children);
+        continue;
+      }
+      rows.push(
+        <button
+          key={n.occurrenceId}
+          ref={selected === n.occurrenceId ? row : undefined}
+          aria-pressed={selected === n.occurrenceId}
+          title={n.label}
+          onClick={() => choose(n.occurrenceId)}
+          className="flex w-full items-center gap-2 rounded-md px-2 py-2.5 text-left text-sm hover:bg-slate-100 aria-pressed:bg-blue-100 aria-pressed:text-blue-900"
+        >
+          <span className="text-xs tabular-nums text-slate-500">
+            {String(i + 1).padStart(2, "0")}
+          </span>
+          <span className="min-w-0 flex-1 truncate">{(step && assembly?.labels?.[i]) || n.label}</span>
+          {(hidden.includes(n.occurrenceId) ||
+            (solo && solo !== n.occurrenceId)) && (
+            <span className="text-xs text-slate-500">Gizli</span>
+          )}
+        </button>
+      );
+    }
+    for (const [id, children] of groups) {
+      rows.push(
+        <details key={id} open className="pl-2">
+          <summary className="cursor-pointer break-words py-1 text-sm font-medium">
+            {assembly?.paths?.[children[0].i][depth].name} ({children.length})
+          </summary>
+          {renderParts(children, depth + 1)}
+        </details>,
+      );
+    }
+    return rows;
+  }
   const frame = (mode: "selection" | "model", direction?: Direction) =>
     setFit((prev) => ({ mode, direction, seq: prev.seq + 1 }));
   function restore() {
@@ -321,7 +369,7 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
         {three && (
           <aside className="flex h-[35%] min-h-0 flex-col border-r border-slate-200 md:h-full md:w-[260px]">
             <div className="flex items-center justify-between gap-1 px-4 py-3 text-sm font-semibold">
-              <h2>Montaj {waiting ? "" : "· " + parts.length + " parça"}</h2>
+              <h2>{step && !assembly ? "Birleşik önizleme" : "Montaj · " + parts.length + " parça"}</h2>
               {(hidden.length > 0 || solo) && (
                 <button onClick={restore} className="text-xs text-blue-700">
                   Tümünü göster
@@ -330,13 +378,16 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
             </div>
             {waiting ? (
               <p className="px-4 text-sm text-slate-600" role="status">
-                Önizleme açık. STEP parçaları okunuyor…
+                Montaj parçaları arka planda yükleniyor…
               </p>
             ) : (
               <>
-                {step && !assembly && (
+                {step && assembly === null && (
                   <p className="px-4 text-sm text-amber-800">
-                    Parçalar okunamadı. Birleşik önizleme gösteriliyor.
+                    Parçalar okunamadı.{" "}
+                    <button className="underline" onClick={() => { setAssembly(undefined); retry(); }}>
+                      Tekrar dene
+                    </button>
                   </p>
                 )}
                 {multi && (
@@ -349,25 +400,7 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
                   />
                 )}
                 <div className="min-h-0 flex-1 overflow-auto p-2">
-                  {filtered.map(({ n, i }) => (
-                    <button
-                      key={n.occurrenceId}
-                      ref={selected === n.occurrenceId ? row : undefined}
-                      aria-pressed={selected === n.occurrenceId}
-                      title={n.label}
-                      onClick={() => choose(n.occurrenceId)}
-                      className="flex w-full items-center gap-2 rounded-md px-2 py-2.5 text-left text-sm hover:bg-slate-100 aria-pressed:bg-blue-100 aria-pressed:text-blue-900"
-                    >
-                      <span className="text-xs tabular-nums text-slate-500">
-                        {String(i + 1).padStart(2, "0")}
-                      </span>
-                      <span className="min-w-0 flex-1 truncate">{n.label}</span>
-                      {(hidden.includes(n.occurrenceId) ||
-                        (solo && solo !== n.occurrenceId)) && (
-                        <span className="text-xs text-slate-500">Gizli</span>
-                      )}
-                    </button>
-                  ))}
+                  {renderParts(filtered)}
                   {!filtered.length && (
                     <p className="p-2 text-sm text-slate-500">
                       Parça bulunamadı.

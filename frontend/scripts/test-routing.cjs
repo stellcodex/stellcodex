@@ -5,6 +5,21 @@ const { rank, routeChat, entries } = require("../src/server/usageRouting");
 const { services } = require("../src/lib/admin/connections");
 const { periodCounters } = require("../src/lib/admin/routing");
 (async () => {
+  const { detectTask } = require("../src/lib/admin/routing");
+  for (const [msg, type] of [
+    ["Instagram metni", "social"],
+    ["Python kodu", "code"],
+    ["Fiyatları karşılaştır", "analysis"],
+    ["Metni düzenle", "writing"],
+    ["Hızlı cevap", "fast"],
+    ["Merhaba", "general"],
+  ])
+    assert.equal(detectTask(msg), type);
+  const defaults = entries({ profiles: [{ keys: { qwen: "example" } }] })[0]
+    .policy;
+  assert(
+    defaults.enabled && defaults.daily === 100 && defaults.monthly === 2000,
+  );
   const { checkIdentity } = require("../src/server/socialAccounts");
   const account = {
     token: "expired",
@@ -75,6 +90,24 @@ const { periodCounters } = require("../src/lib/admin/routing");
   let calls = 0,
     writes = 0;
   const input = { task: "code", messages: [{ role: "user", content: "test" }] };
+  const current = {id:"user",label:"Ana",keys:{deepseek:"test-only-deepseek",qwen:"test-only-qwen"}};
+  const manual = {service:"deepseek",model:"deepseek-chat",balanceFallback:true,messages:input.messages};
+  const isolated = {profiles:[current,profiles[0]]};
+  const seen = [];
+  async function mock(url, init) {
+    seen.push(JSON.parse(init.body).model);
+    if(url.includes("api.deepseek.com")) return new Response("",{status:402});
+    assert.match(url,/dashscope-intl/);
+    return Response.json({choices:[{message:{content:"ok"}}]});
+  }
+  for (let i=0;i<2;i++){
+    const answer=await routeChat(isolated,current,manual,async()=>{},mock);
+    assert.equal(answer.reply,"ok");
+  }
+  assert.deepEqual(seen,["deepseek-chat","qwen-plus","qwen-plus"]);
+  const off=await routeChat(isolated,current,{...manual,balanceFallback:false},async()=>{},mock);
+  assert(off.error);
+  assert.equal(seen.length,3);
   const result = await routeChat(
     store,
     profiles[0],

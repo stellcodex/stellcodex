@@ -12,9 +12,12 @@ let mode,
   writes = 0,
   checks = 0;
 const copies = new Map();
+const latest = new Map();
+
 const hang = () => new Promise(() => {});
 require.cache[pkg].exports = {
   ...sdk,
+  del: async (key) => [key].flat().forEach((k) => copies.delete(k)),
   list: async ({ prefix }) => ({
     hasMore: false,
     blobs: [...copies.keys()]
@@ -42,7 +45,36 @@ require.cache[pkg].exports = {
     return { stream, blob: { etag: mode === "no-etag" ? "" : "v1" } };
   },
   put: async (key, body, opts) => {
-    if (key.includes(".versions/")) {
+    if (key.startsWith("owner-revisions/")) {
+      assert.equal(opts.access, "private");
+      assert.equal(opts.allowOverwrite, false);
+      assert.equal(opts.addRandomSuffix, false);
+      if (copies.has(key)) throw new sdk.BlobPreconditionFailedError();
+      const prefix = key.split("/").slice(0, -1).join("/");
+      const previous = latest.get(prefix);
+      latest.set(prefix, key);
+      writes++;
+      if (mode === "race" || mode === "occupied") {
+        const current = await vault.unseal(
+          previous,
+          password,
+          copies.get(previous),
+        );
+        current.profiles[0].label = "Concurrent edit";
+        if (mode === "occupied")
+          current.profiles[0].keys.mistral = "other-existing-key";
+        copies.set(key, await vault.seal(key, password, current));
+        mode = "updated";
+        throw new sdk.BlobPreconditionFailedError();
+      }
+      copies.set(key, body);
+      return;
+    }
+    if (
+      key.startsWith("owner-chats/") ||
+      key.includes(".versions/") ||
+      key.startsWith("owner-devices/")
+    ) {
       assert.equal(opts.access, "private");
       assert.equal(opts.addRandomSuffix, false);
       if (copies.has(key)) assert.equal(opts.ifMatch, "v2");
@@ -50,10 +82,7 @@ require.cache[pkg].exports = {
       copies.set(key, body);
       return;
     }
-    writes++;
-    assert.equal(opts.ifMatch, "v1");
-    data = body;
-    return { etag: "v1" };
+    throw new Error("Original must remain immutable");
   },
 };
 process.env.STELLCODEX_PLATFORM_OWNER_EMAIL = "demo@example.org";
@@ -79,7 +108,9 @@ async function call(scenario, action, code, fields = {}, cookie = true) {
     "content-type": "application/json",
     origin: "https://stellcodex.com",
   };
-  if (cookie) headers.cookie = "test=1";
+  if (cookie)
+    headers.cookie =
+      typeof cookie === "string" ? "test=1; " + cookie : "test=1";
   const res = await POST(
     new Request("https://stellcodex.com/owner-connections/vault", {
       method: "POST",
@@ -164,14 +195,35 @@ async function call(scenario, action, code, fields = {}, cookie = true) {
     2,
   );
   const rename = { password, profile: profile.id, label: "Demo 2" };
-  await call("no-etag", "renameProfile", 503, rename);
-  assert.equal(writes, 0);
-  assert.equal(data, initial);
-  await call("revision", "renameProfile", 200, rename);
   assert.equal(writes, 1);
-  assert.deepEqual(
-    (await vault.unseal(path, password, data)).profiles[0].keys,
-    profile.keys,
+  await call("no-etag", "renameProfile", 200, rename);
+  assert.equal(data, initial);
+  const currentStore = async () => {
+    const key = [...latest.values()].at(-1);
+    return vault.unseal(key, password, copies.get(key));
+  };
+  assert.deepEqual((await currentStore()).profiles[0].keys, profile.keys);
+  const opened = await call("device", "unlock", 200, {
+    password,
+    remember: true,
+  });
+  const header = opened.headers.get("set-cookie");
+  assert(header.includes("HttpOnly") && !header.includes(password));
+  const ticket = header.split(";")[0];
+  assert(
+    (await (await call("resume", "resume", 200, {}, ticket)).json()).active,
+  );
+  await call(
+    "wrong version",
+    "selectProfile",
+    400,
+    { profile: profile.id, generation: "1234567890123-" + "a".repeat(24) },
+    ticket,
+  );
+  await call("forget", "forget", 200, {}, ticket);
+  assert.equal(
+    (await (await call("revoked", "resume", 200, {}, ticket)).json()).active,
+    false,
   );
   const authFetch = global.fetch;
   const fields = { password, profile: profile.id };
@@ -195,6 +247,12 @@ async function call(scenario, action, code, fields = {}, cookie = true) {
     target: profile.id,
     service: "openai",
   });
+  await call("disabled", "setPolicy", 200, {
+    ...fields,
+    policy: { ...policy, enabled: false },
+    target: profile.id,
+    service: "gemini",
+  });
   const auto = {
     ...fields,
     task: "code",
@@ -209,17 +267,53 @@ async function call(scenario, action, code, fields = {}, cookie = true) {
       choices: [{ message: { content: "answer" } }],
     });
   };
-  const reply = await (await call("auto", "automatic", 200, auto)).json();
+  const reply = await (
+    await call("auto", "automatic", 200, {
+      ...auto,
+      thread: "227d11f8-c385-4d89-a681-b6f1c6f4ced1",
+      revision: 0,
+    })
+  ).json();
   assert.equal(reply.reply, "answer");
+  assert.equal(reply.revision, 1);
+  const thread = reply.threads[0].id;
+  const openedThread = await (
+    await call("history", "openThread", 200, { ...fields, thread })
+  ).json();
+  assert.equal(openedThread.thread.messages[1].content, "answer");
+  await call("stale", "automatic", 409, { ...auto, thread, revision: 0 });
+  await call("delete", "deleteThread", 200, { ...fields, thread, revision: 1 });
   assert.equal(reply.routes[0].meter.day.tokens, 42);
   assert(!JSON.stringify(reply).includes("synthetic-"));
   assert((await (await call("limit", "automatic", 200, auto)).json()).error);
   assert.equal(calls, 1);
+  global.fetch = async (url) =>
+    String(url).endsWith("/auth/me")
+      ? authFetch()
+      : Response.json({ login: "demo" });
+  const infra = { ...fields, vendor: "github" };
+  const saved = await (
+    await call("connect", "infraConnect", 200, {
+      ...infra,
+      credential: { token: "synthetic-github" },
+    })
+  ).json();
+  assert.equal(saved.integrations.github.label, "demo");
+  assert(!JSON.stringify(saved).includes("synthetic-"));
+  const measured = await (
+    await call("measure", "measure", 200, { ...fields, manual: true })
+  ).json();
+  assert.equal(measured.integrations.github.label, "demo");
+  assert(!JSON.stringify(measured).includes("synthetic-"));
+  await call("remove", "infraRemove", 200, infra);
   global.fetch = authFetch;
   for (const [network, identity] of Object.entries({
+    business: { accounts: [{ accountName: "demo", name: "accounts/123" }] },
+    pinterest: { id: "987", username: "demo" },
     x: { data: { username: "demo" } },
     youtube: { items: [{ snippet: { title: "demo" } }] },
     linkedin: { name: "demo" },
+    drive: { user: { displayName: "demo" } },
     tiktok: { data: { user: { display_name: "demo" } } },
   })) {
     const prefix = "STELL_" + network.toUpperCase();
@@ -275,8 +369,16 @@ async function call(scenario, action, code, fields = {}, cookie = true) {
     assert.equal(result.social[network].label, "demo");
     assert(!JSON.stringify(result).includes("synthetic-"));
     await call(network, "socialFinish", 409, grant);
-    await call(network, "socialCheck", 200, args);
-    const control = { ...fields, platform: network };
+    if (network !== "drive") {
+      await call(network, "socialCheck", 403, args);
+      await call(network, "socialMaintain", 403, {
+        ...fields,
+        platform: network,
+      });
+      await call(network, "checkNext", 403, { ...fields, platform: network });
+    }
+    await call(network, "socialCheck", 200, { ...args, readApproved: true });
+    const control = { ...fields, platform: network, readApproved: true };
     await call(network, "socialLimit", 200, {
       ...control,
       limit: 2,
@@ -299,6 +401,22 @@ async function call(scenario, action, code, fields = {}, cookie = true) {
     },
   );
   assert.deepEqual(result.models, ["qwen-plus"]);
+  let validations = 0;
+  global.fetch = async (url) => {
+    if (String(url).endsWith("/auth/me")) return authFetch();
+    validations++;
+    return Response.json({ data: [{ id: "example" }] });
+  };
+  const save = { ...fields, key: "example-synthetic-key", service: "qwen" };
+  await call("race", "save", 200, save);
+  await call("occupied", "save", 409, { ...save, service: "mistral" });
+  const updated = (await currentStore()).profiles[0];
+  assert.equal(data, initial);
+  assert.equal(updated.keys.qwen, save.key);
+  assert.equal(updated.keys.mistral, "other-existing-key");
+  assert.equal(updated.keys.openai, "synthetic-openai");
+  assert.equal(updated.label, "Concurrent edit");
+  assert.equal(validations, 2);
   console.log("OK: isolated storage, both synthetic keys preserved");
 })().catch((e) => {
   console.error(e);
