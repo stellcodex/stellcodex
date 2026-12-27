@@ -122,7 +122,7 @@ export function ViewerScreen({ fileId }: ViewerScreenProps) {
         fullscreen={fullscreen.active}
         onToggleFullscreen={() => void fullscreen.toggle()}
       />
-      <div className={fullscreen.active ? "grid min-h-0 flex-1 grid-cols-1" : "grid min-h-[calc(100vh-13rem)] grid-cols-1 xl:grid-cols-[240px_minmax(0,1fr)_300px]"}>
+      <div className={fullscreen.active ? "grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)]" : "grid min-h-[calc(100vh-13rem)] grid-cols-1 xl:grid-cols-[240px_minmax(0,1fr)_300px]"}>
         <aside hidden={fullscreen.active} className="border-r border-[var(--border-muted)] bg-[var(--background-surface)] px-4 py-4">
           <div className="space-y-4">
             <TreeSearch onChange={setSearchQuery} value={searchQuery} />
@@ -139,7 +139,7 @@ export function ViewerScreen({ fileId }: ViewerScreenProps) {
             />
           </div>
         </aside>
-        <section className={(fullscreen.active ? "min-h-0 " : "min-h-[55dvh] ") + "order-first min-w-0 xl:order-none bg-[var(--background-shell)] p-4"}>
+        <section className={(fullscreen.active ? "min-h-0 " : "min-h-[55dvh] ") + "order-first min-w-0 xl:order-none bg-[var(--background-shell)] " + (fullscreen.active ? "p-0" : "p-1 sm:p-2")}>
           <ViewerCanvas
             fullscreen={fullscreen.active}
             fileId={fileId}

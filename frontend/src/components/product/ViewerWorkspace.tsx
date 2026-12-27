@@ -13,10 +13,9 @@ import { useViewerData } from "@/lib/hooks/useViewerData";
 import type { ViewerModel, ViewerNodeRecord } from "@/lib/contracts/ui";
 import { buildAssembly, loadAssembly } from "../viewer/stepAssembly";
 import { CadMenu, type CadPopup, type Direction } from "../viewer/CadMenu";
+import { CadIcon } from "../viewer/CadNavigation";
 import { ViewerCanvas } from "../viewer/ViewerCanvas";
 
-const button =
-  "rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-800 hover:bg-slate-100 aria-pressed:bg-blue-100";
 const leaves = (nodes: ViewerNodeRecord[]): ViewerNodeRecord[] =>
   nodes.flatMap((n) => (n.children.length ? leaves(n.children) : [n]));
 
@@ -87,7 +86,7 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
   });
   const root = React.useRef<HTMLDivElement>(null);
   const { active: full, expanded, toggle: fullscreen } = useViewerFullscreen(root);
-  const [showParts, setShowParts] = React.useState(true);
+  const [showParts, setShowParts] = React.useState(false);
   const row = React.useRef<HTMLButtonElement>(null);
   const three = viewer.file.kind === "3d";
   React.useEffect(() => {
@@ -309,31 +308,23 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
   return (
     <div
       ref={root}
+      data-cad-inspector
       className={
-        (expanded ? "fixed inset-0 z-[100] h-dvh " : full ? "h-dvh " : "h-full min-h-[430px] ") +
-        "flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900"
+        (expanded ? "fixed inset-0 z-[100] h-dvh w-full rounded-none border-0 " : full ? "h-dvh w-full rounded-none border-0 " : "h-[max(420px,calc(100dvh_-_9rem))] md:h-[max(560px,calc(100dvh_-_11rem))] rounded-xl border border-slate-200 ") +
+        "flex min-h-0 flex-col overflow-hidden bg-white text-slate-900"
       }
     >
-      <header className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-3">
-        <h1
-          className="min-w-0 flex-1 truncate font-semibold"
-          title={originalName}
-        >
-          {originalName}
-        </h1>
+      <header data-cad-header className="flex shrink-0 flex-nowrap items-center gap-1.5 border-b border-[#344a5f] bg-[#102031] px-2.5 py-2 text-slate-100 sm:gap-2 sm:px-3">
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-xs font-semibold sm:text-sm" title={originalName}>{originalName}</h1>
+          <p className="truncate text-[10px] text-slate-400" role="status">
+            {waiting?"Montaj arka planda hazırlanıyor…":three?parts.length+" parça"+(active?" · 1 seçili":""):"Dosya görünümü"}
+          </p>
+        </div>
         {rights}
-        {three && (
-          <button className={button} onClick={() => frame("model")}>
-            Sığdır
-          </button>
-        )}
-        <Link className={button} href={"/files/" + encodeURIComponent(fileId)}>
-          Dosya ayrıntıları
-        </Link>
-        {three && <button className={button} aria-pressed={showParts} onClick={() => setShowParts(!showParts)}>{showParts ? "Parçaları gizle" : "Parçaları göster"}</button>}
-        <button className={button} onClick={() => void fullscreen()}>
-          {full || expanded ? "Tam ekrandan çık" : "Tam ekran"}
-        </button>
+        {three && <button type="button" title={showParts?"Parçaları gizle":"Parçaları göster"} aria-label={showParts?"Parçaları gizle":"Parçaları göster"} aria-pressed={showParts} onClick={()=>setShowParts(v=>!v)} className="flex min-h-10 shrink-0 items-center gap-1 rounded-lg border border-[#40566b] px-2 text-xs hover:bg-[#233c52] aria-pressed:bg-[#305776]"><CadIcon name="parts"/><span className="hidden sm:inline">Parçalar</span></button>}
+        <Link title="Dosya ayrıntıları" aria-label="Dosya ayrıntıları" className="flex min-h-10 shrink-0 items-center gap-1 rounded-lg border border-[#40566b] px-2 text-xs hover:bg-[#233c52]" href={"/files/" + encodeURIComponent(fileId)}><CadIcon name="info"/><span className="hidden lg:inline">Dosya</span></Link>
+        <button type="button" title={full||expanded?"Tam ekrandan çık":"Tam ekran"} aria-label={full||expanded?"Tam ekrandan çık":"Tam ekran"} onClick={()=>void fullscreen()} className="flex min-h-10 shrink-0 items-center gap-1 rounded-lg bg-[#286083] px-2 text-xs font-semibold hover:bg-[#347ba2]"><CadIcon name={full||expanded?"collapse":"expand"}/><span className="hidden sm:inline">{full||expanded?"Çık":"Tam ekran"}</span></button>
       </header>
       {sw && (
         <div className="bg-slate-50 px-4 py-1 text-xs text-slate-600">
@@ -347,16 +338,15 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
           )}
         </div>
       )}
-      <div className="flex min-h-0 flex-1 flex-col-reverse md:flex-row">
+      <div className="relative flex min-h-0 flex-1 flex-row overflow-hidden">
         {three && showParts && (
-          <aside className="flex h-[35%] min-h-0 flex-col border-r border-slate-200 md:h-full md:w-[260px]">
+          <aside data-cad-parts className="absolute inset-y-0 left-0 z-40 flex w-[min(82%,290px)] min-h-0 flex-col border-r border-slate-200 bg-white shadow-xl md:static md:z-auto md:w-[260px] md:shrink-0 md:shadow-none">
             <div className="flex items-center justify-between gap-1 px-4 py-3 text-sm font-semibold">
               <h2>{step && !assembly ? "Birleşik önizleme" : "Montaj · " + parts.length + " parça"}</h2>
-              {(hidden.length > 0 || solo) && (
-                <button onClick={restore} className="text-xs text-blue-700">
-                  Tümünü göster
-                </button>
-              )}
+              <div className="flex items-center gap-2">
+                {(hidden.length > 0 || solo) && <button onClick={restore} className="text-xs text-blue-700">Tümünü göster</button>}
+                <button title="Parçaları kapat" aria-label="Parçaları kapat" onClick={()=>setShowParts(false)} className="rounded-md p-1 hover:bg-slate-100"><CadIcon name="close"/></button>
+              </div>
             </div>
             {waiting ? (
               <p className="px-4 text-sm text-slate-600" role="status">
@@ -393,7 +383,8 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
             )}
           </aside>
         )}
-        <section ref={viewport} className="relative min-h-0 min-w-0 flex-1">
+        <section ref={viewport} className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+          <div className="min-h-0 flex-1">
           <ViewerCanvas
             fullscreen={full || expanded}
             fileId={fileId}
@@ -409,6 +400,7 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
             fitMode={fit.mode}
             fitSequence={fit.seq}
           />
+          </div>
           {popup && (
             <CadMenu
               popup={popup}
@@ -426,21 +418,21 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
             />
           )}
           {!popup && active && multi && (
-            <div className="absolute inset-x-2 bottom-4 mx-auto flex w-fit max-w-full flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-white p-1 shadow-md">
-              <button className={button} onClick={() => frame("selection")}>
+            <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-t border-[#344a5f] bg-[#162638] px-2 py-1 text-xs text-slate-100 [&>button]:whitespace-nowrap">
+              <button className="rounded border border-[#58718a] px-2 py-1.5" onClick={() => frame("selection")}>
                 Seçime odaklan
               </button>
               {solo ? (
-                <button className={button} onClick={restore}>
+                <button className="rounded border border-[#58718a] px-2 py-1.5" onClick={restore}>
                   Montaja dön
                 </button>
               ) : (
                 <>
-                  <button className={button} onClick={isolate}>
+                  <button className="rounded border border-[#58718a] px-2 py-1.5" onClick={isolate}>
                     Yalnız göster
                   </button>
                   {hidden.length < parts.length - 1 && (
-                    <button className={button} onClick={hide}>
+                    <button className="rounded border border-[#58718a] px-2 py-1.5" onClick={hide}>
                       Gizle
                     </button>
                   )}
