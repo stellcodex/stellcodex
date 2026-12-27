@@ -5,6 +5,7 @@ from datetime import datetime,timezone
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -116,7 +117,10 @@ def candidate_runtime(lock):
                 proc=subprocess.run([sys.executable,"-B",str(runner),*flags],capture_output=True,text=True,timeout=100)
                 report=json.loads(report_path.read_text()) if report_path.exists() else {}
                 # No raw subprocess content, fixture credential, secret or customer data.
+                allowed_failure=re.findall(r"(?m)^AssertionError: ([a-zA-Z0-9_]{1,80})$",proc.stderr)
+                classes=re.findall(r"(?m)^([A-Za-z][A-Za-z0-9_]*(?:Error|Exception)):",proc.stderr)
                 results[label]={"status":"PASS" if proc.returncode==0 else "FAIL","test_count":report.get("test_count",0),
+                                "failure_test":allowed_failure[-1] if allowed_failure else None,"error_class":classes[-1] if classes else None,
                                 "passed":report.get("passed",0),"returncode":proc.returncode,
                                 "deprecated_api_error":("add_js" in proc.stderr and "AttributeError" in proc.stderr)}
             except (OSError,ValueError,subprocess.TimeoutExpired):

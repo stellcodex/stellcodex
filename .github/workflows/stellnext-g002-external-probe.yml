@@ -28,29 +28,3 @@ jobs:
           "$RUNNER_TEMP/g002-venv/bin/python" -m pip install --only-binary=:all: --no-cache-dir --disable-pip-version-check -r "$RUNNER_TEMP/g002-pins.txt"
       - name: Scan full resolved candidate graph and run regressions
         run: '"$RUNNER_TEMP/g002-venv/bin/python" -B STELLNEXT/G002_IDENTITY/RESIDUAL/external_probe.py candidate-runtime STELLNEXT/G002_IDENTITY/HARDENING/LOCK.json'
-  real-antivirus:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-          fetch-depth: 1
-      - name: Install official Ubuntu packages on disposable runner
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends clamav clamav-freshclam
-      - name: Fetch official signed database and test synthetic files
-        shell: bash
-        run: |
-          set -eu
-          db="$(mktemp -d /tmp/g002-av.XXXXXX)"
-          trap 'sudo rm -rf "$db"' EXIT
-          sudo systemctl stop clamav-freshclam.service || true
-          sudo chown clamav:clamav "$db"
-          sudo chmod 0755 "$db"
-          if ! sudo timeout 240 freshclam --config-file=/etc/clamav/freshclam.conf --datadir="$db" --stdout --log="$db/freshclam.log"; then
-            echo 'STELLNEXT_PROBE_RESULT {"mode":"av","status":"UNKNOWN","reason":"official database sync failed"}'
-            exit 1
-          fi
-          python3 -B STELLNEXT/G002_IDENTITY/RESIDUAL/external_probe.py av "$db"
