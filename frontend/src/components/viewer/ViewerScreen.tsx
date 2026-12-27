@@ -28,6 +28,7 @@ import { AssemblyTree } from "./AssemblyTree";
 import { SelectionInfo } from "./SelectionInfo";
 import { TreeSearch } from "./TreeSearch";
 import { ViewerCanvas } from "./ViewerCanvas";
+import { useViewerFullscreen } from "./useViewerFullscreen";
 import { ViewerToolbar } from "./ViewerToolbar";
 
 export interface ViewerScreenProps {
@@ -67,6 +68,7 @@ export function ViewerScreen({ fileId }: ViewerScreenProps) {
   const [fitSequence, setFitSequence] = React.useState(0);
   const [fitMode, setFitMode] = React.useState<"model" | "selection" | "reset" | null>(null);
   const containerRef = React.useRef<HTMLDivElement | null>(null);
+  const fullscreen = useViewerFullscreen(containerRef);
 
   usePolling({
     enabled: Boolean(viewer && viewer.state === "processing"),
@@ -100,7 +102,7 @@ export function ViewerScreen({ fileId }: ViewerScreenProps) {
   }
 
   return (
-    <div className="space-y-0 overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--background-shell)]" ref={containerRef}>
+    <div className={(fullscreen.expanded ? "fixed inset-0 z-[100] h-dvh " : fullscreen.active ? "h-dvh " : "") + "flex flex-col space-y-0 overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border-default)] bg-[var(--background-shell)]"} ref={containerRef}>
       <ViewerToolbar
         file={viewer.file}
         onFitModel={() => {
@@ -117,17 +119,11 @@ export function ViewerScreen({ fileId }: ViewerScreenProps) {
           setFitMode("reset");
           setFitSequence((value) => value + 1);
         }}
-        onToggleFullscreen={() => {
-          if (!containerRef.current) return;
-          if (document.fullscreenElement) {
-            void document.exitFullscreen();
-          } else {
-            void containerRef.current.requestFullscreen();
-          }
-        }}
+        fullscreen={fullscreen.active}
+        onToggleFullscreen={() => void fullscreen.toggle()}
       />
-      <div className="grid min-h-[calc(100vh-13rem)] grid-cols-1 xl:grid-cols-[240px_minmax(0,1fr)_300px]">
-        <aside className="border-r border-[var(--border-muted)] bg-[var(--background-surface)] px-4 py-4">
+      <div className={fullscreen.active ? "grid min-h-0 flex-1 grid-cols-1" : "grid min-h-[calc(100vh-13rem)] grid-cols-1 xl:grid-cols-[240px_minmax(0,1fr)_300px]"}>
+        <aside hidden={fullscreen.active} className="border-r border-[var(--border-muted)] bg-[var(--background-surface)] px-4 py-4">
           <div className="space-y-4">
             <TreeSearch onChange={setSearchQuery} value={searchQuery} />
             <SelectionInfo hiddenCount={hiddenNodeIds.length} isolatedNodeId={isolatedNodeId} selectedCount={selectedNodeIds.length} />
@@ -143,8 +139,9 @@ export function ViewerScreen({ fileId }: ViewerScreenProps) {
             />
           </div>
         </aside>
-        <section className="order-first min-h-[55dvh] min-w-0 xl:order-none bg-[var(--background-shell)] p-4">
+        <section className={(fullscreen.active ? "min-h-0 " : "min-h-[55dvh] ") + "order-first min-w-0 xl:order-none bg-[var(--background-shell)] p-4"}>
           <ViewerCanvas
+            fileId={fileId}
             fitMode={fitMode}
             fitSequence={fitSequence}
             hiddenOccurrenceIds={hiddenNodeIds}
@@ -154,7 +151,7 @@ export function ViewerScreen({ fileId }: ViewerScreenProps) {
             viewer={viewer}
           />
         </section>
-        <aside className="border-l border-[var(--border-muted)] bg-[var(--background-surface)] px-4 py-4">
+        <aside hidden={fullscreen.active} className="border-l border-[var(--border-muted)] bg-[var(--background-surface)] px-4 py-4">
           <Card description="Real workflow truth from the backend orchestrator, DFM, and approval contracts." title="Intelligence">
             <Tabs
               items={[

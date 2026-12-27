@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useViewerFullscreen } from "../viewer/useViewerFullscreen";
 import { format } from "../viewer/format";
 import { FileTools } from "../viewer/FileTools";
 import { FlatView } from "../viewer/FlatView";
@@ -84,9 +85,9 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
     seq: 0,
     direction: undefined as Direction | undefined,
   });
-  const [full, setFull] = React.useState(false);
-  const [expanded, setExpanded] = React.useState(false);
   const root = React.useRef<HTMLDivElement>(null);
+  const { active: full, expanded, toggle: fullscreen } = useViewerFullscreen(root);
+  const [showParts, setShowParts] = React.useState(true);
   const row = React.useRef<HTMLButtonElement>(null);
   const three = viewer.file.kind === "3d";
   React.useEffect(() => {
@@ -111,11 +112,6 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
       });
     };
   }, [fileId, step, attempt, viewer.modelUrl]);
-  React.useEffect(() => {
-    const change = () => setFull(document.fullscreenElement === root.current);
-    document.addEventListener("fullscreenchange", change);
-    return () => document.removeEventListener("fullscreenchange", change);
-  }, []);
   React.useEffect(() => {
     row.current?.scrollIntoView({ block: "nearest" });
   }, [selected]);
@@ -284,21 +280,6 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
   }
   if (hidden.length || solo) actions.push(["Tümünü göster", restore]);
   actions.push(["Sığdır", () => frame("model")]);
-  async function fullscreen() {
-    if (expanded) {
-      setExpanded(false);
-      return;
-    }
-    if (full) {
-      await document.exitFullscreen();
-      return;
-    }
-    try {
-      await root.current!.requestFullscreen();
-    } catch {
-      setExpanded(true);
-    }
-  }
   if (local && !assembly)
     return assembly === null ? (
       <p>
@@ -329,8 +310,8 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
     <div
       ref={root}
       className={
-        (expanded ? "fixed inset-0 z-50 " : "h-full ") +
-        "flex min-h-[430px] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900"
+        (expanded ? "fixed inset-0 z-[100] h-dvh " : full ? "h-dvh " : "h-full min-h-[430px] ") +
+        "flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900"
       }
     >
       <header className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-3">
@@ -349,6 +330,7 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
         <Link className={button} href={"/files/" + encodeURIComponent(fileId)}>
           Dosya ayrıntıları
         </Link>
+        {three && <button className={button} aria-pressed={showParts} onClick={() => setShowParts(!showParts)}>{showParts ? "Parçaları gizle" : "Parçaları göster"}</button>}
         <button className={button} onClick={() => void fullscreen()}>
           {full || expanded ? "Tam ekrandan çık" : "Tam ekran"}
         </button>
@@ -366,7 +348,7 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
         </div>
       )}
       <div className="flex min-h-0 flex-1 flex-col-reverse md:flex-row">
-        {three && (
+        {three && showParts && (
           <aside className="flex h-[35%] min-h-0 flex-col border-r border-slate-200 md:h-full md:w-[260px]">
             <div className="flex items-center justify-between gap-1 px-4 py-3 text-sm font-semibold">
               <h2>{step && !assembly ? "Birleşik önizleme" : "Montaj · " + parts.length + " parça"}</h2>
@@ -413,6 +395,7 @@ function Inspector({ viewer }: { viewer: ViewerModel }) {
         )}
         <section ref={viewport} className="relative min-h-0 min-w-0 flex-1">
           <ViewerCanvas
+            fileId={fileId}
             direction={fit.direction}
             onPopup={openMenu}
             viewer={{ ...viewer, nodes }}

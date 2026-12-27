@@ -3,7 +3,7 @@
     {
       "name": "preview_low",
       "label": "Preview Low",
-      "engine": "eevee"
+      "engine": "cycles"
     },
     {
       "name": "studio_soft",
@@ -13,11 +13,11 @@
     {
       "name": "technical_white",
       "label": "Technical White",
-      "engine": "eevee"
+      "engine": "cycles"
     },
     {
       "name": "exploded_shadow",
-      "label": "Exploded Shadow",
+      "label": "Assembly Studio (as supplied)",
       "engine": "cycles"
     }
   ]

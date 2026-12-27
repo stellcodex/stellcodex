@@ -179,18 +179,5 @@ def status(revision_id: str, db: Session = Depends(get_db)):
     )
 
 @router.post("/render", response_model=RenderResponse)
-def render(request: RenderRequest, db: Session = Depends(get_db)):
-    preset = get_render_preset(request.preset)
-    revision = db.get(Revision, request.revision_id)
-    if revision is None:
-        raise HTTPException(status_code=404, detail="revision not found")
-
-    job = Job(revision_id=revision.id, type=JobType.RENDER, status=JobStatus.QUEUED, queue="render")
-    db.add(job)
-    db.commit()
-    db.refresh(job)
-
-    q = get_queue("render")
-    q.enqueue(process_render, str(job.id), preset.name, job_id=str(job.id))
-
-    return RenderResponse(job_id=job.id, preset=preset.name)
+def render(request: RenderRequest, principal: Principal = Depends(get_current_principal)):
+    raise HTTPException(status_code=410, detail="Use /api/v1/files/{file_id}/render for authorized rendering")
