@@ -807,6 +807,24 @@ checks.push(["Codex uses Responses API with storage disabled",async()=>{
   assert.equal(r.reply,"ok");
 }]);
 
+checks.push(["hidden account routing uses committed-state refresh helper", () => {
+  const source = fs.readFileSync(path.join(frontendRoot, "components", "admin", "AccountRouting.tsx"), "utf8");
+  assert.match(source, /return refreshOwnerAccounts\(\{/);
+  assert.match(source, /state:\s*refreshState\.current/);
+  assert.match(source, /read:\s*\(\)\s*=>\s*current\.current/);
+  assert.match(source, /visible:\s*\(\)\s*=>\s*document\.visibilityState\s*===\s*"visible"/);
+  assert.match(source, /current\.current = \{ client, busy, paused, active: true \}/);
+  assert.match(source, /current\.current\.active = false/);
+  assert.match(source, /onClick=\{\(\) => refreshAccounts\(true\)\}/);
+  const vault = fs.readFileSync(path.join(frontendRoot, "components", "admin", "ConnectionVault.tsx"), "utf8");
+  assert.match(vault, /const routingPaused = !aiMode && \(!accounts \|\| services\);/);
+  assert.match(vault, /<div hidden=\{routingPaused\}>\s*<AccountRouting\s+paused=\{routingPaused\}/);
+}]);
+checks.push(["account refresh behavioral regressions", async () => {
+  const { runAccountRefreshChecks } = require("../../scripts/test-account-refresh.cjs");
+  await runAccountRefreshChecks();
+}]);
+
 async function main() {
   let failures = 0;
   for (const [name, check] of checks) {
