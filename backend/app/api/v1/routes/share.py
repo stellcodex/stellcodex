@@ -280,7 +280,7 @@ def _serialize_share_resolve(token: str, share: Share, f: UploadFileModel) -> Sh
         permission=share.permission,
         can_view=share.permission != "once",
         can_download=share.permission in ("download", "once"),
-        expires_at=share.expires_at,
+        expires_at=_as_utc(share.expires_at),
         content_type=f.content_type,
         original_filename=f.original_filename,
         size_bytes=int(f.size_bytes),
