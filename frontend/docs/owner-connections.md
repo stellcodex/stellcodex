@@ -75,8 +75,14 @@ www alanını kullanıyorsanız o adresi de ayrıca tanımlayın. Uygulama sırl
 
 İçerik hazırla bölümünde taslak oluşturun. Kayıt almak paylaşım başlatmaz. Hedefi onay kuyruğunda seçip metni ve medyayı gözden geçirin. Medya adresi içeriğinin onaydan sonra değişmemesine dikkat edin. Tekrar gönderim gerekiyorsa önce ilgili platformu kontrol edin. Yerel kayıt kaldırılırsa platformdaki içerik kalır. Her profilde 100 yerel içerik kaydı tutulabilir.
 
-Takvimde sadece açıkça zamanlanmış içerikler gönderilebilir. Panel etkin profilde, kasa açık ve sekme görünür olmalıdır. Son tarih 15 dakika geçmişse yayın atlanır. YouTube için dosya seçimi ve elle başlatma gerekir. Gönderim başlamadan plan iptal edilebilir. Tarayıcı kapalıyken çalışacak bir sunucu zamanlayıcısı yoktur.
+## Sunucuda zamanlama
 
-Kasa açık ve görünürken bağlı profiller yaklaşık altı saatte bir denetlenir. Sağlayıcı yenileme belirteci vermişse süre sonuna yaklaşınca yenileme denenir. Günlük sınır, izin iptali, uygulama değişikliği veya yenileme süresinin bitmesi yeni onay gerektirebilir. Cihaz hatırlama süresi ile sağlayıcı izin süreleri ayrıdır.
+Vercel üretim ortamında STELL_SOCIAL_WORKER_KEY ve CRON_SECRET farklı, gizli ve rastgele değerler olmalıdır. Çalışan Vercel Queues üzerinden tetiklenir. Günlük sağlık kontrolü duran zinciri yeniden başlatır. Anahtarları kaynak koduna koymayın. Anahtar değişikliği öncesinde çalışanı durdurun. Yeni sürüm sosyal işlemleri ayrı şifreli bir bölümde tutar. Eski sürümlere doğrudan dönmek yerine bu kayıt biçimini okuyabilen bir sürüm kullanın.
 
-Yorumlar ve bahsetmeler ekranı kullanıcı isteğiyle son etkileşimleri okur. Özel mesajlar, otomatik yanıtlar ve genel sosyal medya dinlemesi yoktur. Raporlar yerel kayıtları ve varsa X / YouTube profil ölçümlerini içerir.
+Sosyal hesap bulunan kasayı ilk kez açınca veya yeni bir sosyal hesabı bağlayınca çalışan etkinleşir. Sosyal Medya bölümünde son çalışma saatini kontrol edin. Durdur seçeneği tüm profillerin bekleyen sunucu planlarını taslağa çevirir. Daha önce platforma iletilmiş işlemler bundan etkilenmez. Yenileme belirteçleri sağlayıcı desteklediği sürece kullanılır. İzin iptali, uygulama değişikliği ve yenileme süresinin dolması yeniden onay gerektirebilir.
+
+Taslak ve takvim tarihi tek başına yayın başlatmaz. Hedefi seçip Onayla ve zamanla düğmesini kullanın. Sunucu gönderimden önce en güncel onayı ve hedefi denetler. 15 dakikadan geç bir gönderi için yeniden plan yapın. Belirsiz sonuçlar otomatik tekrar edilmez. YouTube için dosya aktarımı sırasında sekmeyi açık tutun. İleri tarihli herkese açık yayın onayında zamanlamayı YouTube yapar. TikTok aktarımı sonrasında yayını uygulamada tamamlayın.
+
+Birleşik kutuda desteklenen kanalları ve gerekirse ek OAuth izinlerini seçin. X için dm.read, Meta için pages_messaging ve instagram_manage_messages, Facebook yorum yanıtları için pages_manage_engagement, YouTube için youtube.force-ssl gerekebilir. Özel mesajlar salt okunur. Profildeki kutu denetimi isteğe bağlıdır. Yaklaşık yarım saatlik çalışmalarda kaynaklar sırayla sorgulanır. Son 100 kayıt saklanır. Taslak yanıtlar yerel kurallarla hazırlanır, onaylanmadan gönderilmez.
+
+Marka ve rakip takibi için sekiz ifadeye kadar kayıt yapabilirsiniz. Etkin tarama sırayla yaklaşık altı saatte bir konu seçer. X yakın tarihli gönderileri ve YouTube video arama sonuçlarını sorgular. API planı ve kotalar geçerlidir. Sözcük tabanlı duygu sınıfları tahmindir. Kaynaklar tüm interneti kapsamaz.

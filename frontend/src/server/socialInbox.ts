@@ -20,10 +20,11 @@ export async function readInbox(
   m.month.requests++;
   (p.readUsage ??= {})[platform] = m;
   await write();
-  const rows: { author: string; text: string; time: string }[] = [];
-  const add = (author: unknown, text: unknown, time: unknown) => {
+  const rows: { id: string; author: string; text: string; time: string }[] = [];
+  const add = (author: unknown, text: unknown, time: unknown, id?: string) => {
     if (typeof text === "string" && text && rows.length < 50)
       rows.push({
+        id: id ?? "",
         author: typeof author === "string" ? author.slice(0, 100) : "",
         text: text.slice(0, 2000),
         time: typeof time === "string" ? time.slice(0, 40) : "",
@@ -64,8 +65,8 @@ export async function readInbox(
       throw Error("Instagram");
     const query = new URLSearchParams({
       fields: ig
-        ? "id,comments.limit(5){text,username,timestamp}"
-        : "id,comments.limit(5){message,from,created_time}",
+        ? "id,comments.limit(5){id,text,username,timestamp}"
+        : "id,comments.limit(5){id,message,from,created_time}",
       limit: "10",
     });
     const items = await get(
@@ -81,6 +82,7 @@ export async function readInbox(
           ig ? row.username : row.from?.name,
           ig ? row.text : row.message,
           ig ? row.timestamp : row.created_time,
+          row.id,
         );
   } else {
     const a = p.social[platform];
@@ -95,7 +97,12 @@ export async function readInbox(
       );
       for (const item of data.items) {
         const s = item.snippet.topLevelComment.snippet;
-        add(s.authorDisplayName, s.textDisplay, s.publishedAt);
+        add(
+          s.authorDisplayName,
+          s.textDisplay,
+          s.publishedAt,
+          item.snippet.topLevelComment.id,
+        );
       }
     } else {
       const data = await get(
@@ -111,6 +118,7 @@ export async function readInbox(
           )?.username,
           item.text,
           item.created_at,
+          item.id,
         );
     }
   }
