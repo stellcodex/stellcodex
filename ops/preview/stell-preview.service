@@ -1,0 +1,23 @@
+[Unit]
+Description=Stellcodex STEP preview
+After=network-online.target
+Wants=network-online.target
+[Service]
+DynamicUser=yes
+WorkingDirectory=/opt/stell-preview
+LoadCredential=key:/opt/stell-preview/key
+EnvironmentFile=/opt/stell-preview/role
+ExecStart=/usr/bin/python3 -B worker.py
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+PrivateDevices=yes
+MemoryMax=4G
+CPUQuota=180%
+TasksMax=64
+LimitCORE=0
+[Install]
+WantedBy=multi-user.target

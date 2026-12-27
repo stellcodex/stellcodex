@@ -1,6 +1,6 @@
 import { fetchSessionState, resolveApiBase } from "@/lib/auth/session";
 import { canOpenOwnerAdministration } from "@/lib/admin/owner-access";
-export async function studioOwner(req: Request) {
+export async function studioOwner(req: Request, signal?: AbortSignal) {
   const origin = new URL(req.url).origin;
   if (
     req.headers.get("origin") !== origin ||
@@ -9,7 +9,12 @@ export async function studioOwner(req: Request) {
     return false;
   const session = await fetchSessionState(
     resolveApiBase("https://stellcodex.com"),
-    req.headers.get("cookie"),
+    req.headers
+      .get("cookie")
+      ?.split(";")
+      .filter((c) => !c.trim().startsWith("__Secure-stell-device="))
+      .join(";") || null,
+    signal,
   );
   if (
     !canOpenOwnerAdministration(
@@ -18,5 +23,5 @@ export async function studioOwner(req: Request) {
     )
   )
     return false;
-  return true;
+  return session.user!.id;
 }

@@ -1,3 +1,11 @@
+import { contextFor, intent } from "../components/admin/UnifiedChat";
+import { machine, shellInput } from "../server/stellShell";
+import {vaultChecks} from "./vaultChecks";
+import { connect, input as connectionInput } from "../server/ownerConnections";
+import { ids as providerIds } from "../lib/admin/connections";
+import { workspacePath } from "../lib/server/studioWorkspace";
+import { contents } from "../lib/server/studioArchive";
+import { zipSync, strToU8 } from "fflate";
 import { canOpenOwnerAdministration } from "../lib/admin/owner-access";
 import { sendOwnerStellMessage } from "../lib/api/admin";
 import { targets,validHeader,entryName } from "../components/viewer/batchTypes";
@@ -127,6 +135,60 @@ function readWorkspaceSource() {
 }
 
 const checks: Array<[string, () => void | Promise<void>]> = [
+  ...vaultChecks,
+  ["shell-session-isolation", () => {
+    const session = "a".repeat(48);
+    assert.notEqual(machine("1", session), machine("2", session));
+    assert.notEqual(machine("1", session), machine("1", "b".repeat(48)));
+    for(const action of ["list","stop"]) assert.ok(shellInput.safeParse({action,session}).success);
+    assert.ok(shellInput.safeParse({action:"run",session,command:"pwd"}).success);
+    assert.ok(!shellInput.safeParse({action:"run",session,command:"pwd",name:"other"}).success);
+    for(const name of ["../x","/tmp/x","a/../x"]) assert.ok(!shellInput.safeParse({action:"download",session,name}).success);
+    assert.ok(!shellInput.safeParse({action:"upload",session,name:"../a",data:""}).success);
+  }],
+  ["owner-provider-allowlist", () => {
+    const base = { key: "dummy-key", action: "models" };
+    assert.equal(connectionInput.safeParse({ ...base, service: "https://example.org" }).success, false);
+    assert.equal(connectionInput.safeParse({ ...base, service: "openai", url: "https://example.org" }).success, false);
+    assert.equal(connectionInput.safeParse({ ...base, service: "gemini", key: "bad\nheader" }).success, false);
+  }],
+  ["owner-provider-adapters", async () => {
+    for (const service of providerIds) {
+      const key = "dummy-key";
+      const mock: typeof fetch = async (url, options) => {
+        assert.equal(options.redirect, "error");
+        assert.ok(!String(url).includes(key));
+        assert.ok(!String(options.body).includes(key));
+        const headers = new Headers(options.headers);
+        const google = service === "gemini", claude = service === "anthropic";
+        assert.equal(headers.get(google ? "x-goog-api-key" : claude ? "x-api-key" : "authorization"), google || claude ? key : "Bearer " + key);
+        if (!options.body) return Response.json(google ? { models: [{name: "models/test", supportedGenerationMethods: ["generateContent"]}] } : {data: [{id: "test"}]});
+        const body = JSON.parse(String(options.body));
+        assert.equal(google ? body.contents[0].parts[0].text : body.messages[0].content, "hello");
+        return Response.json(google ? {candidates: [{content: {parts: [{text:"ok"}]}}]} : claude ? {content:[{text:"ok"}]} : {choices:[{message:{content:"ok"}}]});
+      };
+      assert.deepEqual(await connect({service,key,action:"models"},mock),{models:service==="openrouter"?[]:["test"]});
+      assert.deepEqual(await connect({service,key,action:"chat",model:"test",messages:[{role:"user",content:"hello"}]},mock),{reply:"ok"});
+      const failure = await connect({service,key,action:"models"},async()=>new Response(key,{status:401}));
+      assert.ok(failure.error && !failure.error.includes(key));
+    }
+  }],
+  ["studio-test-storage-isolated", () => {
+    const main = workspacePath(42, "main");
+    assert.match(main, /^studio\/[a-f0-9]{64}\.json$/);
+    assert.equal(workspacePath("42", "test"), main.replace("studio/", "studio-test/"));
+    assert.notEqual(workspacePath(42, "test"), workspacePath(43, "test"));
+  }],
+  ["studio-repo-archive", () => {
+    const files = contents(zipSync({
+      "repo-sha/src/module.py": strToU8("print(42)"),
+      "repo-sha/tests/assets.bin": new Uint8Array([0, 255])
+    }));
+    assert.equal(files.get("src/module.py")?.toString(), "print(42)");
+    assert.deepEqual([...files.get("tests/assets.bin")!], [0, 255]);
+    assert.throws(() => contents(zipSync({"repo-sha/../bad": strToU8("bad")})));
+  }],
+
   ["owner-dashboard-gate", () => {
     const active = { authenticated: true, role: "admin" as const, user: {
       id: "owner", email: "owner@example.test", full_name: "Owner", role: "admin" as const,
@@ -712,6 +774,38 @@ const checks: Array<[string, () => void | Promise<void>]> = [
   assert.equal(useSharesSource.includes("slice(0, 50)"), false);
   }],
 ];
+
+checks.push(["shared chat carries five complete turns across model changes", () => {
+  const turns = Array.from({length: 12}, (_,i) => ({
+    role: i % 2 ? "assistant" as const : "user" as const,
+    label: "internal route", content: String(i),
+  }));
+  const messages = contextFor(turns, "next");
+  assert.equal(messages.length, 11);
+  assert.deepEqual(messages[0], {role:"user",content:"2"});
+  assert.deepEqual(messages.at(-1), {role:"user",content:"next"});
+  turns[11].content = "x".repeat(32001);
+  assert.equal(contextFor(turns,"next").length,1);
+}]);
+
+checks.push(["chat routes creation prompts and respects manual mode", () => {
+  assert.equal(intent("Bir web sitesi oluştur"),"site");
+  assert.equal(intent("Şirket logosu tasarla"),"draw");
+  assert.equal(intent("Resim oluştur","chat"),"chat");
+  assert.equal(intent("/dosya hatayı düzelt"),"file");
+  assert.equal(intent("/ajan test"),"agent");
+}]);
+checks.push(["Codex uses Responses API with storage disabled",async()=>{
+  const messages=[{role:"user" as const,content:"merhaba"}];
+  const r=await connect({action:"chat",service:"openai",key:"fake-key-test",model:"gpt-5.3-codex",messages},async(url,opt)=>{
+    assert.equal(String(url),"https://api.openai.com/v1/responses");
+    const body=JSON.parse(String(opt.body));
+    assert.equal(body.store,false);
+    assert.deepEqual(body.input,messages);
+    return Response.json({status:"completed",output:[{type:"message",content:[{type:"output_text",text:"ok"}]}]});
+  });
+  assert.equal(r.reply,"ok");
+}]);
 
 async function main() {
   let failures = 0;

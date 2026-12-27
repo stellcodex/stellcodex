@@ -1,8 +1,13 @@
 import { Sandbox } from "@vercel/sandbox";
 import { z } from "zod";
 import { studioOwner } from "@/lib/server/studioOwner";
-export const maxDuration = 60;
+import { archive, contents } from "@/lib/server/studioArchive";
+export const maxDuration = 300;
 const schema = z.object({
+  sha: z
+    .string()
+    .regex(/^([a-f0-9]{40})?$/)
+    .optional(),
   command: z.string().trim().min(1).max(4096),
   files: z
     .record(
@@ -32,20 +37,26 @@ export async function POST(req: Request) {
   if (!parsed.success) return new Response(null, { status: 422 });
   let vm: Sandbox | undefined;
   try {
+    const snapshot = parsed.data.sha
+      ? contents(await archive(parsed.data.sha))
+      : new Map<string, Buffer>();
+    for (const [path, text] of Object.entries(parsed.data.files))
+      snapshot.set(path, Buffer.from(text));
     vm = await Sandbox.create({
       networkPolicy: "deny-all",
       persistent: false,
-      timeout: 35000,
+      timeout: 275000,
     });
-    const files = Object.entries(parsed.data.files).map(([path, text]) => ({
+    const files = Array.from(snapshot, ([path, content]) => ({
       path: "workspace/" + path,
-      content: Buffer.from(text),
+      content,
     }));
     await vm.runCommand("mkdir", ["-p", "workspace"]);
-    if (files.length) await vm.writeFiles(files);
+    for (let i = 0; i < files.length; i += 150)
+      await vm.writeFiles(files.slice(i, i + 150));
     const result = await vm.runCommand("bash", [
       "-c",
-      'cd workspace || exit 1; timeout -k 1 15 bash -c "$1" 2>&1 | head -c 65536; exit "${PIPESTATUS[0]}"',
+      'cd workspace || exit 1; bash -c "$1" 2>&1 | { head -c 65536; cat >/dev/null; }; exit "${PIPESTATUS[0]}"',
       "studio",
       parsed.data.command,
     ]);

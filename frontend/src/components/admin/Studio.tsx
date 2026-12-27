@@ -1,12 +1,15 @@
 "use client";
 import { useEffect, useState } from "react";
+import { RepoAgent } from "./RepoAgent";
+import { TestDraft } from "./TestDraft";
+import { CloudDraft } from "./CloudDraft";
 import CodeMirror from "@uiw/react-codemirror";
 import { javascript } from "@codemirror/lang-javascript";
 import { python } from "@codemirror/lang-python";
 import { json } from "@codemirror/lang-json";
 import { createTwoFilesPatch } from "diff";
 import { zipSync, strToU8 } from "fflate";
-import { runStudioCommand, sendOwnerStellMessage } from "@/lib/api/admin";
+import { runStudioCommand } from "@/lib/api/admin";
 import { ApiError } from "@/lib/api/fetch";
 
 const repo = "stellcodex/stellcodex";
@@ -57,7 +60,17 @@ function download(name: string, bytes: Uint8Array) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-export default function Studio({ ownerId }: { ownerId: string }) {
+export default function Studio({
+  ownerId,
+  draft,
+  chat,
+  review,
+}: {
+  ownerId: string;
+  draft?: import("./UnifiedChat").ToolDraft;
+  chat: ReturnType<typeof import("./UnifiedChat").useConversation>;
+  review: (text: string) => void;
+}) {
   const storage = "studio:v1:" + ownerId;
   const [ready, finish] = useState(false);
   const [stored, status] = useState("Açılıyor…");
@@ -175,6 +188,37 @@ export default function Studio({ ownerId }: { ownerId: string }) {
     filter("");
     if (innerWidth < 768) toggle(false);
   }
+  useEffect(() => {
+    if (!draft || draft.tool === "shell") return;
+    if (draft.tool === "artifact") {
+      if (!ready) return;
+      const path = window.prompt(
+        "Yeni Studio dosyası",
+        /^\s*(<!doctype html|<html)/i.test(draft.text)
+          ? "index.html"
+          : "stell.txt",
+      );
+      if (path)
+        try {
+          add(path, null, draft.text);
+          show("Değişiklikler");
+        } catch (e) {
+          warn(e.message);
+        }
+      return;
+    }
+    show(
+      {
+        studio: "Stell AI",
+        test: "Terminal",
+        repo: "Depo ajanı",
+        changes: "Değişiklikler",
+        pr: "GitHub PR",
+      }[draft.tool],
+    );
+    if (draft.tool === "studio" && draft.text) ask(draft.text);
+    if (draft.tool === "test" && draft.text) cmd(draft.text);
+  }, [draft, ready]);
   function edit(text: string) {
     set((d) => ({ ...d, [name]: { ...d[name], text } }));
   }
@@ -214,7 +258,7 @@ export default function Studio({ ownerId }: { ownerId: string }) {
     add(path, text, text, true);
   }
   async function run() {
-    const result = await runStudioCommand(command, files);
+    const result = await runStudioCommand(command, files, sha);
     write((old) =>
       (
         old +
@@ -235,7 +279,7 @@ export default function Studio({ ownerId }: { ownerId: string }) {
       JSON.stringify({ file: name, source: doc.text, task: question });
     if (prompt.length > 8000)
       throw Error("Görev bağlamı 8000 karakteri aşıyor.");
-    const result = await sendOwnerStellMessage(prompt);
+    const result = await chat.studioSend(prompt);
     reply(result.reply);
     ask("");
     const blocks = [
@@ -270,7 +314,7 @@ export default function Studio({ ownerId }: { ownerId: string }) {
         });
       if (prompt.length > 8000)
         throw Error("Görev bağlamı 8000 karakteri aşıyor.");
-      const result = await sendOwnerStellMessage(prompt);
+      const result = await chat.studioSend(prompt);
       const match = [
         ...result.reply.matchAll(/^`{3}[^\n]*\n([\s\S]*?)^`{3}\s*$/gm),
       ];
@@ -280,7 +324,11 @@ export default function Studio({ ownerId }: { ownerId: string }) {
       }
       candidate = match[0][1];
       reply("Deneme " + attempt + " · Test çalışıyor…");
-      const run = await runStudioCommand(test, { ...files, [name]: candidate });
+      const run = await runStudioCommand(
+        test,
+        { ...files, [name]: candidate },
+        sha,
+      );
       feedback = "Çıkış " + run.code + "\n" + run.output.slice(-1200);
       write((old) =>
         (old + "\nAjan · " + attempt + " · " + feedback + "\n").slice(-100000),
@@ -306,7 +354,7 @@ export default function Studio({ ownerId }: { ownerId: string }) {
         </button>
         <button
           className={button}
-          disabled={busy || !!sha}
+          disabled={busy || (!!sha && keys.length > 0)}
           onClick={() => task(load)}
         >
           GitHub · {sha ? sha.slice(0, 7) : "main dalını aç"}
@@ -371,6 +419,26 @@ export default function Studio({ ownerId }: { ownerId: string }) {
           Çalışmayı temizle
         </button>
       </div>
+      <TestDraft />
+      <CloudDraft
+        draft={{ docs, name, sha, tree }}
+        disabled={busy}
+        restore={(d) => {
+          set(d.docs);
+          select(d.name);
+          list(d.tree);
+          pin(d.sha);
+          suggest(undefined);
+          reply("");
+          show("Terminal");
+          filter("");
+          write("");
+          ask("");
+          cmd("");
+          check("");
+          warn("");
+        }}
+      />
       {busy && (
         <p role="status" className="p-3">
           İşlem sürüyor…
@@ -496,13 +564,20 @@ export default function Studio({ ownerId }: { ownerId: string }) {
                 GitHub’dan bir dosya aç veya dosya yolunu yazıp + düğmesine bas.
               </p>
               <p className="mt-2 text-slate-300">
-                Dosyalar bu cihazda saklanır. Gizli bilgi içeren dosyaları
-                açmayın.
+                Dosyalar otomatik olarak bu cihazda saklanır. Kalıcı bir kopya
+                için Sunucuya kaydet düğmesini kullanın. Gizli bilgi içeren
+                dosyaları açmayın.
               </p>
             </div>
           )}
           <div className="flex flex-wrap border-y border-slate-700">
-            {["Terminal", "Stell AI", "Değişiklikler", "GitHub PR"].map((t) => (
+            {[
+              "Terminal",
+              "Stell AI",
+              "Depo ajanı",
+              "Değişiklikler",
+              "GitHub PR",
+            ].map((t) => (
               <button
                 key={t}
                 aria-pressed={tab === t}
@@ -518,7 +593,20 @@ export default function Studio({ ownerId }: { ownerId: string }) {
             ))}
           </div>
           <div className="space-y-3 p-3">
-            {tab === "GitHub PR" ? (
+            {tab === "Depo ajanı" ? (
+              <RepoAgent
+                chat={chat}
+                draft={draft}
+                key={sha}
+                docs={docs}
+                sha={sha}
+                apply={(next) => {
+                  set((d) => ({ ...d, ...next }));
+                  select(Object.keys(next)[0]);
+                  show("Değişiklikler");
+                }}
+              />
+            ) : tab === "GitHub PR" ? (
               <StudioPublish
                 sha={sha}
                 docs={Object.fromEntries(changes.map((k) => [k, docs[k]]))}
@@ -526,13 +614,22 @@ export default function Studio({ ownerId }: { ownerId: string }) {
             ) : tab === "Terminal" ? (
               <>
                 <p className="text-xs text-slate-300">
-                  Her komut açık dosyaların kopyasıyla yeni bir çevrimdışı
-                  Python / Node.js / Bash ortamında çalışır. Süre 15 sn. Çıktı
-                  dosyaları saklanmaz.
+                  {sha ? "Depo ve açık dosyalar" : "Açık dosyalar"} geçici, ağ
+                  erişimi kapalı bir makinede çalışır. Makine ömrü en fazla 275
+                  sn. İlk 64 KiB gösterilir. Komutun yazdığı dosyalar saklanmaz.
                 </p>
                 <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all text-emerald-300">
                   {log}
                 </pre>
+                {log && (
+                  <button
+                    type="button"
+                    className="text-blue-300"
+                    onClick={() => review(log)}
+                  >
+                    Sohbet taslağına ekle
+                  </button>
+                )}
                 <form
                   className="flex gap-2"
                   onSubmit={(e) => {
@@ -554,8 +651,8 @@ export default function Studio({ ownerId }: { ownerId: string }) {
             ) : tab === "Stell AI" ? (
               <>
                 <p>
-                  Etkin dosya ve ajan test çıktısı AWS Qwen’e gönderilir. Her
-                  istek bağımsızdır. Gizli bilgi paylaşmayın.
+                  Etkin dosya ve test çıktısı sohbetinize eklenir ve{" "}
+                  {chat.target} seçimiyle işlenir. Gizli bilgi paylaşmayın.
                 </p>
                 <form
                   className="flex gap-2"
