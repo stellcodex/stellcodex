@@ -290,7 +290,9 @@ export async function listenAction(
   if (input.kind === "sync") {
     if (input.enabled && !s.background)
       return { error: "Önce 7/24 çalışmayı başlatın." };
-    p.syncing = input.enabled ? { last: 0, cursor: 0 } : undefined;
+    p.syncing = input.enabled
+      ? { approvedAt: Date.now(), last: 0, cursor: 0 }
+      : undefined;
     await write();
     return {
       notice: p.syncing
@@ -313,6 +315,7 @@ export async function listenAction(
       terms: input.terms,
       sources: input.sources,
       enabled: input.enabled,
+      approvedAt: input.enabled ? Date.now() : undefined,
       rows: p.monitor?.rows.filter((r) => input.terms.includes(r.topic)) ?? [],
     };
     await write();
