@@ -525,20 +525,32 @@ export function ViewerCanvas({
   const [ready, setReady] = React.useState(false);
   const [message, setMessage] = React.useState("");
   const [rendering, setRendering] = React.useState(false);
+  const [serverAvailable, setServerAvailable] = React.useState(false);
   const capture = React.useRef<(() => Promise<Blob>) | null>(null);
   const renderAbort = React.useRef<AbortController | null>(null);
   const bindCapture = React.useCallback((fn: (() => Promise<Blob>) | null) => {
     capture.current = fn;
     setReady(Boolean(fn));
   }, []);
-  React.useEffect(() => () => renderAbort.current?.abort(), [fileId]);
+  React.useEffect(() => {
+    setServerAvailable(false);
+    if (!fileId || !viewer.modelUrl || viewer.state !== "ready") return;
+    const controller = new AbortController();
+    apiFetch("/files/" + encodeURIComponent(fileId) + "/render/capabilities", { signal: controller.signal })
+      .then(async (response) => response.ok ? await response.json() : null)
+      .then((value) => {
+        if (!controller.signal.aborted) setServerAvailable(value?.available === true && value?.engine === "cycles");
+      })
+      .catch(() => {});
+    return () => { controller.abort(); renderAbort.current?.abort(); };
+  }, [fileId, viewer.modelUrl, viewer.state]);
   async function screenshot() {
     if (!capture.current) return;
     try { downloadCopy(await capture.current(), "stellcodex-render.png"); }
     catch { setMessage("Görüntü kaydedilemedi."); }
   }
   async function serverRender() {
-    if (!fileId || rendering) return;
+    if (!fileId || !serverAvailable || rendering) return;
     const controller = new AbortController();
     renderAbort.current = controller;
     setRendering(true);
@@ -671,7 +683,7 @@ export function ViewerCanvas({
             <button onClick={() => save("obj")}>OBJ indir</button>
             <button aria-pressed={studio} onClick={() => setStudio(!studio)}>{studio ? "CAD görünümü" : "Stüdyo"}</button>
             <button disabled={!ready} onClick={() => void screenshot()}>PNG indir</button>
-            {fileId && viewer.modelUrl && <button disabled={rendering} onClick={() => void serverRender()}>{rendering ? "Render…" : "Blender render"}</button>}
+            {serverAvailable && <button disabled={rendering} onClick={() => void serverRender()}>{rendering ? "Render…" : "Blender render"}</button>}
           </>
         )}
         {message && <span role="status" className="text-xs text-slate-600">{message}</span>}

@@ -1493,6 +1493,22 @@ def file_status(
     )
 
 
+@router.get("/{file_id}/render/capabilities")
+def real_render_capabilities(
+    file_id: str,
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(_require_principal),
+):
+    _feature_on()
+    f = _get_file_by_identifier(db, file_id)
+    if not f:
+        raise HTTPException(status_code=404, detail="File not found")
+    _assert_file_access(f, principal)
+    enabled = os.getenv("STELL_REAL_RENDER_ENABLED", "0") == "1"
+    return {"available": bool(enabled and f.status == "ready" and f.gltf_key),
+            "engine": "cycles" if enabled else None}
+
+
 @router.post("/{file_id}/render", response_model=RenderOut)
 def enqueue_render(
     file_id: str,
@@ -1505,6 +1521,8 @@ def enqueue_render(
     if not f:
         raise HTTPException(status_code=404, detail="File not found")
     _assert_file_access(f, principal)
+    if os.getenv("STELL_REAL_RENDER_ENABLED", "0") != "1":
+        raise HTTPException(status_code=503, detail="Render worker not enabled")
     if f.status != "ready":
         raise HTTPException(status_code=409, detail="File not ready")
 
