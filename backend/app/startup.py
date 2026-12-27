@@ -142,3 +142,8 @@ def register_startup(app: FastAPI) -> None:
         _ensure_users_schema()
         _ensure_uploaded_files_schema()
         _ensure_stell_ai_memory_schema()
+
+    from app.workers.render_cad import register_render_worker
+    register_render_worker(app)
+    from app.services import step_jobs
+    step_jobs.register(app)

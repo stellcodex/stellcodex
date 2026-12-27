@@ -6,7 +6,7 @@
 ## HARD RULES
 
 ### 1. NEVER reopen completed phases
-Phases V1–V9 are sealed. Any agent or operator attempting to "redo" or "revisit" a prior phase
+Phases V1–V10 are sealed. Any agent or operator attempting to "redo" or "revisit" a prior phase
 must halt and escalate. There is no exception.
 
 ### 2. NEVER rebuild the UI
@@ -22,13 +22,13 @@ Every session, every agent, every execution:
 ```
 cat SYSTEM_STATE.json | jq .current_phase
 ```
-If `current_phase` is not `SELF_LEARNING_ACTIVE` — STOP and report.
+If `current_phase` is not `CONTINUATION_AND_MAINTENANCE`, `v10_status` is not `CLOSED`, or completed phases are not locked — STOP and report. The V10-16 continuation protocol is canonical.
 
 ### 5. ALWAYS run preflight before execution
 ```
 ./ops/preflight_context_guard.sh
 ```
-Must output `CONTEXT_OK=1` before any task proceeds.
+Must output `CONTEXT_OK=1` on the actual target before any task proceeds. A fixture or staging result is not a production approval. The context guard is not a provider quota, credential, or training authorization; those are separate fail-closed gates.
 
 ### 6. SERVER = DISPOSABLE
 The runtime server can be destroyed and rebuilt.
