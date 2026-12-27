@@ -55,16 +55,5 @@ jobs:
           rclone copy .github/workflows/ \
             "gdrive:stellcodex-genois/backups/config/ci_${TS}/"
 
-      - name: Eski config backup'ları temizle (max 10)
-        run: |
-          # ops_ ve ci_ prefix'li klasörleri al, eski olanları sil
-          for prefix in ops_ ci_; do
-            COUNT=$(rclone lsf "gdrive:stellcodex-genois/backups/config/" \
-              --dirs-only 2>/dev/null | grep "^${prefix}" | wc -l)
-            if [ "$COUNT" -gt 10 ]; then
-              OLDEST=$(rclone lsf "gdrive:stellcodex-genois/backups/config/" \
-                --dirs-only 2>/dev/null | grep "^${prefix}" | sort | head -1)
-              rclone purge "gdrive:stellcodex-genois/backups/config/${OLDEST}" || true
-              echo "Silindi: $OLDEST"
-            fi
-          done
+      - name: Preserve existing archives
+        run: echo 'Automatic archive deletion disabled; retention requires separate review.'
