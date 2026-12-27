@@ -1,12 +1,14 @@
 {
   "system_version": "V10",
-  "current_phase": "SELF_LEARNING_ACTIVE",
-  "learning_status": "ACTIVE",
+  "current_phase": "CONTINUATION_AND_MAINTENANCE",
+  "learning_status": "UNVERIFIED",
   "completed_phases_locked": true,
   "forbidden_reopen": [
     "UI_REBUILD",
     "CORE_REWRITE",
-    "FRONTEND_RESET"
+    "FRONTEND_RESET",
+    "PHASE_REOPEN",
+    "SERVER_AS_AUTHORITY"
   ],
   "canonical_paths": {
     "repo_root": "/root/workspace",
@@ -19,8 +21,14 @@
     "server": "RUNTIME_ONLY"
   },
   "health": {
-    "api": "ok",
-    "stell_ai": "ok"
+    "api": "UNVERIFIED",
+    "stell_ai": "UNVERIFIED"
   },
-  "blockers": []
+  "blockers": [],
+  "v10_status": "CLOSED",
+  "automatic_training": {
+    "enabled": false,
+    "status": "BLOCKED_PENDING_PROVIDER_VERIFICATION"
+  },
+  "runtime_root_resolution": "PHYSICAL_GUARD_PARENT"
 }

@@ -85,10 +85,15 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       - name: Install frontend deps
-        run: npm ci
+        run: |
+          npm ci
+          node scripts/test-social-center.cjs
 
       - name: Run frontend contract tests
-        run: npm test
+        run: |
+          npm test
+          node scripts/test-chat-archive.cjs
+          node scripts/test-service-accounts.cjs
 
       - name: Build frontend
         run: npm run build

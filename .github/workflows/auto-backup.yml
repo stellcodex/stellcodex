@@ -1,13 +1,6 @@
 name: Config Backup → Drive
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'ops/**'
-      - '.github/workflows/**'
-      - 'backend/requirements.txt'
-      - 'backend/Dockerfile*'
   schedule:
     # Her gün 02:00 UTC — sunucu backup'ından önce
     - cron: '0 2 * * *'
@@ -37,34 +30,11 @@ jobs:
           token = ${{ secrets.RCLONE_GDRIVE_TOKEN }}
           EOF
 
-      - name: ops/ → Drive
+      - name: Build and verify immutable archive
+        shell: bash
         run: |
-          if [ -d ops ] && find ops -type f | grep -q .; then
-            TS=$(date +%Y%m%d_%H%M%S)
-            rclone copy ops/ \
-              "gdrive:stellcodex-genois/backups/config/ops_${TS}/" \
-              --include "*.sh" --include "*.yml" --include "*.yaml" \
-              --include "*.json"
-          else
-            echo "ops/ tracked content not present in this ref; skipping."
-          fi
+          set -euo pipefail
+          bash scripts/config-backup.sh
 
-      - name: CI workflows → Drive
-        run: |
-          TS=$(date +%Y%m%d_%H%M%S)
-          rclone copy .github/workflows/ \
-            "gdrive:stellcodex-genois/backups/config/ci_${TS}/"
-
-      - name: Eski config backup'ları temizle (max 10)
-        run: |
-          # ops_ ve ci_ prefix'li klasörleri al, eski olanları sil
-          for prefix in ops_ ci_; do
-            COUNT=$(rclone lsf "gdrive:stellcodex-genois/backups/config/" \
-              --dirs-only 2>/dev/null | grep "^${prefix}" | wc -l)
-            if [ "$COUNT" -gt 10 ]; then
-              OLDEST=$(rclone lsf "gdrive:stellcodex-genois/backups/config/" \
-                --dirs-only 2>/dev/null | grep "^${prefix}" | sort | head -1)
-              rclone purge "gdrive:stellcodex-genois/backups/config/${OLDEST}" || true
-              echo "Silindi: $OLDEST"
-            fi
-          done
+      - name: Preserve existing archives
+        run: echo 'Automatic archive deletion disabled; retention requires separate review.'

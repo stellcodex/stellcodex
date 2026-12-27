@@ -6,7 +6,8 @@ Generated: 2026-03-29
 ## CURRENT PHASE
 
 ```
-current_phase: SELF_LEARNING_ACTIVE
+current_phase: CONTINUATION_AND_MAINTENANCE
+v10_status: CLOSED
 ```
 
 ---
@@ -74,13 +75,14 @@ tar -xzf stellcodex_v10_snapshot_<TIMESTAMP>.tar.gz \
 cd backend && pip install -r requirements.txt
 cd ../frontend && npm install
 
-# 6. Start services
+# 6. Start services only after reviewing the restored code and state against canonical V10-16; do not enable new training automatically.
 docker compose -f infrastructure/deploy/docker-compose.yml up -d
 
 # 7. Verify
 curl http://127.0.0.1:8000/api/v1/health
 ./ops/preflight_context_guard.sh
 ```
+The resulting CONTEXT_OK=1 must be observed on the real target. Provider quota and automatic training are subject to independent authorization.
 
 ---
 
@@ -88,9 +90,10 @@ curl http://127.0.0.1:8000/api/v1/health
 
 ```
 NEVER restore to a state where:
-  - current_phase is NOT SELF_LEARNING_ACTIVE
+  - current_phase is NOT CONTINUATION_AND_MAINTENANCE
+  - v10_status is NOT CLOSED
   - completed_phases_locked is false
-  - forbidden_reopen list is empty
+  - forbidden_reopen omits any required prohibition
   - GitHub is not the code authority
 ```
 

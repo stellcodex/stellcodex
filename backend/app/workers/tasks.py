@@ -1097,7 +1097,7 @@ def enqueue_convert_file(file_id: str) -> str:
         file_id,
         job_timeout=settings.conversion_timeout_seconds + 60,
         result_ttl=DEFAULT_RESULT_TTL_SECONDS,
-        ttl=DEFAULT_JOB_TTL_SECONDS,
+        ttl=24 * 3600,
         retry=Retry(max=3),
     )
     _set_job_meta(file_id, "job_id", job.get_id())

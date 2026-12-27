@@ -1,8 +1,15 @@
 "use client";
 import { useState } from "react";
 import type { VaultClient } from "./ConnectionVault";
-import { sentiment, suggestion, type Entry, type Interaction } from "@/lib/admin/listening";
-function isInteraction(row: Entry): row is Interaction { return "account" in row; }
+import {
+  sentiment,
+  suggestion,
+  type Entry,
+  type Interaction,
+} from "@/lib/admin/listening";
+function isInteraction(row: Entry): row is Interaction {
+  return "account" in row;
+}
 const button =
   "rounded-lg bg-blue-700 px-4 py-2 text-white font-semibold disabled:opacity-50";
 const field = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2";
@@ -183,6 +190,12 @@ export default function Listening({
               Kaydedilen sıradaki konuyu tara
             </button>
           </div>
+          {m?.enabled && !m.approvedAt && (
+            <p role="alert">
+              Otomatik tarama duraklatıldı. Devam etmek için ayarları kaydedip
+              API kullanımını onaylayın.
+            </p>
+          )}
           {m?.last && (
             <p>
               Son tarama · {new Date(m.last).toLocaleString("tr-TR")} {m.error}
@@ -203,6 +216,17 @@ export default function Listening({
                 ? "Otomatik okumayı durdur"
                 : "7/24 kutu kontrolünü aç"}
             </button>
+            {info.syncing && !info.syncing.approvedAt && (
+              <p role="alert">
+                Otomatik okuma duraklatıldı.{" "}
+                <button
+                  className={button}
+                  onClick={() => send({ kind: "sync", enabled: true })}
+                >
+                  API kullanımını incele ve devam et
+                </button>
+              </p>
+            )}
             <p className="mt-2 text-xs">
               Açıldığında sunucu yaklaşık yarım saatte bir izinli kaynaklardan
               birini sırayla okur. Özel mesajlar dahil son 100 kayıt saklanır.
