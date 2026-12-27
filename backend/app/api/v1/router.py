@@ -24,6 +24,7 @@ from app.api.v1.routes.stell import router as stell_router
 from app.api.v1.routes.stell_ai import router as stell_ai_router
 from app.api.v1.routes.internal_runtime import router as internal_runtime_router
 from app.api.v1.routes.ai import router as ai_router
+from app.api.v1.routes.academy_internal import router as academy_internal_router
 
 api_router = APIRouter()
 api_router.include_router(health_router, tags=["health"])
@@ -50,3 +51,5 @@ api_router.include_router(stell_router, tags=["stell"])
 api_router.include_router(stell_ai_router, tags=["stell-ai"])
 api_router.include_router(ai_router, tags=["ai"])
 api_router.include_router(internal_runtime_router, tags=["internal-runtime"])
+
+api_router.include_router(academy_internal_router)
