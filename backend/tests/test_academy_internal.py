@@ -42,7 +42,7 @@ class Shared:
     def init_fixture(self):
         self.at=BASE
         self.binding=Binding("fixture-account","fixture-ws","original-session",D("original-model"),"exam-v1")
-        self.plan={"step_id":"step-one","checkpoint_digest":D("checkpoint-1"),"stage":"foundation"}
+        self.plan={"step_id":"step-one","checkpoint_digest":D("checkpoint-1"),"stage":"specialist","execution_kind":"qwen-provider"}
         self.qkey=Ed25519PrivateKey.generate();self.akey=Ed25519PrivateKey.generate()
         self.quota_patch={};self.admission_patch={}
         self.store=self.Store(self.connect,clock=lambda:self.at)
@@ -65,11 +65,11 @@ class Shared:
         self.client=TestClient(self.app);self.addCleanup(self.client.close)
     def admission(self):
         b=self.binding;p=self.plan
-        data={"v":1,"kind":"academy-admission","scope":b.account_scope,"workspaceId":b.workspace,
+        data={"v":2,"kind":"academy-admission","scope":b.account_scope,"workspaceId":b.workspace,
               "sessionId":b.session_id,"modelDigest":b.model_digest,"examVersion":b.exam_version,
-              "stepId":p["step_id"],"checkpointDigest":p["checkpoint_digest"],"stage":p["stage"],
+              "stepId":p["step_id"],"checkpointDigest":p["checkpoint_digest"],"stage":p["stage"],"executionKind":p["execution_kind"],
               "contextOK":True,"stateAligned":True,"ownerApproved":True,"resourceOK":True,
-              "foundationReady":False,"observedMs":self.at,"expiresMs":self.at+60000}
+              "foundationReady":p["stage"]=="specialist","observedMs":self.at,"expiresMs":self.at+60000}
         data.update(self.admission_patch);return sign(data,self.akey)
     def quota(self,n):
         b=self.binding
@@ -98,13 +98,24 @@ class Shared:
         return {"reservation":rid,"plan":self.plan,"nonce":n,"quota_envelope":self.quota(n)}
     def begin(self,rid):
         self.assertEqual(self.success(self.post("begin",self.begin_args(rid)))["status"],"inflight")
+    def finish_args(self,rid,**kw):
+        return {"reservation":rid,"plan":self.plan,"actual_tokens":0 if self.plan["stage"]=="foundation" else 100,
+                "evidence_sha256":D("synthetic"),"execution_kind":self.plan["execution_kind"],**kw}
     def finish(self,rid):
-        self.assertEqual(self.success(self.post("finish",{"reservation":rid,"actual_tokens":100,"evidence_sha256":D("synthetic")}))["status"],"assessment_pending")
+        self.assertEqual(self.success(self.post("finish",self.finish_args(rid)))["status"],"assessment_pending")
+    def local_plan(self):
+        self.plan={**self.plan,"stage":"foundation","execution_kind":"foundation-local-smoke","step_id":"foundation.provenance"}
+    def local_args(self,rid,**kw):
+        return {"reservation":rid,"plan":self.plan,"identity":{k:getattr(self.binding,k) for k in ("session_id","model_digest","exam_version")},**kw}
+    def ledger(self):
+        with closing(self.connect()) as db:
+            cur=db.cursor();cur.execute("SELECT execution_kind,actual,reserve,status FROM academy_execution_jobs ORDER BY created_ms");return cur.fetchall()
+
     def statuses(self):
         with closing(self.connect()) as db:
             cur=db.cursor();cur.execute("SELECT status FROM academy_execution_jobs ORDER BY created_ms");return cur.fetchall()
     def advance(self,n=2):
-        self.at+=600000;self.plan={"step_id":"step-"+str(n),"checkpoint_digest":D("checkpoint-"+str(n)),"stage":"foundation"}
+        self.at+=600000;self.plan={"step_id":"step-"+str(n),"checkpoint_digest":D("checkpoint-"+str(n)),"stage":"specialist","execution_kind":"qwen-provider"}
     def test_two_intervals_resume(self):
         r1=self.reserve();self.begin(r1);self.finish(r1)
         self.advance();self.bridge.store=self.Store(self.connect,clock=lambda:self.at)
@@ -164,7 +175,7 @@ class Shared:
         self.admission_patch={"observedMs":self.at-60001}
         self.reason(self.post("challenge",{"phase":"reserve","reservation":None,"plan":self.plan}),"ADMISSION_STALE")
     def test_specialist_requires_foundation(self):
-        self.plan["stage"]="specialist"
+        self.admission_patch={"foundationReady":False}
         self.reason(self.post("challenge",{"phase":"reserve","reservation":None,"plan":self.plan}),"FOUNDATION_REQUIRED")
     def test_pause_between_reserve_and_begin(self):
         rid=self.reserve();args=self.begin_args(rid);self.store.set_paused(self.binding)
@@ -195,6 +206,79 @@ class Shared:
         with closing(self.connect()) as db:
             cur=db.cursor();cur.execute("DELETE FROM academy_execution_control");db.commit()
         self.reason(self.post("challenge",{"phase":"reserve","reservation":None,"plan":self.plan}),"CONTROL_UNPROVISIONED")
+    def test_local_zero_usage_and_ack_after_pause(self):
+        self.local_plan();rid=self.reserve();self.begin(rid)
+        self.assertEqual(self.success(self.post("local_authorize",self.local_args(rid))),{"status":"inflight","reservation":rid})
+        self.store.set_paused(self.binding)
+        self.reason(self.post("local_authorize",self.local_args(rid)),"PROJECT_DISABLED")
+        self.finish(rid)
+        self.at+=600001
+        self.assertEqual(self.success(self.post("local_ack",self.local_args(rid,evidence_sha256=D("synthetic")))),
+                         {"status":"assessment_pending","reservation":rid,"evidence_sha256":D("synthetic")})
+        self.assertEqual(self.ledger(),[("foundation-local-smoke",0,4096,"assessment_pending")])
+    def test_local_usage_cannot_be_positive_or_boolean(self):
+        self.local_plan();rid=self.reserve();self.begin(rid)
+        for value in (1,False,-1):
+            self.reason(self.post("finish",self.finish_args(rid,actual_tokens=value)),"EVIDENCE_INVALID")
+        self.assertEqual(self.ledger(),[("foundation-local-smoke",None,4096,"inflight")])
+    def test_provider_cannot_claim_zero_or_local_kind(self):
+        rid=self.reserve();self.begin(rid)
+        self.reason(self.post("finish",self.finish_args(rid,actual_tokens=0)),"EVIDENCE_INVALID")
+        self.reason(self.post("finish",self.finish_args(rid,actual_tokens=0,execution_kind="foundation-local-smoke")),"EVIDENCE_KIND_MISMATCH")
+        self.local_plan()
+        self.reason(self.post("local_authorize",self.local_args(rid)),"RESERVATION_INVALID")
+    def test_local_ack_scope_identity_plan_digest_and_unknown(self):
+        self.local_plan();rid=self.reserve();self.begin(rid)
+        a=self.local_args(rid,evidence_sha256=D("synthetic"))
+        self.reason(self.post("local_ack",a),"ACK_UNVERIFIED")
+        self.reason(self.post("local_ack",{**a,"identity":{**a["identity"],"session_id":"other"}}),"SESSION_BINDING_CHANGED")
+        self.reason(self.post("local_ack",{**a,"plan":{**self.plan,"checkpoint_digest":D("other")}}),"RESERVATION_INVALID")
+        self.success(self.post("abort",{"reservation":rid,"uncertain":True}))
+        self.reason(self.post("local_ack",a),"ACK_UNVERIFIED")
+        self.reason(self.post("finish",self.finish_args(rid)),"RESERVATION_INVALID")
+    def test_ack_exact_digest_and_not_new_inference(self):
+        self.local_plan();rid=self.reserve();self.begin(rid);self.finish(rid)
+        a=self.local_args(rid,evidence_sha256=D("other"))
+        self.reason(self.post("local_ack",a),"ACK_UNVERIFIED")
+        self.reason(self.post("local_authorize",self.local_args(rid)),"RESERVATION_INVALID")
+        self.assertEqual(self.post("local_ack",a,token="b"*64).status_code,403)
+        self.reason(self.post("finish",self.finish_args(rid)),"RESERVATION_INVALID")
+        self.assertEqual(self.ledger(),[("foundation-local-smoke",0,4096,"assessment_pending")])
+    def test_local_has_same_quota_and_daily_cap(self):
+        self.local_plan();rid=self.reserve();self.begin(rid);self.finish(rid)
+        self.advance(2);self.local_plan()
+        self.quota_patch={"remaining":0}
+        args=self.reserve_args();self.reason(self.post("reserve",args),"FREE_QUOTA_INSUFFICIENT")
+        self.quota_patch={};rid=self.reserve();self.begin(rid);self.finish(rid)
+        self.advance(3);self.local_plan()
+        self.reason(self.post("reserve",self.reserve_args()),"DAILY_LIMIT")
+    def test_signed_kind_and_v2_are_mandatory(self):
+        self.local_plan()
+        self.admission_patch={"executionKind":"qwen-provider"}
+        a={"phase":"reserve","reservation":None,"plan":self.plan}
+        self.reason(self.post("challenge",a),"ADMISSION_BINDING")
+        self.admission_patch={"v":1}
+        self.reason(self.post("challenge",a),"ADMISSION_BINDING")
+        self.admission_patch={}
+        self.reason(self.post("challenge",{**a,"plan":{**self.plan,"execution_kind":"qwen-provider"}}),"INVALID_PLAN")
+    def test_kind_bound_to_nonce(self):
+        self.local_plan()
+        n=self.challenge()
+        self.plan={**self.plan,"stage":"specialist","execution_kind":"qwen-provider"}
+        self.reason(self.post("reserve",self.reserve_args(n)),"CHALLENGE_INVALID")
+        self.assertEqual(self.statuses(),[])
+    def test_database_rejects_cross_kind_usage(self):
+        self.local_plan();rid=self.reserve();self.begin(rid)
+        with closing(self.connect()) as db:
+            cur=db.cursor()
+            with self.assertRaises(Exception):
+                cur.execute(self.store._sql("UPDATE academy_execution_jobs SET status='assessment_pending',actual=99,evidence_sha256=%s WHERE reservation=%s"),(D("forged"),rid))
+            db.rollback()
+        self.assertEqual(self.ledger(),[("foundation-local-smoke",None,4096,"inflight")])
+    def test_authorize_local_expired_inflight(self):
+        self.local_plan();rid=self.reserve();self.begin(rid)
+        self.at+=60001
+        self.reason(self.post("local_authorize",self.local_args(rid)),"RESERVATION_INVALID")
     def test_malformed_and_bounded_body(self):
         h={"X-Academy-Token":TOKEN,"Content-Type":"application/json"}
         for body,code in ((b'{"phase":1,"phase":2}',"DUPLICATE_MEMBER"),(b'x'*32769,"BODY_LIMIT")):

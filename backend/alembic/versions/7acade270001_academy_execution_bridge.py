@@ -26,10 +26,12 @@ DDL=(
   step_id VARCHAR(128) NOT NULL,
   checkpoint_digest CHAR(64) NOT NULL,
   stage VARCHAR(16) NOT NULL CHECK(stage IN ('foundation','specialist')),
+  execution_kind VARCHAR(32) NOT NULL CHECK((stage='foundation' AND execution_kind='foundation-local-smoke') OR (stage='specialist' AND execution_kind='qwen-provider')),
   slot BIGINT NOT NULL, created_ms BIGINT NOT NULL, day CHAR(10) NOT NULL,
   reserve BIGINT NOT NULL CHECK(reserve > 0),
   status VARCHAR(32) NOT NULL CHECK(status IN ('reserved','inflight','unknown','cancelled','assessment_pending')),
   actual BIGINT, evidence_sha256 CHAR(64),
+  CHECK((status='assessment_pending' AND evidence_sha256 IS NOT NULL AND actual IS NOT NULL AND ((execution_kind='foundation-local-smoke' AND actual=0) OR (execution_kind='qwen-provider' AND actual BETWEEN 1 AND 4096))) OR (status<>'assessment_pending' AND actual IS NULL AND evidence_sha256 IS NULL)),
   UNIQUE(account_scope,slot)
 )""",
 "CREATE INDEX academy_execution_jobs_scope_status ON academy_execution_jobs(account_scope,status)",
@@ -42,6 +44,7 @@ DDL=(
   step_id VARCHAR(128) NOT NULL,
   checkpoint_digest CHAR(64) NOT NULL,
   stage VARCHAR(16) NOT NULL CHECK(stage IN ('foundation','specialist')),
+  execution_kind VARCHAR(32) NOT NULL CHECK((stage='foundation' AND execution_kind='foundation-local-smoke') OR (stage='specialist' AND execution_kind='qwen-provider')),
   expires_ms BIGINT NOT NULL, consumed BOOLEAN NOT NULL DEFAULT FALSE
 )""",
 "CREATE INDEX academy_challenges_scope ON academy_execution_challenges(account_scope,consumed,expires_ms)",

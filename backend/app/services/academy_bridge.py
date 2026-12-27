@@ -6,10 +6,10 @@ import re
 import stat
 import time
 from app.services.academy_contract import (Binding, Plan, Result, Blocked, exact, require,
-    digest, uint, public_key, strict_json, verify_quota, verify_admission, nonce_ok)
+    digest, uint, public_key, strict_json, verify_quota, verify_admission, nonce_ok, LOCAL)
 from app.services.academy_execution_store import AcademyExecutionStore
 
-ACTIONS=frozenset(("challenge","reserve","begin","finish","abort"))
+ACTIONS=frozenset(("challenge","reserve","begin","finish","abort","local_authorize","local_ack"))
 TOKEN=re.compile(r"^[a-f0-9]{64}$")
 
 
@@ -57,11 +57,29 @@ class Bridge:
         # After stop/attestation expiry, an authenticated bound executor can
         # still record the result/ambiguity. It cannot authorize another call.
         if action=="finish":
-            exact(data,("reservation","actual_tokens","evidence_sha256"))
-            require(digest(data["reservation"]) and digest(data["evidence_sha256"]) and
-                    uint(data["actual_tokens"]) and 0<data["actual_tokens"]<=4096,"EVIDENCE_INVALID")
-            self.store.finish(self.binding,data["reservation"],Result(data["evidence_sha256"],data["actual_tokens"]))
+            exact(data,("reservation","plan","actual_tokens","evidence_sha256","execution_kind"))
+            p=Plan.from_wire(self.binding,data["plan"])
+            require(digest(data["reservation"]),"RESERVATION_INVALID")
+            result=Result(data["evidence_sha256"],data["actual_tokens"],data["execution_kind"])
+            self.store.finish(p,data["reservation"],result)
             return {"status":"assessment_pending"}
+        if action in ("local_authorize","local_ack"):
+            keys=("reservation","plan","identity") if action=="local_authorize" else ("reservation","plan","identity","evidence_sha256")
+            exact(data,keys)
+            p=Plan.from_wire(self.binding,data["plan"])
+            require(p.execution_kind==LOCAL,"EVIDENCE_KIND_MISMATCH")
+            i=exact(data["identity"],("session_id","model_digest","exam_version"))
+            b=self.binding
+            require((i["session_id"],i["model_digest"],i["exam_version"])==(b.session_id,b.model_digest,b.exam_version),"SESSION_BINDING_CHANGED")
+            rid=data["reservation"]
+            require(digest(rid),"RESERVATION_INVALID")
+            if action=="local_authorize":
+                now=self.clock();self.admitted(p,now)
+                self.store.local_authorize(p,rid,now)
+                return {"status":"inflight","reservation":rid}
+            evidence=data["evidence_sha256"]
+            self.store.local_ack(p,rid,evidence)
+            return {"status":"assessment_pending","reservation":rid,"evidence_sha256":evidence}
         if action=="abort":
             exact(data,("reservation","uncertain"))
             require(digest(data["reservation"]) and type(data["uncertain"]) is bool,"RESERVATION_INVALID")
