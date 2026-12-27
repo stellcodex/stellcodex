@@ -143,7 +143,7 @@ export async function routeChat(
         attempts,
       };
     }
-    if (result.reply) {
+    {
       if (result.quota) meter.quota = result.quota;
       if (result.tokens !== undefined || result.quota) {
         for (const c of [meter.day, meter.month]) {
@@ -159,14 +159,13 @@ export async function routeChat(
           await commit();
         } catch {
           return {
-            reply: result.reply,
+            ...(result.reply ? { reply: result.reply } : { error: "Yanıt başarısız ve token ölçümü kaydedilemedi. Tekrar göndermeyin." }),
             attempts,
-            notice:
-              "Yanıt alındı ancak token ölçümü kaydedilemedi. Tekrar göndermeyin.",
+            notice: "Token ölçümü kaydedilemedi. Tekrar göndermeyin.",
           };
         }
       }
-      return { reply: result.reply, attempts };
+      if (result.reply) return { reply: result.reply, attempts };
     }
     if (![402, 429, 503].includes(result.status))
       return { error: result.error, attempts };

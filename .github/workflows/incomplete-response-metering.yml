@@ -1,0 +1,23 @@
+name: incomplete-response-metering
+on:
+  push:
+    branches: [fix/incomplete-response-metering]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: node scripts/test-ai-routing.cjs
+      - run: node scripts/test-routing.cjs
