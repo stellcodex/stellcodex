@@ -18,3 +18,4 @@ structlog==24.1.0
 
 Pillow>=11.3,<13
 numpy>=1.26,<3
+yara-python==4.5.4

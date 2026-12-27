@@ -55,8 +55,9 @@ export function PublicShareScreen({ token }: PublicShareScreenProps) {
   const [share, setShare] = React.useState<ReturnType<
     typeof mapPublicShareRecord
   > | null>(null);
+  const [warn, tell] = React.useState("");
   const [state, setState] = React.useState<
-    "loading" | "valid" | "expired" | "revoked" | "invalid"
+    "locked" | "loading" | "valid" | "expired" | "revoked" | "invalid"
   >("loading");
 
   React.useEffect(() => {
@@ -66,18 +67,23 @@ export function PublicShareScreen({ token }: PublicShareScreenProps) {
     void resolvePublicShare(token)
       .then((response) => {
         if (!active) return;
+        const mapped = mapPublicShareRecord(response);
         const expire = () => {
-          const left = Date.parse(response.expires_at) - Date.now();
+          const left = Date.parse(mapped.expiresAt) - Date.now();
           if (left > 0) timer = setTimeout(expire, Math.min(left, 86400000));
           else setState("expired");
         };
-        setShare(mapPublicShareRecord(response));
+        setShare(mapped);
         setState("valid");
         expire();
       })
       .catch((caughtError) => {
         if (caughtError instanceof ApiError) {
-          setState(mapPublicShareTerminalState(caughtError.status));
+          setState(
+            caughtError.status === 423
+              ? "locked"
+              : mapPublicShareTerminalState(caughtError.status),
+          );
           return;
         }
         setState("invalid");
@@ -88,6 +94,47 @@ export function PublicShareScreen({ token }: PublicShareScreenProps) {
     };
   }, [token]);
 
+  if (state === "locked")
+    return (
+      <form
+        className="mx-auto mt-16 grid max-w-sm gap-4 rounded-xl border p-6"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const password = new FormData(e.currentTarget).get("password");
+          try {
+            const r = await fetch(
+              "/api/v1/share/" + encodeURIComponent(token) + "/unlock",
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ password }),
+              },
+            );
+            if (r.ok) location.reload();
+            else
+              tell(
+                r.status === 429
+                  ? "5 dakika sonra yeniden deneyin."
+                  : "Parola yanlış veya bağlantı kapalı.",
+              );
+          } catch {
+            tell("Bağlantı kurulamadı.");
+          }
+        }}
+      >
+        <strong>StellCodex · Parolalı paylaşım</strong>
+        <input
+          type="password"
+          name="password"
+          aria-label="Parola"
+          placeholder="Parola"
+          required
+          className="rounded border p-2"
+        />
+        <button className="rounded bg-blue-700 text-white">Kilidi aç</button>
+        <p role="alert">{warn}</p>
+      </form>
+    );
   if (state === "loading")
     return <RouteLoadingState title="Paylaşım açılıyor…" />;
   if (state === "expired")
@@ -100,7 +147,7 @@ export function PublicShareScreen({ token }: PublicShareScreenProps) {
   if (state === "revoked")
     return (
       <PublicShareTerminalState
-        description="Dosya sahibi erişimi kapattı."
+        description="Erişim kapatıldı veya tek indirme hakkı kullanıldı."
         title="Paylaşım kaldırıldı"
       />
     );
@@ -111,7 +158,7 @@ export function PublicShareScreen({ token }: PublicShareScreenProps) {
         title="Dosya bulunamadı"
       />
     );
-  if (!share.canView) {
+  if (!share.canView && !share.canDownload) {
     return (
       <PublicShareTerminalState
         description="View access is not permitted for this share token."
@@ -147,7 +194,12 @@ export function PublicShareScreen({ token }: PublicShareScreenProps) {
           )}
         </header>
         <div className="h-[72dvh] min-h-96">
-          {share.gltfUrl ? (
+          {share.permission === "once" ? (
+            <p className="p-6">
+              Tek indirme hakkı var. İndirme başladığında bağlantı kapanır.
+              Kesinti durumunda yeni bağlantı gerekir.
+            </p>
+          ) : share.gltfUrl ? (
             <ModelPreview url={share.gltfUrl} />
           ) : share.canDownload &&
             mode &&

@@ -508,3 +508,16 @@ export function FileTools({
     </section>
   );
 }
+
+export async function documentText(bytes: ArrayBuffer, name: string) {
+  const book = officeSheets(await run<Entry[]>(bytes, true, undefined, name));
+  return book.sheets
+    .map((s) =>
+      s.rows
+        .map((r) =>
+          r.map((c) => c.value).join(/\.(xlsx|ods)$/i.test(name) ? "   " : ""),
+        )
+        .join("\n"),
+    )
+    .join("\n\n");
+}

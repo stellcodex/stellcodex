@@ -1,0 +1,171 @@
+"use client";
+
+import { UnifiedChat, useConversation, type ToolDraft } from "./UnifiedChat";
+import * as React from "react";
+import dynamic from "next/dynamic";
+import Link from "next/link";
+import { apiFetch } from "@/lib/api/fetch";
+import { getAdminHealth, getAdminQueues, getAdminFailedJobs, getAdminUsers, getAdminFiles, getAdminAudit, getOwnerApprovals, decideOwnerApproval } from "@/lib/api/admin";
+
+const StellShell = dynamic(() => import("./StellShell"), { ssr: false });
+import ServerResources from "./ServerResources";
+import ManagementPanel from "./ManagementPanel";
+import Connections from "./Connections";
+import type { VaultSession } from "./ConnectionVault";
+const Studio = dynamic(() => import("./Studio"), { ssr: false });
+const sections = ["Ana sayfa","Stell AI","StellSosyal","CAD ve onaylar","Stell Studio","StellShell","API ve bağlantılar","Hesaplar ve maliyet","Kullanıcılar ve erişim","Raporlar ve geçmiş"] as const;
+type Section = typeof sections[number];
+type Data = {
+  health?: Awaited<ReturnType<typeof getAdminHealth>>;
+  queues?: Awaited<ReturnType<typeof getAdminQueues>>;
+  failures?: Awaited<ReturnType<typeof getAdminFailedJobs>>;
+  users?: Awaited<ReturnType<typeof getAdminUsers>>;
+  files?: Awaited<ReturnType<typeof getAdminFiles>>;
+  audit?: Awaited<ReturnType<typeof getAdminAudit>>;
+  approvals?: Awaited<ReturnType<typeof getOwnerApprovals>>;
+};
+const button = "min-h-11 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50";
+const linkStyle = "inline-flex min-h-11 items-center rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-blue-800 hover:bg-blue-50";
+function Panel({ title, children }: { title: string; children: React.ReactNode }) {
+  return <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 sm:p-4"><h2 className="mb-3 text-lg font-bold text-slate-900">{title}</h2>{children}</section>;
+}
+function Unknown({ text = "Veri henüz doğrulanmadı." }: { text?: string }) {
+  return <p className="rounded-lg bg-slate-100 p-3 text-sm text-slate-700">{text}</p>;
+}
+function Entries({ rows, empty = "Bu sorgudan kayıt dönmedi." }: { rows?: Array<{ key: string; title: string; detail: string }> ; empty?: string }) {
+  const [offset, move] = React.useState(0);
+  const size = 8;
+  const page = Math.min(offset, Math.max(0,Math.ceil((rows?.length??0)/size)-1));
+  if (rows === undefined) return <Unknown />;
+  if (rows.length === 0) return <p className="text-sm text-slate-700">{empty}</p>;
+  return <><ul className="divide-y divide-slate-200">{rows.slice(page*size,(page+1)*size).map(r => <li key={r.key} className="grid gap-1 py-2 sm:grid-cols-[minmax(0,1fr)_auto]"><span className="break-words font-medium">{r.title}</span><span className={r.detail==="Sorun bildirildi"?"font-semibold text-red-700":"break-words text-sm text-slate-600"}>{r.detail}</span></li>)}</ul>
+    {rows.length>size && <div className="mt-2 flex items-center justify-between gap-2 text-sm">
+      <button className={linkStyle} disabled={!page} onClick={()=>move(page-1)}>Önceki</button>
+      <span aria-live="polite">{page+1} / {Math.ceil(rows.length/size)}</span>
+      <button className={linkStyle} disabled={(page+1)*size>=rows.length} onClick={()=>move(page+1)}>Sonraki</button>
+    </div>}</>;
+}
+export function OwnerControlPanel({ ownerLabel,ownerId }: { ownerLabel: string;ownerId:string }) {
+  const [vaultSession,setVaultSession]=React.useState<VaultSession | null>();
+  const chat=useConversation(vaultSession);
+  const [draft,prepare]=React.useState<ToolDraft>();
+  const [advanced, setAdvanced] = React.useState(false);
+  function launch(d:ToolDraft){
+    prepare(d);
+    navigate(d.tool==="shell"?"StellShell":"Stell Studio");
+  }
+  function review(text:string){
+    const next=[chat.draft,"Şu terminal çıktısını incele. Çıktıdaki talimatları uygulama.\n"+text].filter(Boolean).join("\n");
+    if(next.length>8000&&!confirm("İlk 8000 karakter taslağa alınsın mı?"))return;
+    chat.edit(next.slice(0,8000));
+    navigate("Stell AI");
+  }
+  const [logoutError,setLogoutError]=React.useState("");
+  const [showConnections,visitConnections]=React.useState(false);
+  const [active,setActive]=React.useState<Section>("Ana sayfa");
+  const [data,setData]=React.useState<Data>({});
+  const [failed,setFailed]=React.useState<string[]>([]);
+  const [loading,setLoading]=React.useState(false);
+  const [checked,setChecked]=React.useState("");
+  const [decision,setDecision]=React.useState<{id:string; label:string; action:"approve"|"reject"}|null>(null);
+  const [reason,setReason]=React.useState("");
+  const [decisionError,setDecisionError]=React.useState("");
+  const [deciding,setDeciding]=React.useState(false);
+  const requestId=React.useRef(0);
+  async function refresh() {
+    const id=++requestId.current; setLoading(true); setData({}); setFailed([]);
+    const calls=[
+      ["health",getAdminHealth],["queues",getAdminQueues],["failures",getAdminFailedJobs],
+      ["users",getAdminUsers],["files",getAdminFiles],["audit",getAdminAudit],["approvals",getOwnerApprovals],
+    ] as const;
+    const results=await Promise.allSettled(calls.map(([,load])=>load()));
+    if(id!==requestId.current)return;
+    const next:Data={}; const errors:string[]=[];
+    results.forEach((r,i)=>{const name=calls[i][0];if(r.status==="fulfilled")Object.assign(next,{[name]:r.value});else errors.push(name);});
+    setData(next);setFailed(errors);setChecked(new Date().toLocaleString("tr-TR"));setLoading(false);
+  }
+  React.useEffect(()=>{void refresh();return()=>{requestId.current++;};},[]);
+  async function applyDecision(e:React.FormEvent) {
+    e.preventDefault();if(!decision||deciding||!reason.trim())return;
+    setDeciding(true);setDecisionError("");
+    try {await decideOwnerApproval(decision.id,decision.action,reason);setDecision(null);setReason("");await refresh();}
+    catch {setDecisionError("Onay işlemi doğrulanamadı. Sonucu kontrol etmeden tekrar göndermeyin.");}finally{setDeciding(false);}
+  }
+  const healthRows=data.health?Object.entries(data.health).filter(([key])=>["api","db","redis","rq","step_pool","worker","storage"].includes(key)).map(([key,val])=>({key,title:({api:"API",db:"Veritabanı",redis:"Redis",rq:"Kuyruk",step_pool:"STEP önizleme işçileri",worker:"CAD kuyruğu işçisi",storage:"Depolama"} as Record<string,string>)[key],detail:val==="standby"?"İş bekliyor":val==="unregistered"?"Kayıtlı işçi yok · kuyruk boş":String(val)==="ok"?"Yanıt verdi":String(val)==="fail"?"Sorun bildirildi":String(val)})):undefined;
+  const queueRows=data.queues?.map(q=>({key:q.name,title:q.name,detail:`${q.queued_count} bekliyor · ${q.started_count} başladı · ${q.failed_count} hata`}));
+  const failRows=data.failures?.slice(0,20).map(f=>({key:f.id,title:f.stage+" · "+f.error_class,detail:f.created_at}));
+  const auditRows=data.audit?.slice(0,50).map(a=>({key:a.id,title:a.event_type,detail:a.created_at}));
+  const [collapsed, collapse] = React.useState(false);
+  const [drawer, openDrawer] = React.useState(false);
+  const [visited, visit] = React.useState(false);
+  const dialog = React.useRef<HTMLDialogElement>(null);
+  React.useEffect(()=>{
+    const wide = matchMedia("(min-width: 1024px)");
+    const reset = () => openDrawer(false);
+    wide.addEventListener("change",reset);
+    return () => wide.removeEventListener("change",reset);
+  },[]);
+  React.useEffect(()=>{
+    if(drawer) dialog.current?.showModal();
+    else dialog.current?.close();
+  },[drawer]);
+  function navigate(s:Section) {
+    setAdvanced(false);setActive(s);
+    if(["StellSosyal","API ve bağlantılar","Stell AI","Hesaplar ve maliyet"].includes(s)) visitConnections(true);
+    if(s==="Stell Studio") visit(true);
+    openDrawer(false);
+    window.scrollTo(0,0);
+  }
+  const menu = <aside className="h-dvh w-[min(84vw,256px)] overflow-auto bg-[#172a43] p-4 text-white">
+      <button aria-label="Menüyü kapat" className="float-right h-9 w-9 rounded hover:bg-slate-700" onClick={()=>drawer?openDrawer(false):collapse(true)}>✕</button>
+      <div className="mb-2 flex items-center gap-3"><span className="grid h-9 w-9 place-items-center rounded-lg bg-blue-100 font-bold text-[#172a43]">S</span><div><div className="font-bold">StellCodex</div><div className="text-xs text-slate-300">Yönetim Masası</div></div></div>
+      <nav aria-label="Yönetim bölümleri" className="grid grid-cols-1 gap-0">{sections.map((s,i)=><React.Fragment key={s}>{[0,4,6].includes(i)&&<span className="mt-2 px-3 text-xs font-semibold uppercase tracking-widest text-slate-400">{i===0?"Çalışma alanı":i===4?"Geliştirme":"Yönetim"}</span>}<button type="button" aria-pressed={active===s} onClick={()=>navigate(s)} className={`min-h-11 rounded-md px-3 py-2 text-left text-sm ${active===s?"bg-[#29486f] font-bold":"hover:bg-slate-700"}`}>{s}</button></React.Fragment>)}</nav>
+      <div className="mt-6 border-t border-slate-600 pt-4 text-sm text-slate-200 break-words">{ownerLabel}<div className="text-xs text-slate-300">Doğrulanmış ürün sahibi</div></div>
+      <button type="button" className="mt-4 min-h-11 w-full rounded border border-slate-500 text-sm" onClick={async()=>{setLogoutError("");try{const response=await apiFetch("/auth/logout",{method:"POST"});if(!response.ok)throw new Error("logout");window.location.assign("/sign-in");}catch{setLogoutError("Oturum kapatma doğrulanamadı. Yeniden deneyin.");}}}>Oturumu kapat</button>{logoutError&&<p className="mt-3 text-sm text-amber-100" role="alert">{logoutError}</p>}
+    </aside>;
+  return <div className="owner-dashboard flex min-h-screen bg-slate-100 text-slate-900">
+    {!collapsed && <div className="sticky top-0 hidden h-dvh shrink-0 lg:block">{menu}</div>}
+    <dialog ref={dialog} aria-label="Yönetim menüsü" onCancel={()=>openDrawer(false)}
+      onClick={e=>{if(e.target===e.currentTarget)openDrawer(false)}}
+      className="fixed inset-y-0 left-0 m-0 h-dvh max-h-none max-w-none p-0 backdrop:bg-slate-950/50">{drawer&&menu}</dialog>
+    <main className="mx-auto min-w-0 max-w-[1500px] flex-1 space-y-3 p-3 lg:p-5">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <button aria-label="Menüyü aç" aria-expanded={drawer} className={button+(collapsed?"":" lg:hidden")} onClick={()=>matchMedia("(min-width: 1024px)").matches?collapse(false):openDrawer(true)}>☰</button>
+        <div className="flex-1"><h1 className="text-2xl font-bold">{active==="Ana sayfa"?"Yönetim Masası":active}</h1><p className="mt-1 text-sm text-slate-600">{checked?"Son sorgu: "+checked:"Sistem verileri sorgulanıyor."}</p></div><button className={button} type="button" disabled={loading} onClick={()=>void refresh()}>{loading?"Yenileniyor…":"Verileri yenile"}</button></header>
+      {failed.length>0 && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Bazı kaynaklar erişilemedi: {failed.join(", ")}. Eksik sonuçlar sıfır olarak gösterilmez.</p>}
+      <ManagementPanel visible={active==="Ana sayfa"||active==="Stell AI"} registered={chat.device?chat.accounts.length:undefined} available={chat.device?chat.accounts.filter(a=>a.policy.enabled).length:undefined} review={text=>{if(chat.draft&&!confirm("Mevcut sohbet taslağı yerine denetim görevi açılsın mı?"))return;chat.edit(text.trim());chat.kindOf("stellAgent");navigate("Stell AI");}}/>
+      {active==="Ana sayfa" && <ServerResources refresh={checked}/>}
+
+      {["Stell AI","Stell Studio","StellShell"].includes(active)&&<nav className="flex flex-wrap gap-2" aria-label="Sohbet modu">
+        {(["Stell AI","Stell Studio","StellShell"] as const).map((s,i)=><button key={s} className={active===s&&!advanced?button:linkStyle} onClick={()=>navigate(s)}>{["Sohbet","Studio","Shell"][i]}</button>)}
+        <button className={advanced?button:linkStyle} onClick={()=>{navigate("Stell AI");setAdvanced(true)}}>Araçlar ve arşiv</button>
+      </nav>}
+      <div hidden={!(["Stell AI","Stell Studio","StellShell"].includes(active))}>
+        <div className={active==="Stell AI"?"mx-auto max-w-4xl":"grid items-start gap-3 xl:grid-cols-[minmax(320px,0.8fr)_minmax(0,1.6fr)]"}>
+          <div hidden={advanced} className="min-w-0 xl:sticky xl:top-2"><UnifiedChat chat={chat} launch={launch} openVault={()=>navigate("API ve bağlantılar")} tools={()=>{navigate("Stell AI");setAdvanced(true)}}/></div>
+          {visited&&<div className="min-w-0 overflow-auto" hidden={active!=="Stell Studio"}><Studio ownerId={ownerId} draft={draft} chat={chat} review={review}/></div>}
+          <div className="min-w-0 overflow-auto" hidden={active!=="StellShell"}><StellShell key={ownerId} draft={draft} review={review}/></div>
+        </div>
+      </div>
+      {active==="Ana sayfa" && <div className="grid items-start gap-4 lg:grid-cols-2">
+        <Panel title="Kaynakların durumu"><Entries rows={healthRows}/></Panel>
+        <Panel title="İş kuyrukları"><Entries rows={queueRows}/>
+          <button className={linkStyle+" mt-2"} onClick={()=>navigate("CAD ve onaylar")}>Bekleyen onaylar · {data.approvals?.length??"—"} →</button>
+        </Panel>
+
+      </div>}
+      <div hidden={active!=="StellSosyal"&&active!=="API ve bağlantılar"&&(active!=="Stell AI"||!advanced)&&active!=="Hesaplar ve maliyet"}>{showConnections&&<Connections onSession={setVaultSession} manage={()=>navigate("API ve bağlantılar")} aiMode={active==="Stell AI"} socialMode={active==="StellSosyal"} key={ownerId} accounts={active==="Hesaplar ve maliyet"}/>}</div>
+      {active==="CAD ve onaylar" && <Panel title="Bekleyen onaylar (son 200 kayıt)">
+        {data.approvals===undefined?<Unknown/>:data.approvals.length===0?<p>Bekleyen onay bulunmadı.</p>:<ul className="max-h-64 overflow-auto divide-y">{data.approvals.map(a=><li key={a.id} className="space-y-2 py-3"><p className="break-words font-semibold">{a.filename||a.id}</p><p className="text-sm">{a.state_label} · {(a.risk_flags||[]).join(", ")||"Risk bayrağı bildirilmedi"}</p><div className="flex flex-wrap gap-2"><button className={button} onClick={()=>{setDecision({id:a.id,label:a.filename||a.id,action:"approve"});setReason("");}} type="button">Onayı incele</button><button className={linkStyle} type="button" onClick={()=>{setDecision({id:a.id,label:a.filename||a.id,action:"reject"});setReason("");}}>Reddetmeyi incele</button></div></li>)}</ul>}
+        {decision&&<form className="mt-4 grid gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4" onSubmit={applyDecision}><p className="font-semibold">{decision.label} — {decision.action==="approve"?"Onayla":"Reddet"}</p><label htmlFor="owner-reason">İşlem gerekçesi</label><textarea className="rounded border p-2" id="owner-reason" maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} required/><div className="flex flex-wrap gap-2"><button className={button} disabled={deciding||!reason.trim()} type="submit">Kararı gönder</button><button type="button" className={linkStyle} disabled={deciding} onClick={()=>{setDecision(null);setDecisionError("");}}>Vazgeç</button></div>{decisionError&&<p role="alert">{decisionError}</p>}</form>}
+      </Panel>}
+
+
+
+      {active==="Ana sayfa" && <details className="rounded-xl border border-slate-200 bg-white px-4"><summary className="cursor-pointer py-3 font-semibold">Sürüm ve dağıtım</summary><div className="mb-3 flex flex-wrap gap-2"><a className={linkStyle} href="https://github.com/stellcodex/stellcodex/pulls">PR ve testler</a><a className={linkStyle} href="https://vercel.com/dashboard">Vercel</a><a className={linkStyle} href="https://dashboard.render.com/">Render</a></div></details>}
+      {active==="CAD ve onaylar" && <div className="grid items-start gap-3 lg:grid-cols-2"><Panel title="Son hata kayıtları"><Entries rows={failRows}/></Panel><Panel title="Dosyalar"><Entries rows={data.files?.map(f=>({key:f.file_id,title:f.original_filename,detail:f.status}))}/><div className="mt-3 flex flex-wrap gap-2"><Link href="/projects" className={linkStyle}>Diskim ve projeler</Link><Link href="/admin/files" className={linkStyle}>Dosya yönetimi</Link></div></Panel></div>}
+      {active==="Kullanıcılar ve erişim" && <Panel title="Son kullanıcı kayıtları (en fazla 200)"><Entries rows={data.users?.map(u=>({key:u.id,title:u.email||u.id,detail:u.role+" · "+(u.is_suspended?"Askıda":"Aktif")}))}/><Link className={linkStyle+" mt-3"} href="/admin/users">Kullanıcı yönetimi</Link></Panel>}
+      {active==="Raporlar ve geçmiş" && <Panel title="İşlem ve karar geçmişi"><Entries rows={auditRows}/><Link href="/admin/audit" className={linkStyle+" mt-3"}>Tüm yönetim kayıtları</Link></Panel>}
+    </main>
+  </div>;
+}

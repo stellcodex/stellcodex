@@ -12,6 +12,8 @@ export function BatchShare({
   close: () => void;
 }) {
   const dialog = React.useRef<HTMLDialogElement>(null);
+  const [pass, enter] = React.useState("");
+  const [once, setOnce] = React.useState(false);
   const [hours, setHours] = React.useState(24),
     [busy, lock] = React.useState(false),
     [notice, setNotice] = React.useState("");
@@ -30,7 +32,12 @@ export function BatchShare({
           const link = revoke
             ? links[f.id]
             : mapShareRecord(
-                await createShare(f.id, "download", hours * 3600),
+                await createShare(
+                  f.id,
+                  once ? "once" : "download",
+                  hours * 3600,
+                  pass || undefined,
+                ),
                 location.origin,
                 f.id,
               );
@@ -80,6 +87,25 @@ export function BatchShare({
           Her dosya için ayrı bağlantı oluşturulur. Bağlantıyı alan herkes süre
           dolana kadar ilgili dosyayı indirebilir.
         </p>
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            disabled={busy || !!Object.keys(links).length}
+            checked={once}
+            onChange={(e) => setOnce(e.target.checked)}
+          />
+          Her bağlantı ilk indirme başladığında kapansın
+        </label>
+        <input
+          type="password"
+          disabled={busy || !!Object.keys(links).length}
+          aria-label="Ortak parola"
+          placeholder="İsteğe bağlı ortak parola · en az 8 karakter"
+          autoComplete="new-password"
+          className="rounded border px-3"
+          value={pass}
+          onChange={(e) => enter(e.target.value)}
+        />
         <ul className="max-h-48 overflow-auto">
           {files.map((f) => (
             <li className="break-all border-b py-2" key={f.id}>
@@ -109,7 +135,13 @@ export function BatchShare({
           {files.some((f) => !links[f.id]) && (
             <button
               className={button + " bg-blue-700 text-white"}
-              disabled={busy}
+              disabled={
+                busy ||
+                (!!pass &&
+                  (!pass.trim() ||
+                    [...pass].length < 8 ||
+                    new TextEncoder().encode(pass).length > 72))
+              }
               onClick={() => run(false)}
             >
               Bağlantıları oluştur

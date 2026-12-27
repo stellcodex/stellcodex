@@ -3,14 +3,14 @@ import type { RawPublicShare, RawShare, RawShareList } from "@/lib/contracts/sha
 import { apiJson } from "./fetch";
 import { getAuthHeaders } from "./session";
 
-export async function createShare(fileId: string, permission = "view", expiresInSeconds = 7 * 24 * 60 * 60) {
-  return apiJson<RawShare>("/shares", {
+export async function createShare(fileId: string, permission = "view", expiresInSeconds = 7 * 24 * 60 * 60,password?:string) {
+  return apiJson<RawShare>(password ? "/shares/locked" : "/shares", {
     method: "POST",
     headers: await getAuthHeaders({ headers: { "Content-Type": "application/json" } }),
     body: JSON.stringify({
       file_id: fileId,
       permission,
-      expires_in_seconds: expiresInSeconds,
+      expires_in_seconds: expiresInSeconds,password,
     }),
   });
 }

@@ -47,6 +47,24 @@ export async function getFileManifest(fileId: string) {
   });
 }
 
+async function packStep(file: File) {
+  if (typeof CompressionStream !== "undefined" && typeof file.stream === "function") {
+    return new Response(file.stream().pipeThrough(new CompressionStream("gzip"))).blob();
+  }
+  // Older mobile browsers can compress in slices without reading the whole model.
+  const { Gzip } = await import("fflate");
+  const parts: ArrayBuffer[] = [];
+  const gzip = new Gzip({ level: 3 }, (chunk) => {
+    parts.push(new Uint8Array(chunk).buffer);
+  });
+  const size = 256 * 1024;
+  for (let pos = 0; pos < file.size; pos += size) {
+    const bytes = await file.slice(pos, pos + size).arrayBuffer();
+    gzip.push(new Uint8Array(bytes), pos + size >= file.size);
+  }
+  return new Blob(parts, { type: "application/gzip" });
+}
+
 export async function uploadFile(
   file: File,
   options?: {
@@ -59,23 +77,21 @@ export async function uploadFile(
   if (!step && file.size > 20 * 1024 * 1024) throw new Error("Dosya sınırı 20 MiB.");
   if (step && file.size > 8 * 1024 * 1024) {
     if (file.size > 128 * 1024 * 1024) throw new Error("STEP dosyası en fazla 128 MiB olabilir.");
-    const packed = await new Response(file.stream().pipeThrough(new CompressionStream("gzip"))).blob();
+    const packed = await packStep(file);
     if (packed.size > 20 * 1024 * 1024) throw new Error("Sıkıştırılmış STEP 20 MiB sınırını aşıyor.");
     formData.append("upload", packed, file.name);
     formData.append("step_gzip", "true");
   } else {
     formData.append("upload", file);
   }
-  if (step) {
-    formData.append("step_mesh", await prepareStep(file), "preview.stl");
-  }
+
   if (/\.(ige?s|bre?p)$/i.test(file.name)) {
     const mesh = await prepareStep(file).catch(() => null);
     if (mesh) formData.append("step_mesh", mesh, "preview.stl");
   }
   if (options?.projectId) formData.append("projectId", options.projectId);
 
-  return new Promise<{ file_id: string; viewerReady: boolean }>((resolve, reject) => {
+  return new Promise<{ file_id: string; viewerReady: boolean; processing?: boolean }>((resolve, reject) => {
     const request = new XMLHttpRequest();
     request.open("POST", `${getApiBase()}/files/upload`);
     request.withCredentials = true;
@@ -84,7 +100,7 @@ export async function uploadFile(
     request.upload.addEventListener("progress", (event) => {
       if (!event.lengthComputable || event.total <= 0) return;
       options?.onProgress?.({
-        progress: Math.min(100, Math.floor((event.loaded / event.total) * 100)),
+        progress: Math.min(step ? 95 : 100, Math.floor((event.loaded / event.total) * 100)),
       });
     });
     request.onerror = () => reject(new Error("Yükleme bağlantısı kesildi. Tekrar göndermeden önce dosya listesini kontrol et."));
@@ -105,7 +121,8 @@ export async function uploadFile(
         reject(new Error("The upload response did not include a file_id."));
         return;
       }
-      resolve({ file_id: fileId, viewerReady: payload.kind === "3d" && payload.status === "ready" && Boolean(payload.gltf_url) });
+      if (step) options?.onProgress?.({ progress: 100 });
+      resolve({ file_id: fileId, processing: step && payload.status === "queued", viewerReady: payload.kind === "3d" && payload.status === "ready" && Boolean(payload.gltf_url) });
     };
     request.send(formData);
   });

@@ -1,5 +1,7 @@
 "use client";
 
+import { BatchConvert } from "../viewer/BatchConvert";
+import { targets } from "../viewer/batchTypes";
 import "./driveTheme.css";
 import { OrganizeDialog } from "./OrganizeDialog";
 import { DriveDialog, type Tags } from "./DriveDialog";
@@ -105,6 +107,11 @@ function ModelIcon({ item }: { item: Item }) {
     </span>
   );
 }
+function waitingForStep(item: Item) {
+  return item.kind === "file" && /\.ste?p$/i.test(item.name) &&
+    (item.status === "queued" || item.status === "running");
+}
+
 function Icon({
   item,
   small = false,
@@ -115,6 +122,12 @@ function Icon({
   detail?: boolean;
 }) {
   if (item.kind === "folder") return <Folder small={small} />;
+  if (waitingForStep(item)) return <span className="text-xs text-teal-700">3B hazırlanıyor…</span>;
+  if (item.status === "failed" && /\.ste?p$/i.test(item.name))
+    return <span className="text-xs text-amber-800">Önizleme yok</span>;
+  if (item.model && item.thumbnail)
+    return <img alt={item.name + " 3B önizleme"} loading="lazy" decoding="async"
+      className="max-h-full max-w-full object-contain" src={link(item) + "/thumbnail"} />;
   if (
     item.model ||
     (format(item.name) === "mesh" &&
@@ -239,9 +252,25 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
       })
       .catch(() => {});
   }, []);
+  const [convertRows, convertFiles] = React.useState<Item[]>();
   function toolsFor(rows: Item[]) {
     return (
       <>
+        {rows.length > 0 &&
+          rows.every(
+            (f) => f.kind === "file" && targets(f.name).length > 0,
+          ) && (
+            <button
+              className={btn}
+              disabled={busy}
+              onClick={() => {
+                setMenu(undefined);
+                convertFiles(rows);
+              }}
+            >
+              Dönüştür
+            </button>
+          )}
         <button
           className={btn}
           disabled={busy || !rows.length}
@@ -410,6 +439,20 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
     };
   }, []);
   const items = data?.items ?? [];
+  const pending = items.some((item) => !item.trashed && waitingForStep(item));
+  React.useEffect(() => {
+    if (!pending) {
+      setNotice(old => old.includes("3B önizleme arka planda") || old.startsWith("Dosya kaydedildi. 3B önizleme sunucuda") ? "" : old);
+      return;
+    }
+    const check = () => { if (!document.hidden) void refresh(); };
+    const timer = window.setInterval(check, 5000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [pending, refresh]);
   const folders = items.filter((f) => f.kind === "folder" && !f.trashed);
   const byId = new Map(folders.map((f) => [f.id, f]));
   const path = (id: string) => {
@@ -612,6 +655,12 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
         for (const f of picked) {
           const r = await fetch(link(f) + "/content");
           if (!r.ok) throw Error("İndirme durdu.");
+          if (
+            /[/\\:\u202a-\u202e\u2066-\u2069]/u.test(f.name) ||
+            f.name === "." ||
+            f.name === ".."
+          )
+            throw Error("ZIP için güvenli bir dosya adı kullanın.");
           let name = f.name;
           for (
             let i = 2;
@@ -683,6 +732,14 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
   }
   function open(f: Item) {
     if (bin) return;
+    if (waitingForStep(f)) {
+      setNotice("Dosya kaydedildi. 3B önizleme sunucuda hazırlanıyor, bu sayfadan ayrılabilirsiniz.");
+      return;
+    }
+    if (f.status === "failed" && /\.ste?p$/i.test(f.name)) {
+      setNotice("Önizleme üretilemedi. Orijinal dosyayı İndir menüsünden alabilirsiniz.");
+      return;
+    }
     remember(f);
     if (f.kind === "folder") go(f.id);
     else if (format(f.name) || (f.model && f.status === "ready"))
@@ -758,32 +815,49 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
     const errors: string[] = [];
     let last = "";
     try {
-      for (const [i, file] of files.entries()) {
-        const prefix = i + 1 + "/" + files.length + " · " + file.name;
-        setNotice(prefix + " hazırlanıyor…");
-        try {
-          const result = await uploadFile(file, {
-            projectId: target,
-            onProgress: ({ progress }) =>
-              setNotice(
-                prefix +
-                  (progress === 100 ? " kaydediliyor…" : " %" + progress),
-              ),
-          });
-          last = result.file_id;
-        } catch (e) {
-          errors.push(
-            file.name +
-              " — " +
-              (e instanceof Error ? e.message : "Yüklenemedi."),
-          );
+      let next = 0;
+      const saved: string[] = [];
+      let processing = false;
+      const progress = files.map(() => 0);
+      const showProgress = () => {
+        const total = progress.reduce((sum, value) => sum + value, 0);
+        const done = saved.filter(Boolean).length;
+        setNotice(
+          files.length === 1
+            ? files[0].name + (progress[0] >= 95 ? " işleniyor…" : " %" + progress[0])
+            : done + "/" + files.length + " kaydedildi · %" + Math.floor(total / files.length),
+        );
+      };
+      const sendNext = async () => {
+        while (next < files.length) {
+          const i = next++;
+          const file = files[i];
+          try {
+            const result = await uploadFile(file, {
+              projectId: target,
+              onProgress: (event) => {
+                progress[i] = Math.min(99, event.progress);
+                showProgress();
+              },
+            });
+            processing ||= !!result.processing;
+            saved[i] = result.file_id;
+            progress[i] = 100;
+            showProgress();
+          } catch (e) {
+            errors.push(file.name + " — " + (e instanceof Error ? e.message : "Yüklenemedi."));
+          }
         }
-      }
+      };
+      showProgress();
+      await Promise.all([sendNext(), sendNext()]);
+      last = saved.filter(Boolean).pop() ?? "";
       await refresh();
       setSelected(last);
       setNotice(
         errors.length
           ? errors.join(" · ")
+          : processing ? "Dosya kaydedildi. 3B önizleme arka planda hazırlanıyor."
           : files.length +
               " dosya kaydedildi · " +
               (byId.get(target)?.name ?? "Diskim"),
@@ -1649,6 +1723,12 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
           </aside>
         )}
       </div>
+      {convertRows && (
+        <BatchConvert
+          rows={convertRows}
+          close={() => convertFiles(undefined)}
+        />
+      )}
       {organize && (
         <OrganizeDialog
           rows={organize}
@@ -1689,6 +1769,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
       {batch && <BatchShare files={batch} close={() => setBatch(undefined)} />}
       {sharing && (
         <DriveShare
+          model={sharing.model}
           id={sharing.id}
           name={sharing.name}
           close={() => share(undefined)}
@@ -1696,6 +1777,9 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
       )}
       <footer className="flex flex-wrap items-center gap-3 border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
         <span>{visible.length} öğe</span>
+        <Link href="/projects/profile" className="text-blue-700 underline">
+          Profil ve portföy
+        </Link>
         <Link className="text-blue-700 underline" href="/araclar">
           Yüklemeden aç
         </Link>

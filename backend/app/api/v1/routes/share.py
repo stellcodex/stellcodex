@@ -1,6 +1,12 @@
 from __future__ import annotations
 
 import secrets
+import bcrypt
+import hmac
+import time
+from sqlalchemy import text
+from fastapi import Response
+from app.models.audit import AuditEvent
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
@@ -91,7 +97,7 @@ def _share_event_data(token: str, share: Share, request: Request | None, extra: 
         "share_token": _token_fingerprint(token),
         "permission": share.permission,
         "client_ip": _client_ip(request),
-        "path": request.url.path if request is not None else None,
+        "path": "share",
         "user_agent": request.headers.get("user-agent") if request is not None else None,
     }
     if extra:
@@ -165,6 +171,7 @@ def _create_share_for_file(
     expires_in_seconds: int,
     db: Session,
     principal: Principal,
+    password: str | None = None,
 ) -> ShareCreateOut:
     f = _get_file_by_identifier(db, file_id)
     if not f:
@@ -175,7 +182,30 @@ def _create_share_for_file(
     if f.status != "ready":
         raise HTTPException(status_code=409, detail="File not ready")
 
+    if f.bucket == "postgres-cad-v1":
+        from app.services import cad_objects, packed_step, drive
+        from app.services.scan import safe_upload
+        meta = f.meta or {}
+        if meta.get("drive_bin") or meta.get("project_id") in drive.hidden_folders(db, str(f.owner_user_id)):
+            raise HTTPException(404, "File not found")
+        original = cad_objects.read(db, f.file_id, f.object_key)
+        if not safe_upload(f.original_filename, original):
+            raise HTTPException(422, "Dosya güvenlik kontrolünden geçemedi.")
+        if meta.get("step_gzip"):
+            try:
+                packed_step.inspect_step(original)
+            except ValueError:
+                raise HTTPException(422, "STEP güvenlik kontrolünden geçemedi.")
+    if permission == "once" and f.bucket != "postgres-cad-v1":
+        raise HTTPException(422, "Bu dosya için tek indirme desteklenmiyor.")
     token = _new_share_token()
+    if password is not None:
+        if not 8 <= len(password) or len(password.encode()) > 72 or not password.strip():
+            raise HTTPException(422, "Geçersiz parola")
+        token = "p_" + token
+        db.execute(text("""CREATE TABLE IF NOT EXISTS sc_link_guard (
+            share_id uuid PRIMARY KEY REFERENCES shares(id) ON DELETE CASCADE,
+            digest text NOT NULL, failures int NOT NULL DEFAULT 0, window_start timestamptz DEFAULT now())"""))
     expires_at = _now() + timedelta(seconds=expires_in_seconds)
     share = Share(
         file_id=f.file_id,
@@ -185,6 +215,10 @@ def _create_share_for_file(
         expires_at=expires_at,
     )
     db.add(share)
+    if password is not None:
+        db.flush()
+        db.execute(text("INSERT INTO sc_link_guard(share_id,digest) VALUES (:s,:d)"),
+                   {"s":share.id,"d":bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()})
     log_event(
         db,
         "share.created",
@@ -202,8 +236,9 @@ def _create_share_for_file(
 
 
 class ShareCreateIn(BaseModel):
+    password: str | None = None
     file_id: str | None = None
-    permission: str = Field(default="view", pattern="^(view|comment|download)$")
+    permission: str = Field(default="view", pattern="^(view|comment|download|once)$")
     expires_in_seconds: int = Field(default=7 * 24 * 60 * 60, ge=60, le=30 * 24 * 60 * 60)
 
 
@@ -235,16 +270,16 @@ class ShareResolveOut(BaseModel):
 def _serialize_share_resolve(token: str, share: Share, f: UploadFileModel) -> ShareResolveOut:
     gltf_url = None
     original_url = None
-    if f.gltf_key:
+    if f.gltf_key and share.permission != "once":
         gltf_url = f"/api/v1/share/{token}/gltf"
-    else:
+    elif share.permission in ("download", "once"):
         original_url = f"/api/v1/share/{token}/content"
 
     return ShareResolveOut(
         status=f.status,
         permission=share.permission,
-        can_view=True,
-        can_download=share.permission == "download",
+        can_view=share.permission != "once",
+        can_download=share.permission in ("download", "once"),
         expires_at=_as_utc(share.expires_at),
         content_type=f.content_type,
         original_filename=f.original_filename,
@@ -273,6 +308,8 @@ def _resolve_active_share(
             _audit_share_event(db, "share.access_denied", share, token, request, extra={"reason": "expired"})
         raise HTTPException(status_code=status.HTTP_410_GONE, detail="Share expired")
 
+    if token.startswith("p_") and not _granted(request, share):
+        raise HTTPException(423, "Parola gerekli")
     f: UploadFileModel | None = db.query(UploadFileModel).filter(UploadFileModel.file_id == share.file_id).first()
     if not f:
         if request is not None:
@@ -294,6 +331,7 @@ def _resolve_active_share(
     return share, f
 
 
+@router.post("/shares/locked", response_model=ShareCreateOut)
 @router.post("/shares", response_model=ShareCreateOut)
 def create_share(
     data: ShareCreateIn,
@@ -305,6 +343,7 @@ def create_share(
         raise HTTPException(status_code=400, detail="file_id is required")
     return _create_share_for_file(
         effective_file_id,
+        password=data.password,
         permission=data.permission,
         expires_in_seconds=data.expires_in_seconds,
         db=db,
@@ -321,6 +360,7 @@ def create_share_legacy(
 ):
     return _create_share_for_file(
         file_id,
+        password=data.password,
         permission=data.permission,
         expires_in_seconds=data.expires_in_seconds,
         db=db,
@@ -422,16 +462,27 @@ def resolve_share_short_alias(token: str, request: Request, db: Session = Depend
 def share_content(token: str, request: Request, db: Session = Depends(get_db)):
     _share, f = _resolve_active_share(db, token, request=request, audit_event="share.content_accessed")
 
+    if _share.permission not in ("download", "once"):
+        raise HTTPException(403, "Download not allowed")
     if f.bucket == "postgres-cad-v1":
         from urllib.parse import quote
         from fastapi.responses import Response
         from app.services import cad_objects, packed_step
-        if _share.permission != "download":
-            raise HTTPException(403, "Download not allowed")
+
         headers = {"Content-Disposition": "attachment; filename*=UTF-8''" + quote(f.original_filename, safe=""),
                    "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
         raw = cad_objects.read(db, f.file_id, f.object_key)
-        if (f.meta or {}).get("step_gzip"):
+        packed = (f.meta or {}).get("step_gzip")
+        if _share.permission == "once":
+            now = _now().replace(tzinfo=None)
+            claimed = db.query(Share).filter(
+                Share.id == _share.id, Share.revoked_at.is_(None), Share.expires_at > now
+            ).update({Share.revoked_at: now}, synchronize_session=False)
+            if not claimed:
+                db.rollback()
+                raise HTTPException(403, "Link unavailable")
+            db.commit()
+        if packed:
             return StreamingResponse(packed_step.unpack(raw), media_type="application/octet-stream", headers=headers)
         return Response(raw, media_type="application/octet-stream", headers=headers)
     s3 = get_s3_client(settings)
@@ -443,7 +494,7 @@ def share_content(token: str, request: Request, db: Session = Depends(get_db)):
 @router.get("/share/{token}/gltf")
 def share_gltf(token: str, request: Request, db: Session = Depends(get_db)):
     _share, f = _resolve_active_share(db, token, request=request, audit_event="share.gltf_accessed")
-    if not f.gltf_key:
+    if _share.permission == "once" or not f.gltf_key:
         raise HTTPException(status_code=404, detail="GLTF not found")
 
     if f.bucket == "postgres-cad-v1":
@@ -455,3 +506,59 @@ def share_gltf(token: str, request: Request, db: Session = Depends(get_db)):
     obj = s3.get_object(Bucket=f.bucket, Key=f.gltf_key)
     stream = obj["Body"].iter_chunks()
     return StreamingResponse(stream, media_type="model/gltf-binary")
+
+
+def _ticket(share, expiry):
+    payload = f"share-access:{share.id}:{expiry}".encode()
+    return hmac.digest(settings.JWT_SECRET.encode(), payload, "sha256").hex()
+
+
+def _granted(request, share):
+    if not request:
+        return False
+    value = request.cookies.get(f"sc_link_{share.id}", "")
+    expiry, _, signature = value.partition(".")
+    return (len(expiry) <= 12 and expiry.isascii() and expiry.isdigit() and int(expiry) > time.time()
+            and signature.isascii() and hmac.compare_digest(signature, _ticket(share, expiry)))
+
+
+class Unlock(BaseModel):
+    password: str
+
+
+@router.post("/share/{token}/unlock")
+def unlock(token: str, data: Unlock, request: Request, response: Response, db: Session=Depends(get_db)):
+    share = db.query(Share).filter(Share.token == token, Share.revoked_at.is_(None),
+                                   Share.expires_at > datetime.utcnow()).first()
+    if not share or not token.startswith("p_"):
+        raise HTTPException(404)
+    record = db.execute(text("""UPDATE sc_link_guard SET
+        failures=CASE WHEN window_start < now()-interval '5 minutes' THEN 1 ELSE failures+1 END,
+        window_start=CASE WHEN window_start < now()-interval '5 minutes' THEN now() ELSE window_start END
+        WHERE share_id=:id RETURNING digest,failures"""), {"id":share.id}).first()
+    if not record or record.failures > 8:
+        db.commit()
+        raise HTTPException(429)
+    secret = data.password.encode()
+    if len(secret)>72 or not bcrypt.checkpw(secret,record.digest.encode()):
+        _audit_share_event(db,"share.password_failed",share,token,request)
+        raise HTTPException(403)
+    db.execute(text("UPDATE sc_link_guard SET failures=0 WHERE share_id=:id"), {"id":share.id})
+    _audit_share_event(db,"share.unlocked",share,token,request)
+    expiry = str(int(time.time()) + 900)
+    response.set_cookie(f"sc_link_{share.id}", expiry+"."+_ticket(share,expiry), max_age=900,
+                        httponly=True, secure=True, samesite="lax",path="/api/v1")
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"ok":True}
+
+
+@router.get("/files/{file_id}/link-history")
+def link_history(file_id: str, response: Response, db: Session=Depends(get_db),
+                 principal: Principal=Depends(get_current_principal)):
+    f = _get_file_by_identifier(db, file_id)
+    if not f or principal.typ != "user" or str(f.owner_user_id)!=str(principal.user_id):
+        raise HTTPException(404)
+    response.headers["Cache-Control"] = "private, no-store"
+    events = db.query(AuditEvent).filter(AuditEvent.file_id==f.file_id,
+             AuditEvent.event_type.like("share.%")).order_by(AuditEvent.created_at.desc()).limit(50)
+    return [{"event":e.event_type,"at":_as_utc(e.created_at)} for e in events]

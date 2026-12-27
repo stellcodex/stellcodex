@@ -1,17 +1,21 @@
 from __future__ import annotations
 
+import os
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.ids import format_scx_file_id, normalize_scx_file_id
 from app.db.session import get_db
 from app.models.file import UploadFile as UploadFileModel
-from app.security.deps import Principal, get_current_principal
+from app.models.user import User
+from app.security.deps import Principal, get_current_principal, require_role, _get_request_token
+from app.services.auth_access import normalize_email, user_is_active
 from app.services.stell_ai_client import proxy_stell_ai
+from app.services.owner_chat_gateway import request_owner_chat
 from app.services.tenants import ensure_owner_tenant_id
 
 router = APIRouter(prefix="/stell-ai", tags=["stell-ai"])
@@ -104,6 +108,11 @@ class ChatIn(BaseModel):
     allow_tools: bool = False
     requested_tools: list[ChatToolIn] = Field(default_factory=list, max_length=8)
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class OwnerChatIn(BaseModel):
+    session_id: str | None = Field(default=None, max_length=64)
+    message: str = Field(min_length=1, max_length=8000)
 
 
 class ToolExecuteIn(BaseModel):
@@ -416,3 +425,83 @@ def tools_execute(
         },
         timeout=60,
     )
+
+
+def _require_platform_owner(db: Session, principal: Principal) -> None:
+    owner = normalize_email(os.getenv("STELLCODEX_PLATFORM_OWNER_EMAIL"))
+    if not owner or principal.typ != "user" or principal.role != "admin":
+        raise HTTPException(status_code=403, detail="Owner access required")
+    try:
+        user = db.get(User, UUID(str(principal.user_id)))
+    except (ValueError, TypeError):
+        user = None
+    if (not user or not user_is_active(user) or user.role != "admin"
+            or user.auth_provider != "google" or normalize_email(user.email) != owner):
+        raise HTTPException(status_code=403, detail="Owner access required")
+
+
+@router.post("/owner-chat")
+def owner_chat(
+    data: OwnerChatIn,
+    request: Request,
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(require_role("admin")),
+):
+    _require_platform_owner(db, principal)
+    message = data.message.strip()
+    if not message:
+        raise HTTPException(status_code=422, detail="Message is required")
+    # Never let chat input enable tools or act as an approval.
+    payload = _tenant_payload(db, principal, payload={
+        "message": message, "session_id": data.session_id,
+        "allow_tools": False, "requested_tools": [],
+    })
+    try:
+        result = request_owner_chat(_get_request_token(request), payload)
+    except HTTPException as exc:
+        raise HTTPException(status_code=503, detail="Stell AI conversation engine unavailable") from exc
+    if not isinstance(result, dict):
+        raise HTTPException(status_code=503, detail="Stell AI returned an invalid response")
+    reply = next((result.get(key) for key in ("reply", "answer", "response")
+                  if isinstance(result.get(key), str) and result[key].strip()), None)
+    session_id = result.get("session_id")
+    if not reply or not isinstance(session_id, str) or not session_id.strip() or len(session_id) > 64:
+        raise HTTPException(status_code=503, detail="Stell AI returned no verified conversation response")
+    return {"reply": reply, "session_id": session_id}
+
+
+class StudioCommand(BaseModel):
+    files: dict[str, str] = Field(max_length=100)
+    command: str = Field(min_length=1, max_length=4096)
+
+
+@router.post("/studio/run")
+def studio_run(
+    data: StudioCommand,
+    request: Request,
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(require_role("admin")),
+):
+    import requests
+
+    _require_platform_owner(db, principal)
+    if request.headers.get("sec-fetch-site") == "cross-site":
+        raise HTTPException(403)
+    url = os.getenv("STUDIO_RUNNER_URL", "")
+    token = os.getenv("STUDIO_TOKEN", "")
+    if not url.startswith(("https://", "http://127.0.0.1:")) or len(token) < 32:
+        raise HTTPException(503, "Studio runner unavailable")
+    for name in data.files:
+        if len(name) > 512 or "\x00" in name or set(name.split("/")) & {"", ".", ".."}:
+            raise HTTPException(422, "Invalid path")
+    body = data.model_dump_json().encode()
+    if len(body) > 4000000:
+        raise HTTPException(413)
+    try:
+        response = requests.post(url, data=body, timeout=(3, 22), allow_redirects=False,
+                                 headers={"Authorization": "Bearer " + token})
+        if response.status_code == 200:
+            return response.json()
+    except requests.RequestException:
+        pass
+    raise HTTPException(502, "Studio runner failed")

@@ -43,3 +43,7 @@ Support surfaces:
 
 No hidden surface is allowed.
 Experimental routes may exist in code, but they are not product authority until they are named here.
+
+## Owner dashboard (review candidate)
+
+The verified active Google admin matching the server-only STELLCODEX_PLATFORM_OWNER_EMAIL opens the dedicated owner control center on /dashboard. /admin redirects that owner to /dashboard; existing admin detail routes and normal member Diskim remain intact. The dashboard contains ten product-owner areas and uses existing admin APIs. The owner chat gateway sends allow_tools=false to the canonical STELL.AI chat runtime. Unconnected model and provider telemetry are shown unavailable; releases, costs, IDE, and infrastructure actions are not fabricated. This is not an active product contract until acceptance and deployment are verified.

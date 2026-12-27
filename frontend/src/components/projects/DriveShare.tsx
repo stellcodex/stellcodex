@@ -1,16 +1,32 @@
+import { apiJson } from "@/lib/api/fetch";
 import { QRCodeCanvas } from "qrcode.react";
 import * as React from "react";
 import { useShares } from "@/lib/hooks/useShares";
 export function DriveShare({
   id,
+  model,
   name,
   close,
 }: {
   id: string;
+  model?: boolean;
   name: string;
   close: () => void;
 }) {
   const { shares, create, revoke, error, loading } = useShares(id);
+  const [pass, enter] = React.useState("");
+  const [events, history] = React.useState<{ event: string; at: string }[]>();
+  const titles: Record<string, string> = {
+    "share.resolved": "Bağlantı açıldı",
+    "share.created": "Oluşturuldu",
+    "share.revoked": "İptal edildi",
+    "share.content_accessed": "İçerik isteği",
+    "share.gltf_accessed": "3D isteği",
+    "share.password_failed": "Hatalı parola",
+    "share.unlocked": "Parola doğrulandı",
+    "share.access_denied": "Erişim reddedildi",
+  };
+  const [permission, mode] = React.useState("download");
   const [hours, choose] = React.useState(24),
     [message, set] = React.useState(""),
     [busy, lock] = React.useState(false);
@@ -20,7 +36,7 @@ export function DriveShare({
     try {
       await fn();
     } catch {
-      set("İşlem yapılamadı. Bağlantıyı elle kopyalayabilirsiniz.");
+      set("İşlem tamamlanamadı. Tekrar deneyin.");
     } finally {
       lock(false);
     }
@@ -36,7 +52,62 @@ export function DriveShare({
           <strong className="truncate">{name}</strong>
           <button onClick={close}>Kapat</button>
         </div>
-        <p>Bağlantıya sahip herkes süre dolana kadar dosyayı indirebilir.</p>
+        <select
+          aria-label="Paylaşım izni"
+          value={permission}
+          disabled={busy}
+          onChange={(e) => mode(e.target.value)}
+        >
+          <option value="download">Önizleme ve indirme</option>
+          <option value="once">Tek indirme</option>
+          {model && <option value="view">Yalnızca 3D önizleme</option>}
+        </select>
+        <p>
+          {permission === "once"
+            ? "İlk indirme başlatıldığında bağlantı kapanır. Kesilen indirme için yeni bağlantı gerekir."
+            : permission === "view"
+              ? "Özgün dosya indirilemez. Görüntülenen 3D verisi kopyalanabilir."
+              : "Bağlantıya sahip herkes süre dolana kadar dosyayı indirebilir."}
+        </p>
+        <input
+          className="rounded border px-3"
+          type="password"
+          aria-label="Bağlantı parolası"
+          autoComplete="new-password"
+          placeholder="İsteğe bağlı parola · en az 8 karakter"
+          value={pass}
+          onChange={(e) => enter(e.target.value)}
+        />
+        {pass && (
+          <small>
+            Parolayı ayrı iletin. En az 8 karakter ve en fazla 72 bayt.
+          </small>
+        )}
+        <button
+          onClick={() =>
+            action(async () =>
+              history(
+                await apiJson(
+                  "/files/" + encodeURIComponent(id) + "/link-history",
+                  { cache: "no-store" },
+                ),
+              ),
+            )
+          }
+        >
+          Erişim geçmişi
+        </button>
+        {events && (
+          <div className="max-h-40 overflow-auto text-xs">
+            Dosyanın son 50 paylaşım olayı
+            {events.map((e, i) => (
+              <p key={i}>
+                {new Date(e.at).toLocaleString("tr")} ·{" "}
+                {titles[e.event] || e.event}
+              </p>
+            ))}
+          </div>
+        )}
         <div className="flex flex-wrap gap-3">
           <select
             aria-label="Geçerlilik"
@@ -51,8 +122,19 @@ export function DriveShare({
           </select>
           <button
             className="rounded-lg bg-blue-700 p-3 text-white"
-            disabled={loading || busy}
-            onClick={() => action(() => create(id, "download", hours * 3600))}
+            disabled={
+              loading ||
+              busy ||
+              (!!pass &&
+                (!pass.trim() ||
+                  [...pass].length < 8 ||
+                  new TextEncoder().encode(pass).length > 72))
+            }
+            onClick={() =>
+              action(() =>
+                create(id, permission, hours * 3600, pass || undefined),
+              )
+            }
           >
             Bağlantı oluştur
           </button>
@@ -61,15 +143,21 @@ export function DriveShare({
           .filter((s) => s.status === "active")
           .map((s) => {
             const link =
-              s.permission === "download"
+              s.permission === "download" && !s.token.startsWith("p_")
                 ? location.origin + "/api/v1/share/" + s.token + "/content"
                 : s.publicUrl;
             return (
               <div key={s.shareId} className="grid min-w-0 gap-2 border-t pt-3">
                 <span>
+                  {s.permission === "once"
+                    ? "Tek indirme"
+                    : s.permission === "download"
+                      ? "İndirme"
+                      : "Önizleme"}{" "}
+                  · {s.token.startsWith("p_") ? "Parolalı · " : ""}
                   {new Date(s.expiresAt).toLocaleString("tr")} tarihine kadar
                 </span>
-                {s.permission === "download" && (
+                {
                   <details className="rounded-lg border bg-slate-50 p-3">
                     <summary className="cursor-pointer">
                       QR kod ile paylaş
@@ -103,7 +191,7 @@ export function DriveShare({
                       </button>
                     </div>
                   </details>
-                )}
+                }
                 {s.permission === "download" && (
                   <div className="flex flex-wrap justify-between gap-2 text-blue-700">
                     <a target="_blank" rel="noreferrer" href={s.publicUrl}>
@@ -147,7 +235,9 @@ export function DriveShare({
                       })
                     }
                   >
-                    İndirme linkini kopyala
+                    {s.permission === "download" && !s.token.startsWith("p_")
+                      ? "İndirme linkini kopyala"
+                      : "Bağlantıyı kopyala"}
                   </button>
                   <button
                     disabled={busy}
