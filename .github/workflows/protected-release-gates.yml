@@ -95,6 +95,9 @@ jobs:
           node scripts/test-chat-archive.cjs
           node scripts/test-service-accounts.cjs
 
+      - name: Test vault storage protection (isolated)
+        run: node scripts/test-vault-status.cjs
+
       - name: Build frontend
         run: npm run build
 
