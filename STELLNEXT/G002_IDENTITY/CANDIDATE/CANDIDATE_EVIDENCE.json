@@ -1,0 +1,1382 @@
+{
+  "goal": "G-002",
+  "historical_evidence_sha256": {
+    "ACCEPTANCE.json": "f90149d959a2941c4ccc006198708fd3c00baa9d73f3527d21a9b5a330279d81",
+    "HARDENING/HARDENING_EVIDENCE.json": "f58fa2f5c3665a1480c9b1af2f9b098eed6aa1fc299915c3763dd28159adc242",
+    "RESIDUAL/EXTERNAL_EVIDENCE.json": "227a4af976247d06a06d57122ec659d88404f87f977f2bf945cec6e865346573",
+    "RESIDUAL/KERNEL_EVIDENCE.json": "12644631f032ec35d2a0bb01f1d087cd730e3fc55311fd3e1e516da2f7d56fac"
+  },
+  "provenance": {
+    "cleanup_commit": "ec7c906d3df142c361882a442256f66e285c4476",
+    "evidence_source": "GitHub Actions job log structured records",
+    "job_id": 161205395991,
+    "source_commit": "59bfcf2416deae2cd1c181d1983d1ab80f8a62c8",
+    "source_tree": "043f62e2687472710b354e42b95e9711b89bbd5f",
+    "test_branch": "docs/stellnext-g002-candidate-probe",
+    "workflow_never_merged": true,
+    "workflow_run_id": 52133428973
+  },
+  "result": {
+    "artifacts": {
+      "lock": "3854f1d55142d33aeee0397e5b1a63b19eaff4623c690583a83dd069d60e801e",
+      "sbom": "b565cf175ba026aed37c666b012973fde6582532c9d6770b810a035bff014ab1"
+    },
+    "baseline": {
+      "error": {},
+      "metrics": {
+        "blocked_non_loopback_attempts": 1,
+        "budget_currency_usd": 0,
+        "cloud_changes": 0,
+        "compute_resources_created": 0,
+        "cross_tenant_attempts": 100,
+        "cross_tenant_denied": 100,
+        "cross_tenant_status_counts": {
+          "404": 100
+        },
+        "external_paid_api_calls": 0,
+        "loopback_connect_calls": 9,
+        "max_file_bytes": 1048576,
+        "unauthorized_access": 0
+      },
+      "passed": 40,
+      "progress": {},
+      "report_sha256": "b6be4a65259cb74299f53a8a8dec88b81c36807fd57c8b03f608f49684011a53",
+      "returncode": 0,
+      "same_test_manifest": true,
+      "status": "PASS",
+      "test_count": 40,
+      "tests": [
+        {
+          "criterion": "C03",
+          "details": "guard rejected before socket connect",
+          "result": "PASS",
+          "test": "non_loopback_egress_blocked"
+        },
+        {
+          "criterion": "C01",
+          "details": "local IdP, separate OAuth clients",
+          "result": "PASS",
+          "test": "discovery"
+        },
+        {
+          "criterion": "C03",
+          "details": "wrong second factor rejected",
+          "result": "PASS",
+          "test": "mfa_wrong_code"
+        },
+        {
+          "criterion": "C03",
+          "details": "correct OTP alone is insufficient",
+          "result": "PASS",
+          "test": "mfa_wrong_password"
+        },
+        {
+          "criterion": "C03",
+          "details": "password + TOTP; HttpOnly local cookie",
+          "result": "PASS",
+          "test": "mfa_valid_login"
+        },
+        {
+          "criterion": "C03",
+          "details": "same TOTP counter rejected",
+          "result": "PASS",
+          "test": "mfa_replay_rejected"
+        },
+        {
+          "criterion": "C01",
+          "details": "nonregistered redirect rejected",
+          "result": "PASS",
+          "test": "redirect_allowlist"
+        },
+        {
+          "criterion": "C01",
+          "details": "wrong verifier rejected",
+          "result": "PASS",
+          "test": "pkce_wrong_verifier"
+        },
+        {
+          "criterion": "C01",
+          "details": "one-time code",
+          "result": "PASS",
+          "test": "authorization_code_replay"
+        },
+        {
+          "criterion": "C01",
+          "details": "client rejects mismatched nonce",
+          "result": "PASS",
+          "test": "id_nonce_validation"
+        },
+        {
+          "criterion": "C01",
+          "details": "CAD and Doc distinct aud/client using same IdP cookie",
+          "result": "PASS",
+          "test": "sso_two_apps_one_login"
+        },
+        {
+          "criterion": "C01",
+          "details": "same user, independent device sessions",
+          "result": "PASS",
+          "test": "two_device_sessions"
+        },
+        {
+          "criterion": "C02",
+          "details": "ID token cannot access API",
+          "result": "PASS",
+          "test": "id_token_not_access"
+        },
+        {
+          "criterion": "C02",
+          "details": "signature tampering rejected",
+          "result": "PASS",
+          "test": "tampered_jwt"
+        },
+        {
+          "criterion": "C02",
+          "details": "validly signed but invalid claims rejected",
+          "result": "PASS",
+          "test": "jwt_wrong_issuer"
+        },
+        {
+          "criterion": "C02",
+          "details": "validly signed but invalid claims rejected",
+          "result": "PASS",
+          "test": "jwt_wrong_audience"
+        },
+        {
+          "criterion": "C02",
+          "details": "validly signed but invalid claims rejected",
+          "result": "PASS",
+          "test": "jwt_expired"
+        },
+        {
+          "criterion": "C02",
+          "details": "foreign Origin denied",
+          "result": "PASS",
+          "test": "foreign_origin"
+        },
+        {
+          "criterion": "C01",
+          "details": "other registered client cannot exchange this refresh token",
+          "result": "PASS",
+          "test": "refresh_client_binding"
+        },
+        {
+          "criterion": "C01",
+          "details": "new refresh/access token accepted",
+          "result": "PASS",
+          "test": "refresh_rotation"
+        },
+        {
+          "criterion": "C01",
+          "details": "old refresh replay revokes its session family",
+          "result": "PASS",
+          "test": "refresh_replay_family_revoked"
+        },
+        {
+          "criterion": "C01",
+          "details": "one rotation, replay revokes family; concurrent requests cannot duplicate valid session",
+          "result": "PASS",
+          "test": "refresh_concurrent_reuse"
+        },
+        {
+          "criterion": "C01",
+          "details": "device B revoked; device A continues",
+          "result": "PASS",
+          "test": "device_revocation"
+        },
+        {
+          "criterion": "C02",
+          "details": "byte-exact encrypted storage roundtrip",
+          "result": "PASS",
+          "test": "encrypted_download_roundtrip"
+        },
+        {
+          "criterion": "C02",
+          "details": "viewer read-only",
+          "result": "PASS",
+          "test": "rbac_viewer"
+        },
+        {
+          "criterion": "C02",
+          "details": "EICAR fixture quarantined, no download/list leak",
+          "result": "PASS",
+          "test": "quarantine_download_denied"
+        },
+        {
+          "criterion": "C02",
+          "details": "path traversal and size rejected; archive and unsupported PDF quarantined",
+          "result": "PASS",
+          "test": "file_guard"
+        },
+        {
+          "criterion": "C02",
+          "details": "100 denied / 100, no file or session side effects",
+          "result": "PASS",
+          "test": "cross_tenant_100_real_http"
+        },
+        {
+          "criterion": "C02",
+          "details": "AES-256-GCM, wrapped per-file DEK",
+          "result": "PASS",
+          "test": "ciphertext_not_plaintext"
+        },
+        {
+          "criterion": "C02",
+          "details": "authentication tag fails closed",
+          "result": "PASS",
+          "test": "aead_tamper_rejected"
+        },
+        {
+          "criterion": "C02",
+          "details": "old and new key versions decrypt",
+          "result": "PASS",
+          "test": "key_rotation_old_and_new"
+        },
+        {
+          "criterion": "C02",
+          "details": "authenticated recovery rejects invalid input",
+          "result": "PASS",
+          "test": "recovery_wrong_key"
+        },
+        {
+          "criterion": "C02",
+          "details": "authenticated recovery rejects invalid input",
+          "result": "PASS",
+          "test": "recovery_tampered_bundle"
+        },
+        {
+          "criterion": "C03",
+          "details": "new ephemeral issuer/signing key; prior JWT rejected",
+          "result": "PASS",
+          "test": "old_signer_token_rejected"
+        },
+        {
+          "criterion": "C01",
+          "details": "restored old refresh family cannot mint tokens",
+          "result": "PASS",
+          "test": "restore_old_refresh_revoked"
+        },
+        {
+          "criterion": "C02",
+          "details": "encrypted snapshot restored to new service, both versions byte-exact",
+          "result": "PASS",
+          "test": "key_restore_real_http"
+        },
+        {
+          "criterion": "C03",
+          "details": "post-backup mutation absent; new instance healthy",
+          "result": "PASS",
+          "test": "rollback_snapshot"
+        },
+        {
+          "criterion": "C03",
+          "details": "synthetic credential assignment rejected without logging it",
+          "result": "PASS",
+          "test": "secret_detector_negative_fixture"
+        },
+        {
+          "criterion": "C03",
+          "details": "lab source + generated credential search; no matching secrets",
+          "result": "PASS",
+          "test": "targeted_secret_scan"
+        },
+        {
+          "criterion": "C03",
+          "details": "only loopback connects observed; one synthetic external attempt blocked before connection; no paid resource requested",
+          "result": "PASS",
+          "test": "zero_cloud_cost"
+        }
+      ]
+    },
+    "environment": "approved-disposable-candidate-runner",
+    "finished_at": "2026-12-27T15:54:59.215011+00:00",
+    "goal": "G-002",
+    "hardening": {
+      "error": {},
+      "metrics": {
+        "external_api_calls": 0,
+        "foreign_attempts": 100,
+        "foreign_denied": 100,
+        "http_status_counts": {
+          "200": 100,
+          "404": 100
+        },
+        "local_parallel_batch_seconds": 1.147,
+        "loopback_connect_calls": 14,
+        "new_paid_resources": 0,
+        "packages_in_inventory": 26,
+        "parallel_http_requests": 200,
+        "secret_findings": 0,
+        "secret_scan_files": 24,
+        "unauthorized_access": 0
+      },
+      "passed": 53,
+      "progress": {
+        "last_test": "no_new_cloud_resources",
+        "tests": [
+          {
+            "group": "TLS",
+            "result": "PASS",
+            "test": "untrusted_ca_refused"
+          },
+          {
+            "group": "TLS",
+            "result": "PASS",
+            "test": "tls_negotiated_version"
+          },
+          {
+            "group": "TLS",
+            "result": "PASS",
+            "test": "verified_local_https"
+          },
+          {
+            "group": "TLS",
+            "result": "PASS",
+            "test": "canonical_https_discovery"
+          },
+          {
+            "group": "TLS",
+            "result": "PASS",
+            "test": "foreign_origin_denied"
+          },
+          {
+            "group": "MFA",
+            "result": "PASS",
+            "test": "secure_mfa_cookie"
+          },
+          {
+            "group": "TLS",
+            "result": "PASS",
+            "test": "tls_oidc_two_clients"
+          },
+          {
+            "group": "TLS",
+            "result": "PASS",
+            "test": "tls_api_access"
+          },
+          {
+            "group": "MFA",
+            "result": "PASS",
+            "test": "other_tenant_login"
+          },
+          {
+            "group": "LOAD",
+            "result": "PASS",
+            "test": "tenant_file_created"
+          },
+          {
+            "group": "LOAD",
+            "result": "PASS",
+            "test": "100_foreign_100_valid_parallel"
+          },
+          {
+            "group": "MFA",
+            "result": "PASS",
+            "test": "recovery_wrong_code_denied"
+          },
+          {
+            "group": "MFA",
+            "result": "PASS",
+            "test": "recovery_wrong_password_denied"
+          },
+          {
+            "group": "MFA",
+            "result": "PASS",
+            "test": "recovery_new_otp_proof"
+          },
+          {
+            "group": "MFA",
+            "result": "PASS",
+            "test": "recovery_success"
+          },
+          {
+            "group": "MFA",
+            "result": "PASS",
+            "test": "recovery_code_one_time"
+          },
+          {
+            "group": "MFA",
+            "result": "PASS",
+            "test": "old_tokens_and_refresh_revoked"
+          },
+          {
+            "group": "MFA",
+            "result": "PASS",
+            "test": "other_tenant_session_preserved"
+          },
+          {
+            "group": "MFA",
+            "result": "PASS",
+            "test": "old_mfa_denied"
+          },
+          {
+            "group": "MFA",
+            "result": "PASS",
+            "test": "new_mfa_login"
+          },
+          {
+            "group": "MFA",
+            "result": "PASS",
+            "test": "new_session_after_recovery"
+          },
+          {
+            "group": "MFA",
+            "result": "PASS",
+            "test": "recovery_rate_limit"
+          },
+          {
+            "group": "FILES",
+            "result": "PASS",
+            "test": "os_socket_filter"
+          },
+          {
+            "group": "FILES",
+            "result": "PASS",
+            "test": "real_pdf_parser"
+          },
+          {
+            "group": "FILES",
+            "result": "PASS",
+            "test": "active_pdf_rejected"
+          },
+          {
+            "group": "FILES",
+            "result": "PASS",
+            "test": "corrupt_pdf_rejected"
+          },
+          {
+            "group": "FILES",
+            "result": "PASS",
+            "test": "real_dxf_parser"
+          },
+          {
+            "group": "FILES",
+            "result": "PASS",
+            "test": "corrupt_dxf_rejected"
+          },
+          {
+            "group": "FILES",
+            "result": "PASS",
+            "test": "scanner_unavailable_fail_closed"
+          },
+          {
+            "group": "FILES",
+            "result": "PASS",
+            "test": "scanner_exception_fail_closed"
+          },
+          {
+            "group": "FILES",
+            "result": "PASS",
+            "test": "scanner_infected_fail_closed"
+          },
+          {
+            "group": "FILES",
+            "result": "PASS",
+            "test": "parser_and_fixture_scanner_contract"
+          },
+          {
+            "group": "FILES",
+            "result": "PASS",
+            "test": "active_quarantine_contract"
+          },
+          {
+            "group": "FILES",
+            "result": "PASS",
+            "test": "size_and_path_limits"
+          },
+          {
+            "group": "FILES",
+            "result": "PASS",
+            "test": "actual_av_status_honest"
+          },
+          {
+            "group": "KEYS",
+            "result": "PASS",
+            "test": "encrypted_metadata_and_body"
+          },
+          {
+            "group": "KEYS",
+            "result": "PASS",
+            "test": "lookup_keys_are_independent"
+          },
+          {
+            "group": "KEYS",
+            "result": "PASS",
+            "test": "metadata_roundtrip"
+          },
+          {
+            "group": "KEYS",
+            "result": "PASS",
+            "test": "encrypted_cross_tenant_denied"
+          },
+          {
+            "group": "KEYS",
+            "result": "PASS",
+            "test": "backup_encrypted"
+          },
+          {
+            "group": "KEYS",
+            "result": "PASS",
+            "test": "restore_both_key_versions"
+          },
+          {
+            "group": "KEYS",
+            "result": "PASS",
+            "test": "rollback_post_snapshot_absent"
+          },
+          {
+            "group": "KEYS",
+            "result": "PASS",
+            "test": "wrong_recovery_key_refused"
+          },
+          {
+            "group": "KEYS",
+            "result": "PASS",
+            "test": "tampered_backup_refused"
+          },
+          {
+            "group": "KEYS",
+            "result": "PASS",
+            "test": "audit_redacted"
+          },
+          {
+            "group": "SCA",
+            "result": "PASS",
+            "test": "dependency_graph_complete"
+          },
+          {
+            "group": "SCA",
+            "result": "PASS",
+            "test": "sbom_inventory_matches_lock"
+          },
+          {
+            "group": "SCA",
+            "result": "PASS",
+            "test": "no_advisory_feed_is_unknown"
+          },
+          {
+            "group": "SCA",
+            "result": "PASS",
+            "test": "high_severity_policy_fails"
+          },
+          {
+            "group": "SCA",
+            "result": "PASS",
+            "test": "unverified_advisories_never_pass"
+          },
+          {
+            "group": "SCA",
+            "result": "PASS",
+            "test": "synthetic_secret_detection"
+          },
+          {
+            "group": "SCA",
+            "result": "PASS",
+            "test": "lab_scoped_secret_scan"
+          },
+          {
+            "group": "BOUNDARY",
+            "result": "PASS",
+            "test": "no_new_cloud_resources"
+          }
+        ]
+      },
+      "report_sha256": "1117a5a57eb8093f15d23a52dcdc45fe6ed96d718966d7401f36d2dbbd81962f",
+      "returncode": 0,
+      "same_test_manifest": true,
+      "status": "PASS",
+      "test_count": 53,
+      "tests": [
+        {
+          "group": "TLS",
+          "result": "PASS",
+          "test": "untrusted_ca_refused"
+        },
+        {
+          "group": "TLS",
+          "result": "PASS",
+          "test": "tls_negotiated_version"
+        },
+        {
+          "group": "TLS",
+          "result": "PASS",
+          "test": "verified_local_https"
+        },
+        {
+          "group": "TLS",
+          "result": "PASS",
+          "test": "canonical_https_discovery"
+        },
+        {
+          "group": "TLS",
+          "result": "PASS",
+          "test": "foreign_origin_denied"
+        },
+        {
+          "group": "MFA",
+          "result": "PASS",
+          "test": "secure_mfa_cookie"
+        },
+        {
+          "group": "TLS",
+          "result": "PASS",
+          "test": "tls_oidc_two_clients"
+        },
+        {
+          "group": "TLS",
+          "result": "PASS",
+          "test": "tls_api_access"
+        },
+        {
+          "group": "MFA",
+          "result": "PASS",
+          "test": "other_tenant_login"
+        },
+        {
+          "group": "LOAD",
+          "result": "PASS",
+          "test": "tenant_file_created"
+        },
+        {
+          "group": "LOAD",
+          "result": "PASS",
+          "test": "100_foreign_100_valid_parallel"
+        },
+        {
+          "group": "MFA",
+          "result": "PASS",
+          "test": "recovery_wrong_code_denied"
+        },
+        {
+          "group": "MFA",
+          "result": "PASS",
+          "test": "recovery_wrong_password_denied"
+        },
+        {
+          "group": "MFA",
+          "result": "PASS",
+          "test": "recovery_new_otp_proof"
+        },
+        {
+          "group": "MFA",
+          "result": "PASS",
+          "test": "recovery_success"
+        },
+        {
+          "group": "MFA",
+          "result": "PASS",
+          "test": "recovery_code_one_time"
+        },
+        {
+          "group": "MFA",
+          "result": "PASS",
+          "test": "old_tokens_and_refresh_revoked"
+        },
+        {
+          "group": "MFA",
+          "result": "PASS",
+          "test": "other_tenant_session_preserved"
+        },
+        {
+          "group": "MFA",
+          "result": "PASS",
+          "test": "old_mfa_denied"
+        },
+        {
+          "group": "MFA",
+          "result": "PASS",
+          "test": "new_mfa_login"
+        },
+        {
+          "group": "MFA",
+          "result": "PASS",
+          "test": "new_session_after_recovery"
+        },
+        {
+          "group": "MFA",
+          "result": "PASS",
+          "test": "recovery_rate_limit"
+        },
+        {
+          "group": "FILES",
+          "result": "PASS",
+          "test": "os_socket_filter"
+        },
+        {
+          "group": "FILES",
+          "result": "PASS",
+          "test": "real_pdf_parser"
+        },
+        {
+          "group": "FILES",
+          "result": "PASS",
+          "test": "active_pdf_rejected"
+        },
+        {
+          "group": "FILES",
+          "result": "PASS",
+          "test": "corrupt_pdf_rejected"
+        },
+        {
+          "group": "FILES",
+          "result": "PASS",
+          "test": "real_dxf_parser"
+        },
+        {
+          "group": "FILES",
+          "result": "PASS",
+          "test": "corrupt_dxf_rejected"
+        },
+        {
+          "group": "FILES",
+          "result": "PASS",
+          "test": "scanner_unavailable_fail_closed"
+        },
+        {
+          "group": "FILES",
+          "result": "PASS",
+          "test": "scanner_exception_fail_closed"
+        },
+        {
+          "group": "FILES",
+          "result": "PASS",
+          "test": "scanner_infected_fail_closed"
+        },
+        {
+          "group": "FILES",
+          "result": "PASS",
+          "test": "parser_and_fixture_scanner_contract"
+        },
+        {
+          "group": "FILES",
+          "result": "PASS",
+          "test": "active_quarantine_contract"
+        },
+        {
+          "group": "FILES",
+          "result": "PASS",
+          "test": "size_and_path_limits"
+        },
+        {
+          "group": "FILES",
+          "result": "PASS",
+          "test": "actual_av_status_honest"
+        },
+        {
+          "group": "KEYS",
+          "result": "PASS",
+          "test": "encrypted_metadata_and_body"
+        },
+        {
+          "group": "KEYS",
+          "result": "PASS",
+          "test": "lookup_keys_are_independent"
+        },
+        {
+          "group": "KEYS",
+          "result": "PASS",
+          "test": "metadata_roundtrip"
+        },
+        {
+          "group": "KEYS",
+          "result": "PASS",
+          "test": "encrypted_cross_tenant_denied"
+        },
+        {
+          "group": "KEYS",
+          "result": "PASS",
+          "test": "backup_encrypted"
+        },
+        {
+          "group": "KEYS",
+          "result": "PASS",
+          "test": "restore_both_key_versions"
+        },
+        {
+          "group": "KEYS",
+          "result": "PASS",
+          "test": "rollback_post_snapshot_absent"
+        },
+        {
+          "group": "KEYS",
+          "result": "PASS",
+          "test": "wrong_recovery_key_refused"
+        },
+        {
+          "group": "KEYS",
+          "result": "PASS",
+          "test": "tampered_backup_refused"
+        },
+        {
+          "group": "KEYS",
+          "result": "PASS",
+          "test": "audit_redacted"
+        },
+        {
+          "group": "SCA",
+          "result": "PASS",
+          "test": "dependency_graph_complete"
+        },
+        {
+          "group": "SCA",
+          "result": "PASS",
+          "test": "sbom_inventory_matches_lock"
+        },
+        {
+          "group": "SCA",
+          "result": "PASS",
+          "test": "no_advisory_feed_is_unknown"
+        },
+        {
+          "group": "SCA",
+          "result": "PASS",
+          "test": "high_severity_policy_fails"
+        },
+        {
+          "group": "SCA",
+          "result": "PASS",
+          "test": "unverified_advisories_never_pass"
+        },
+        {
+          "group": "SCA",
+          "result": "PASS",
+          "test": "synthetic_secret_detection"
+        },
+        {
+          "group": "SCA",
+          "result": "PASS",
+          "test": "lab_scoped_secret_scan"
+        },
+        {
+          "group": "BOUNDARY",
+          "result": "PASS",
+          "test": "no_new_cloud_resources"
+        }
+      ]
+    },
+    "installed_candidates": true,
+    "kernel": {
+      "error": {},
+      "metrics": {
+        "external_api_calls": 0,
+        "https_requests": 4,
+        "kernel_probes_per_process": 11,
+        "new_paid_resources": 0,
+        "probe_processes": 4
+      },
+      "passed": 13,
+      "progress": {},
+      "report_sha256": "bb3059edb08547cd472b4b67f3b2086e34fde21951ae6840f7d40736dd6cd169",
+      "returncode": 0,
+      "same_test_manifest": true,
+      "status": "PASS",
+      "test_count": 13,
+      "tests": [
+        {
+          "result": "PASS",
+          "test": "pdf_real_parse"
+        },
+        {
+          "result": "PASS",
+          "test": "pdf_all_kernel_probes"
+        },
+        {
+          "result": "PASS",
+          "test": "dxf_real_parse"
+        },
+        {
+          "result": "PASS",
+          "test": "dxf_all_kernel_probes"
+        },
+        {
+          "result": "PASS",
+          "test": "malformed_input_rejected"
+        },
+        {
+          "result": "PASS",
+          "test": "service_all_kernel_probes"
+        },
+        {
+          "result": "PASS",
+          "test": "service_https_health"
+        },
+        {
+          "result": "PASS",
+          "test": "service_valid_authenticated_read"
+        },
+        {
+          "result": "PASS",
+          "test": "service_cross_tenant_rejected"
+        },
+        {
+          "result": "PASS",
+          "test": "service_without_token_rejected"
+        },
+        {
+          "result": "PASS",
+          "test": "service_clean_exit"
+        },
+        {
+          "result": "PASS",
+          "test": "outside_fixture_unchanged"
+        },
+        {
+          "result": "PASS",
+          "test": "loopback_only"
+        }
+      ]
+    },
+    "legacy_hardening": {
+      "error": {
+        "error_class": "pypdf.errors.DeprecationError",
+        "frames": [
+          {
+            "file": "run_hardening.py",
+            "function": "<module>",
+            "line": 195
+          },
+          {
+            "file": "run_hardening.py",
+            "function": "run",
+            "line": 117
+          },
+          {
+            "file": "_writer.py",
+            "function": "add_js",
+            "line": 984
+          },
+          {
+            "file": "_utils.py",
+            "function": "deprecation_with_replacement",
+            "line": 495
+          },
+          {
+            "file": "_utils.py",
+            "function": "deprecation",
+            "line": 482
+          }
+        ]
+      },
+      "metrics": {},
+      "passed": 0,
+      "progress": {
+        "last_test": "recovery_rate_limit",
+        "tests": [
+          {
+            "group": "TLS",
+            "result": "PASS",
+            "test": "untrusted_ca_refused"
+          },
+          {
+            "group": "TLS",
+            "result": "PASS",
+            "test": "tls_negotiated_version"
+          },
+          {
+            "group": "TLS",
+            "result": "PASS",
+            "test": "verified_local_https"
+          },
+          {
+            "group": "TLS",
+            "result": "PASS",
+            "test": "canonical_https_discovery"
+          },
+          {
+            "group": "TLS",
+            "result": "PASS",
+            "test": "foreign_origin_denied"
+          },
+          {
+            "group": "MFA",
+            "result": "PASS",
+            "test": "secure_mfa_cookie"
+          },
+          {
+            "group": "TLS",
+            "result": "PASS",
+            "test": "tls_oidc_two_clients"
+          },
+          {
+            "group": "TLS",
+            "result": "PASS",
+            "test": "tls_api_access"
+          },
+          {
+            "group": "MFA",
+            "result": "PASS",
+            "test": "other_tenant_login"
+          },
+          {
+            "group": "LOAD",
+            "result": "PASS",
+            "test": "tenant_file_created"
+          },
+          {
+            "group": "LOAD",
+            "result": "PASS",
+            "test": "100_foreign_100_valid_parallel"
+          },
+          {
+            "group": "MFA",
+            "result": "PASS",
+            "test": "recovery_wrong_code_denied"
+          },
+          {
+            "group": "MFA",
+            "result": "PASS",
+            "test": "recovery_wrong_password_denied"
+          },
+          {
+            "group": "MFA",
+            "result": "PASS",
+            "test": "recovery_new_otp_proof"
+          },
+          {
+            "group": "MFA",
+            "result": "PASS",
+            "test": "recovery_success"
+          },
+          {
+            "group": "MFA",
+            "result": "PASS",
+            "test": "recovery_code_one_time"
+          },
+          {
+            "group": "MFA",
+            "result": "PASS",
+            "test": "old_tokens_and_refresh_revoked"
+          },
+          {
+            "group": "MFA",
+            "result": "PASS",
+            "test": "other_tenant_session_preserved"
+          },
+          {
+            "group": "MFA",
+            "result": "PASS",
+            "test": "old_mfa_denied"
+          },
+          {
+            "group": "MFA",
+            "result": "PASS",
+            "test": "new_mfa_login"
+          },
+          {
+            "group": "MFA",
+            "result": "PASS",
+            "test": "new_session_after_recovery"
+          },
+          {
+            "group": "MFA",
+            "result": "PASS",
+            "test": "recovery_rate_limit"
+          }
+        ]
+      },
+      "report_sha256": null,
+      "returncode": 1,
+      "status": "FAIL",
+      "test_count": 0,
+      "tests": []
+    },
+    "legacy_pdf_api_probe": {
+      "legacy": {
+        "error_class": "pypdf.errors.DeprecationError",
+        "status": "FAIL"
+      },
+      "modern": {
+        "status": "PASS"
+      }
+    },
+    "limitations": [
+      "local fixtures only",
+      "no production application or credentials",
+      "not a production security certificate"
+    ],
+    "lock": {
+      "graph": {
+        "annotated-doc": [],
+        "annotated-types": [],
+        "anyio": [
+          "idna",
+          "typing-extensions"
+        ],
+        "certifi": [],
+        "cffi": [
+          "pycparser"
+        ],
+        "click": [],
+        "cryptography": [
+          "cffi"
+        ],
+        "ezdxf": [
+          "fonttools",
+          "numpy",
+          "pyparsing",
+          "typing-extensions"
+        ],
+        "fastapi": [
+          "annotated-doc",
+          "pydantic",
+          "starlette",
+          "typing-extensions",
+          "typing-inspection"
+        ],
+        "fonttools": [],
+        "h11": [],
+        "httpcore": [
+          "certifi",
+          "h11"
+        ],
+        "httpx": [
+          "anyio",
+          "certifi",
+          "httpcore",
+          "idna"
+        ],
+        "idna": [],
+        "numpy": [],
+        "packaging": [],
+        "pycparser": [],
+        "pydantic": [
+          "annotated-types",
+          "pydantic-core",
+          "typing-extensions",
+          "typing-inspection"
+        ],
+        "pydantic-core": [
+          "typing-extensions"
+        ],
+        "pyjwt": [],
+        "pyparsing": [],
+        "pypdf": [],
+        "starlette": [
+          "anyio",
+          "typing-extensions"
+        ],
+        "typing-extensions": [],
+        "typing-inspection": [
+          "typing-extensions"
+        ],
+        "uvicorn": [
+          "click",
+          "h11"
+        ]
+      },
+      "packages": {
+        "annotated-doc": "0.0.5",
+        "annotated-types": "0.8.0",
+        "anyio": "4.14.2",
+        "certifi": "2026.10.19",
+        "cffi": "2.1.1",
+        "click": "8.4.2",
+        "cryptography": "50.0.0",
+        "ezdxf": "1.4.5",
+        "fastapi": "0.141.1",
+        "fonttools": "4.61.1",
+        "h11": "0.16.0",
+        "httpcore": "1.0.9",
+        "httpx": "0.28.1",
+        "idna": "3.18",
+        "numpy": "2.3.5",
+        "packaging": "26.4",
+        "pycparser": "3.0",
+        "pydantic": "2.13.4",
+        "pydantic-core": "2.46.4",
+        "pyjwt": "2.15.1",
+        "pyparsing": "3.3.2",
+        "pypdf": "7.4.2",
+        "starlette": "1.6.0",
+        "typing-extensions": "4.16.0",
+        "typing-inspection": "0.4.3",
+        "uvicorn": "0.52.1"
+      },
+      "roots": [
+        "cryptography",
+        "ezdxf",
+        "fastapi",
+        "httpx",
+        "packaging",
+        "pyjwt",
+        "pypdf",
+        "uvicorn"
+      ]
+    },
+    "new_paid_resources": 0,
+    "production_touched": false,
+    "scan": {
+      "advisory_matches": 0,
+      "observed_at": "2026-12-27T15:54:36.119266+00:00",
+      "queried": 26,
+      "rows": [
+        {
+          "advisories": [],
+          "name": "annotated-doc",
+          "pypi_version_verified": true,
+          "version": "0.0.5"
+        },
+        {
+          "advisories": [],
+          "name": "annotated-types",
+          "pypi_version_verified": true,
+          "version": "0.8.0"
+        },
+        {
+          "advisories": [],
+          "name": "anyio",
+          "pypi_version_verified": true,
+          "version": "4.14.2"
+        },
+        {
+          "advisories": [],
+          "name": "certifi",
+          "pypi_version_verified": true,
+          "version": "2026.10.19"
+        },
+        {
+          "advisories": [],
+          "name": "cffi",
+          "pypi_version_verified": true,
+          "version": "2.1.1"
+        },
+        {
+          "advisories": [],
+          "name": "click",
+          "pypi_version_verified": true,
+          "version": "8.4.2"
+        },
+        {
+          "advisories": [],
+          "name": "cryptography",
+          "pypi_version_verified": true,
+          "version": "50.0.0"
+        },
+        {
+          "advisories": [],
+          "name": "ezdxf",
+          "pypi_version_verified": true,
+          "version": "1.4.5"
+        },
+        {
+          "advisories": [],
+          "name": "fastapi",
+          "pypi_version_verified": true,
+          "version": "0.141.1"
+        },
+        {
+          "advisories": [],
+          "name": "fonttools",
+          "pypi_version_verified": true,
+          "version": "4.61.1"
+        },
+        {
+          "advisories": [],
+          "name": "h11",
+          "pypi_version_verified": true,
+          "version": "0.16.0"
+        },
+        {
+          "advisories": [],
+          "name": "httpcore",
+          "pypi_version_verified": true,
+          "version": "1.0.9"
+        },
+        {
+          "advisories": [],
+          "name": "httpx",
+          "pypi_version_verified": true,
+          "version": "0.28.1"
+        },
+        {
+          "advisories": [],
+          "name": "idna",
+          "pypi_version_verified": true,
+          "version": "3.18"
+        },
+        {
+          "advisories": [],
+          "name": "numpy",
+          "pypi_version_verified": true,
+          "version": "2.3.5"
+        },
+        {
+          "advisories": [],
+          "name": "packaging",
+          "pypi_version_verified": true,
+          "version": "26.4"
+        },
+        {
+          "advisories": [],
+          "name": "pycparser",
+          "pypi_version_verified": true,
+          "version": "3.0"
+        },
+        {
+          "advisories": [],
+          "name": "pydantic",
+          "pypi_version_verified": true,
+          "version": "2.13.4"
+        },
+        {
+          "advisories": [],
+          "name": "pydantic-core",
+          "pypi_version_verified": true,
+          "version": "2.46.4"
+        },
+        {
+          "advisories": [],
+          "name": "pyjwt",
+          "pypi_version_verified": true,
+          "version": "2.15.1"
+        },
+        {
+          "advisories": [],
+          "name": "pyparsing",
+          "pypi_version_verified": true,
+          "version": "3.3.2"
+        },
+        {
+          "advisories": [],
+          "name": "pypdf",
+          "pypi_version_verified": true,
+          "version": "7.4.2"
+        },
+        {
+          "advisories": [],
+          "name": "starlette",
+          "pypi_version_verified": true,
+          "version": "1.6.0"
+        },
+        {
+          "advisories": [],
+          "name": "typing-extensions",
+          "pypi_version_verified": true,
+          "version": "4.16.0"
+        },
+        {
+          "advisories": [],
+          "name": "typing-inspection",
+          "pypi_version_verified": true,
+          "version": "0.4.3"
+        },
+        {
+          "advisories": [],
+          "name": "uvicorn",
+          "pypi_version_verified": true,
+          "version": "0.52.1"
+        }
+      ],
+      "source": "OSV querybatch + PyPI exact version",
+      "status": "PASS",
+      "verified_published": 26
+    },
+    "source_sha256": {
+      "candidate_runner": "b3e25550ed3cbce46cbeaf89f01112d21ecd54ece9a26576a8334afe54123eff",
+      "immutable_hardening": "4df2f3cd7a8ce5a99d50a4dba7c456a451cdb1e9cc99148b77bfcdd356d5f355",
+      "patched_hardening": "2bd97dc3b36fb4ad1f294e2b4e647a0f1a5697c2b8ba0db8178b64454c1ada63"
+    },
+    "started_at": "2026-12-27T15:54:35.530296+00:00",
+    "status": "PASS"
+  }
+}
