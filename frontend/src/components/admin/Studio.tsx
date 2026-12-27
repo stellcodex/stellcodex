@@ -71,20 +71,6 @@ export default function Studio({
   chat: ReturnType<typeof import("./UnifiedChat").useConversation>;
   review: (text: string) => void;
 }) {
-  useEffect(() => {
-    if (!draft || draft.tool === "shell") return;
-    show(
-      {
-        studio: "Stell AI",
-        test: "Terminal",
-        repo: "Depo ajanı",
-        changes: "Değişiklikler",
-        pr: "GitHub PR",
-      }[draft.tool],
-    );
-    if (draft.tool === "studio" && draft.text) ask(draft.text);
-    if (draft.tool === "test" && draft.text) cmd(draft.text);
-  }, [draft]);
   const storage = "studio:v1:" + ownerId;
   const [ready, finish] = useState(false);
   const [stored, status] = useState("Açılıyor…");
@@ -202,6 +188,37 @@ export default function Studio({
     filter("");
     if (innerWidth < 768) toggle(false);
   }
+  useEffect(() => {
+    if (!draft || draft.tool === "shell") return;
+    if (draft.tool === "artifact") {
+      if (!ready) return;
+      const path = window.prompt(
+        "Yeni Studio dosyası",
+        /^\s*(<!doctype html|<html)/i.test(draft.text)
+          ? "index.html"
+          : "stell.txt",
+      );
+      if (path)
+        try {
+          add(path, null, draft.text);
+          show("Değişiklikler");
+        } catch (e) {
+          warn(e.message);
+        }
+      return;
+    }
+    show(
+      {
+        studio: "Stell AI",
+        test: "Terminal",
+        repo: "Depo ajanı",
+        changes: "Değişiklikler",
+        pr: "GitHub PR",
+      }[draft.tool],
+    );
+    if (draft.tool === "studio" && draft.text) ask(draft.text);
+    if (draft.tool === "test" && draft.text) cmd(draft.text);
+  }, [draft, ready]);
   function edit(text: string) {
     set((d) => ({ ...d, [name]: { ...d[name], text } }));
   }

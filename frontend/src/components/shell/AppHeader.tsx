@@ -83,9 +83,24 @@ export function AppHeader({ userLabel }: AppHeaderProps) {
   const pathname = usePathname();
   const context = React.useMemo(() => getRouteContext(pathname), [pathname]);
 
+  const [logoutPending, setLogoutPending] = React.useState(false);
+  const [logoutError, setLogoutError] = React.useState("");
+  const logoutLock = React.useRef(false);
+
   async function handleLogout() {
-    await logout().catch(() => undefined);
-    window.location.assign("/sign-in");
+    if (logoutLock.current) return;
+    logoutLock.current = true;
+    setLogoutPending(true);
+    setLogoutError("");
+    try {
+      await logout();
+      window.location.assign("/sign-in");
+    } catch {
+      setLogoutError("Çıkış doğrulanamadı. Oturumunuz açık olabilir; tekrar deneyin.");
+    } finally {
+      logoutLock.current = false;
+      setLogoutPending(false);
+    }
   }
 
   return (
@@ -99,12 +114,13 @@ export function AppHeader({ userLabel }: AppHeaderProps) {
           <DropdownMenu
             items={[
               { id: "settings", label: "Settings", onSelect: () => router.push("/settings") },
-              { id: "logout", label: "Logout", onSelect: () => void handleLogout() },
+              { id: "logout", label: logoutPending ? "Çıkış yapılıyor…" : "Çıkış yap", onSelect: () => void handleLogout() },
             ]}
             label={userLabel}
           />
         </div>
       </div>
+      {logoutError && <p role="alert" className="px-4 pb-3 text-sm text-red-700 lg:px-6">{logoutError}</p>}
     </header>
   );
 }

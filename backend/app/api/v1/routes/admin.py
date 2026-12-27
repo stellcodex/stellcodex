@@ -142,7 +142,8 @@ def admin_health(db: Session = Depends(get_db)):
         except Exception:
             storage_ok = False
 
-    queue_depth = 0
+    # Unknown while Redis is unavailable is not an empty queue.
+    queue_depth = None
     worker_status = "fail"
     if redis_ok:
         try:

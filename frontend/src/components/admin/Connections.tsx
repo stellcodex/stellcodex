@@ -1,5 +1,5 @@
 "use client";
-import ConnectionVault, { type VaultClient } from "./ConnectionVault";
+import ConnectionVault, { type VaultClient, type VaultSession } from "./ConnectionVault";
 import { useState } from "react";
 import {
   ids,
@@ -28,15 +28,16 @@ const channels = [
 export default function Connections({
   accounts = false,
   socialMode = false,
-  aiMode, manage,
+  aiMode, manage, onSession,
 }: {
   accounts?: boolean;
   socialMode?: boolean;
   aiMode: boolean;
   manage: () => void;
+  onSession?: (session: VaultSession | null) => void;
 }) {
   return (
-    <ConnectionVault aiMode={aiMode} manage={manage} accounts={accounts} socialMode={socialMode}>
+    <ConnectionVault aiMode={aiMode} manage={manage} accounts={accounts} socialMode={socialMode} onSession={onSession}>
       {(client) => <Providers client={client} />}
     </ConnectionVault>
   );

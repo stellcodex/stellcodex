@@ -1,0 +1,28 @@
+G-001 — GitHub Actions isolated CI (non-production)
+Implementation PR: https://github.com/stellcodex/stellcodex/pull/187
+Merge: e0e31ddfb53663d414d3798b420fdde3fc596fd3
+PR head: ca5ce24b94112c56b5deb4d292085afd404cb90b
+Actual tested merge SHA: 5fe5e39c7c5c16d33c00148d9ef9a22a1858736f
+Base SHA: 3bec256a7f37fb0fd0db3fd5681afe9c53b2c5c4
+Run: https://github.com/stellcodex/stellcodex/actions/runs/52127334731
+Job: https://github.com/stellcodex/stellcodex/actions/runs/52127334731/job/161185818921
+Owner-reviewed source excerpt: https://github.com/stellcodex/stellcodex/pull/187#issuecomment-8123383249
+Source excerpt SHA-256 (UTF-8, final LF): 2e2e43263437f6e7012c38ef803387b19a472796e58e21b1543f37deed36626a
+Provenance: GitHub Actions job logs fetched from GitHub and compared with the approved excerpt.
+Scope: actual CI runner and temporary Git repositories; no production health assertion.
+No independent cryptographic signature claimed; digest identifies the preserved redacted evidence.
+Criterion: C01 (runtime) — PASS
+
+Exact runner excerpt:
+2026-12-27T15:05:23.6461252Z Trusted baseline audit: PASS (17 rules, 14 goals)
+2026-12-27T15:05:23.6727517Z Candidate audit: PASS (17 rules, 14 goals)
+2026-12-27T15:05:23.6728293Z STELLNEXT RELEASE GATE: PASS
+2026-12-27T15:05:24.3085154Z test_base_audit_rejects_p0_even_when_candidate_auditor_weakened (test_release_gate.IsolatedGit.test_base_audit_rejects_p0_even_when_candidate_auditor_weakened) ... ok
+2026-12-27T15:05:24.4156840Z test_baseline_guard_rejects_conflicting_new_rule (test_release_gate.IsolatedGit.test_baseline_guard_rejects_conflicting_new_rule) ... ok
+2026-12-27T15:05:25.9426606Z test_scope_violation_real_git (test_release_gate.IsolatedGit.test_scope_violation_real_git) ... ok
+2026-12-27T15:05:27.8859881Z Ran 43 tests in 3.910s
+2026-12-27T15:05:27.8860119Z OK
+
+Required backend-contracts job and its two STELLNEXT steps: completed/success.
+Frontend release gate: completed/success. Vercel post-merge: success.
+Deliberate conflict exercised by real CLI in an isolated temporarily created Git repository; nonzero exit asserted. No deliberately broken PR was merged. The existing mandatory backend-contracts check is fail-closed (branch protection verified in C02).

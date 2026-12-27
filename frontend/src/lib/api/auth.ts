@@ -11,9 +11,12 @@ export async function login(email: string, password: string) {
 }
 
 export async function logout() {
-  await apiFetch("/auth/logout", {
+  const response = await apiFetch("/auth/logout", {
     method: "POST",
   });
+  if (!response.ok) {
+    throw new Error("Oturumun kapatıldığı doğrulanamadı. Tekrar deneyin.");
+  }
 }
 
 export async function getMe() {

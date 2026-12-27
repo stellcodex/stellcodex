@@ -14,6 +14,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { apiJson } from "@/lib/api/fetch";
 import { uploadFile } from "@/lib/api/files";
+import { readDriveIndex, canUploadTo, unconfirmedFiles } from "./driveTools";
 
 type Item = {
   id: string;
@@ -309,6 +310,8 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
     );
   }
   const [data, setData] = React.useState<Drive>();
+  const [loadError, setLoadError] = React.useState(false);
+  const [refreshing, setRefreshing] = React.useState(true);
   const [selected, setSelected] = React.useState("");
   const [ext, filter] = React.useState("");
   const [all, scope] = React.useState(false);
@@ -409,17 +412,50 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
   const input = React.useRef<HTMLInputElement>(null);
   const lock = React.useRef(false);
   const serial = React.useRef(0);
+  const request = React.useRef<AbortController | null>(null);
   const refresh = React.useCallback(async () => {
     const n = ++serial.current;
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setRefreshing(true);
+    let timedOut = false;
+    const timer = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 30_000);
     try {
-      const d = await apiJson<Drive>("/drive");
-      if (n === serial.current) setData(d);
-    } catch (e) {
-      setNotice(e instanceof Error ? e.message : "Disk açılamadı.");
+      const d = readDriveIndex(await apiJson<unknown>("/drive", { signal: controller.signal }));
+      if (n === serial.current && !controller.signal.aborted) {
+        setData(d);
+        setLoadError(false);
+      }
+    } catch {
+      if (n === serial.current && (!controller.signal.aborted || timedOut)) {
+        // Do not present a failed/stale snapshot as an empty or editable disk.
+        setData(undefined);
+        setLoadError(true);
+        setMenu(undefined);
+        setForm(undefined);
+        setSelected("");
+        check([]);
+        selectMode(false);
+        anchor.current = "";
+      }
+    } finally {
+      window.clearTimeout(timer);
+      if (n === serial.current && (!controller.signal.aborted || timedOut)) {
+        request.current = null;
+        setRefreshing(false);
+      }
     }
   }, []);
   React.useEffect(() => {
     void refresh();
+    return () => {
+      ++serial.current;
+      request.current?.abort();
+    };
   }, [refresh]);
   React.useEffect(() => {
     const dismiss = () => setMenu(undefined);
@@ -445,7 +481,9 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
       setNotice(old => old.includes("3B önizleme arka planda") || old.startsWith("Dosya kaydedildi. 3B önizleme sunucuda") ? "" : old);
       return;
     }
-    const check = () => { if (!document.hidden) void refresh(); };
+    const check = () => {
+      if (!document.hidden && !request.current && !lock.current) void refresh();
+    };
     const timer = window.setInterval(check, 5000);
     document.addEventListener("visibilitychange", check);
     return () => {
@@ -561,7 +599,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
     } catch {}
   }
   async function paste() {
-    if (lock.current || !clipboard.length || bin || missing) return;
+    if (lock.current || !clipboard.length || bin || missing || !canUploadTo(data, folder)) return;
     setMenu(undefined);
     if (path(folder).some((f) => clipboard.includes(f))) {
       setNotice("Hedef kaynak klasörün içinde olamaz.");
@@ -632,7 +670,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
     await upload(files);
   }
   async function bulk(action: string, target?: string) {
-    if (!picked.length || lock.current) return;
+    if (!data || !picked.length || lock.current) return;
     if (
       action === "trash" &&
       !confirm(
@@ -763,7 +801,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
     a.click();
   }
   async function change(payload: object) {
-    if (lock.current) return;
+    if (!data || (!bin && missing) || lock.current) return;
     lock.current = true;
     setBusy(true);
     setNotice("");
@@ -799,11 +837,12 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
     }
   }
   function edit(mode: "new" | "rename" | "move", item?: Item) {
+    if (!data || missing || lock.current) return;
     setValue(mode === "rename" ? item!.name : mode === "move" ? root : "");
     setForm({ mode, item });
   }
   async function upload(files: File[], target = folder) {
-    if (lock.current || bin || missing || !files.length) return;
+    if (lock.current || bin || missing || !canUploadTo(data, target) || !files.length) return;
     lock.current = true;
     setBusy(true);
     clear();
@@ -816,7 +855,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
     let last = "";
     try {
       let next = 0;
-      const saved: string[] = [];
+      const saved: (string | undefined)[] = [];
       let processing = false;
       const progress = files.map(() => 0);
       const showProgress = () => {
@@ -856,12 +895,13 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
       setSelected(last);
       setNotice(
         errors.length
-          ? errors.join(" · ")
+          ? saved.filter(Boolean).length + "/" + files.length + " dosya kaydedildi. " + errors.join(" · ") + " · Tekrar yüklemeden önce Diskim’i yenileyin."
           : processing ? "Dosya kaydedildi. 3B önizleme arka planda hazırlanıyor."
           : files.length +
               " dosya kaydedildi · " +
               (byId.get(target)?.name ?? "Diskim"),
       );
+      return unconfirmedFiles(files, saved);
     } finally {
       lock.current = false;
       setBusy(false);
@@ -871,7 +911,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
     e.preventDefault();
     e.stopPropagation();
     setDrag(false);
-    if (bin || busy || missing) return;
+    if (bin || busy || missing || !canUploadTo(data, target)) return;
     const id = e.dataTransfer.getData("application/x-stell-item");
     const item = items.find((f) => f.id === id);
     if (item) {
@@ -897,7 +937,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
   function menuAt(e: React.MouseEvent, item?: Item) {
     e.preventDefault();
     e.stopPropagation();
-    if (busy) return;
+    if (busy || !data || (!bin && missing)) return;
     setSelected(item?.id ?? "");
     setMenu({
       x: Math.max(4, Math.min(e.clientX, window.innerWidth - 234)),
@@ -921,7 +961,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
   const binIds = items.filter((f) => f.trashed).map((f) => f.id);
   function purge(f?: Item) {
     setMenu(undefined);
-    if (!bin || busy || !binIds.length) return;
+    if (!data || !bin || busy || !binIds.length) return;
     const target = f
       ? "“" +
         f.name +
@@ -1100,8 +1140,13 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
       onDragOver={(e) => e.preventDefault()}
       onKeyDown={(e) => {
         if (
+          e.defaultPrevented ||
           e.target instanceof HTMLInputElement ||
-          e.target instanceof HTMLSelectElement
+          e.target instanceof HTMLSelectElement ||
+          e.target instanceof HTMLTextAreaElement ||
+          (e.target instanceof HTMLElement && e.target.isContentEditable) ||
+          form || sharing || batch || organize || tool || convertRows ||
+          !data || (!bin && missing)
         )
           return;
         if (
@@ -1200,8 +1245,8 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
             Çöp kutusunu boşalt
           </button>
         )}
-        <button className={btn} onClick={() => void refresh()}>
-          Yenile
+        <button className={btn} disabled={refreshing} onClick={() => void refresh()}>
+          {refreshing ? "Yenileniyor…" : "Yenile"}
         </button>
         <div className="flex-1" />
         <select
@@ -1448,15 +1493,16 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
           </span>
           <button
             className={btn}
-            disabled={busy || !data || bin}
+            disabled={busy || !canUploadTo(data, folder) || bin}
             onClick={() => {
-              void upload(incoming);
-              receive([]);
+              void upload(incoming).then((remaining) => {
+                if (remaining) receive((current) => current === incoming ? remaining : current);
+              });
             }}
           >
             Diskim’e yükle
           </button>
-          <button className={btn} onClick={() => receive([])}>
+          <button className={btn} disabled={busy} onClick={() => receive([])}>
             İptal
           </button>
         </div>
@@ -1519,13 +1565,14 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
         </aside>
         <main
           aria-label="Disk içeriği"
+          aria-busy={refreshing && !data}
           className={
             "min-h-64 min-w-0 flex-1 overflow-auto p-3 " +
             (drag ? "bg-blue-50 ring-2 ring-inset ring-blue-400" : "")
           }
           onDragOver={(e) => {
             e.preventDefault();
-            if (!bin) setDrag(true);
+            if (data && !bin && !busy && !missing) setDrag(true);
           }}
           onDragLeave={(e) => {
             if (!e.currentTarget.contains(e.relatedTarget as Node))
@@ -1537,10 +1584,17 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
             clear();
           }}
         >
-          {missing ? (
+          {loadError ? (
+            <div role="alert" className="grid justify-items-start gap-3 p-4 text-sm">
+              <p>Disk içeriği alınamadı. Dosyalarınızı doğrulamadan işlem yapılamaz.</p>
+              <button className={btn} disabled={refreshing} onClick={() => void refresh()}>
+                {refreshing ? "Yeniden bağlanılıyor…" : "Tekrar dene"}
+              </button>
+            </div>
+          ) : missing ? (
             <p>Klasör bulunamadı.</p>
           ) : !data ? (
-            <p>Disk açılıyor…</p>
+            <p role="status">Disk açılıyor…</p>
           ) : !visible.length ? (
             <p className="py-16 text-center text-sm text-slate-500">
               {query || ext || quick
@@ -1776,7 +1830,7 @@ export function PersonalDrive({ folder = root }: { folder?: string }) {
         />
       )}
       <footer className="flex flex-wrap items-center gap-3 border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
-        <span>{visible.length} öğe</span>
+        <span>{data ? visible.length + " öğe" : loadError ? "Disk durumu alınamadı" : "Disk açılıyor…"}</span>
         <Link href="/projects/profile" className="text-blue-700 underline">
           Profil ve portföy
         </Link>

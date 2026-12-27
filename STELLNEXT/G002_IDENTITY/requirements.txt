@@ -1,0 +1,6 @@
+# Observed versions in isolated acceptance environment; no cloud package/install required here.
+fastapi==0.141.1
+uvicorn==0.52.1
+PyJWT==2.13.0
+cryptography==50.0.0
+httpx==0.28.1

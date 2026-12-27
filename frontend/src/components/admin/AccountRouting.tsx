@@ -1,8 +1,9 @@
 "use client";
 import AiWorkbench, { Voice } from "./AiWorkbench";
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useLayoutEffect } from "react";
 import type { VaultClient } from "./ConnectionVault";
 import { services, type Message } from "@/lib/admin/connections";
+import { refreshOwnerAccounts } from "@/lib/admin/account-refresh";
 import { detectTask, tasks, type Entry, type Task } from "@/lib/admin/routing";
 const field =
   "block mt-1 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2";
@@ -58,9 +59,11 @@ function Usage({ entry }: { entry: Entry }) {
 }
 export default function AccountRouting({
   client,
+  paused = false,
   accounts = false,
 }: {
   client: VaultClient;
+  paused?: boolean;
   accounts?: boolean;
 }) {
   const { routes = [], identities = [] } = client.info;
@@ -83,49 +86,31 @@ export default function AccountRouting({
     messages.unshift(...pair);
   }
   const [measurement, status] = useState("");
-  const running = useRef(false);
-  const lastDrive = useRef(0);
-  const current = useRef({ client, busy });
-  useEffect(() => {
-    current.current = { client, busy };
+  const refreshState = useRef({ running: false, lastDrive: 0 });
+  const current = useRef({ client, busy, paused, active: false });
+  useLayoutEffect(() => {
+    current.current = { client, busy, paused, active: true };
+    return () => {
+      current.current.active = false;
+    };
   });
-  async function refreshAccounts(manual = false) {
-    if (running.current || current.current.busy) return;
-    running.current = true;
-    status("Hesaplar kontrol ediliyor…");
-    try {
-      const result = await current.current.client.call({
-        action: "measure",
-        manual,
-      });
-      status(result.notice || "");
-      if (
-        result.social?.drive &&
-        (manual || Date.now() - lastDrive.current >= 3600000)
-      ) {
-        lastDrive.current = Date.now();
-        try {
-          await current.current.client.call({
-            action: "socialCheck",
-            network: "drive",
-          });
-        } catch (e) {
-          status((result.notice || "") + " · Google Drive: " + e.message);
-        }
-      }
-    } catch (e) {
-      status("Kontrol başarısız. " + e.message);
-    } finally {
-      running.current = false;
-    }
+  function refreshAccounts(manual = false) {
+    return refreshOwnerAccounts({
+      state: refreshState.current,
+      read: () => current.current,
+      visible: () => document.visibilityState === "visible",
+      status,
+      manual,
+    });
   }
   useEffect(() => {
+    if (paused) return;
     let last = 0;
     const check = () => {
       if (
         document.visibilityState !== "visible" ||
         current.current.busy ||
-        running.current ||
+        refreshState.current.running ||
         Date.now() - last < 300000
       )
         return;
@@ -140,7 +125,7 @@ export default function AccountRouting({
       clearInterval(timer);
       document.removeEventListener("visibilitychange", check);
     };
-  }, []);
+  }, [paused]);
   function report() {
     const rows = routes.map(({ label, service, policy, meter }) => ({
       label,

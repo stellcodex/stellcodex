@@ -1,4 +1,4 @@
-import { contextFor } from "../components/admin/UnifiedChat";
+import { contextFor, intent } from "../components/admin/UnifiedChat";
 import { machine, shellInput } from "../server/stellShell";
 import {vaultChecks} from "./vaultChecks";
 import { connect, input as connectionInput } from "../server/ownerConnections";
@@ -10,11 +10,12 @@ import { canOpenOwnerAdministration } from "../lib/admin/owner-access";
 import { sendOwnerStellMessage } from "../lib/api/admin";
 import { targets,validHeader,entryName } from "../components/viewer/batchTypes";
 import { planFiles } from "../components/projects/organize";
-import { labels, matches, fingerprint } from "../components/projects/driveTools";
+import { labels, matches, fingerprint, readDriveIndex, canUploadTo, unconfirmedFiles } from "../components/projects/driveTools";
 import {format} from "../components/viewer/format";
 import { CadMenu } from "../components/viewer/CadMenu";
 import { buildAssembly } from "../components/viewer/stepAssembly";
 import { uploadFile } from "../lib/api/files";
+import { logout } from "../lib/api/auth";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -208,6 +209,26 @@ const checks: Array<[string, () => void | Promise<void>]> = [
     assert.match(dashboard,/<OwnerControlPanel/);
     assert.match(dashboard,/<DashboardWorkspace/);
   }],
+  ["logout does not report success for a rejected or unreachable server", async () => {
+    const original = globalThis.fetch;
+    try {
+      globalThis.fetch = async (url, init) => {
+        assert.match(String(url), /\/api\/v1\/auth\/logout$/);
+        assert.equal(init?.method, "POST");
+        assert.equal(init?.credentials, "include");
+        return new Response(null, { status: 204 });
+      };
+      await logout();
+      for (const status of [401, 403, 500, 503]) {
+        globalThis.fetch = async () => new Response(null, { status });
+        await assert.rejects(logout(), /doğrulanamadı/);
+      }
+      globalThis.fetch = async () => { throw new Error("offline"); };
+      await assert.rejects(logout(), /offline/);
+    } finally {
+      globalThis.fetch = original;
+    }
+  }],
   ["owner-chat-api-contract", async () => {
     const original=globalThis.fetch;
     try {
@@ -331,6 +352,30 @@ const checks: Array<[string, () => void | Promise<void>]> = [
     assert.equal(planFiles([a],[a],"",true,1)[0].folder,"STP");
   }],
   ["batch rejects mismatched formats and separates output names",()=>{assert.equal(validHeader("png",new Uint8Array([77,90])),false);assert.deepEqual(targets("test.EXE"),[]);assert.equal(entryName("../abc.pdf",1).includes("/"),false);assert.notEqual(entryName("x.pdf",1),entryName("x.pdf",2));}],
+  ["drive index distinguishes unavailable data from a confirmed empty disk", () => {
+    const empty = { used: 0, quota: 1000, items: [] };
+    assert.deepEqual(readDriveIndex(empty), empty);
+    for (const invalid of [null, {}, { ...empty, items: null }, { ...empty, quota: 0 },
+      { ...empty, items: [{ id: "x" }] }, { ...empty, used: -1 }]) {
+      assert.throws(() => readDriveIndex(invalid), /Invalid drive index/);
+    }
+  }],
+  ["drive uploads require a verified existing non-trashed folder", () => {
+    const index = readDriveIndex({ used: 4, quota: 1000, items: [
+      { id: "folder", name: "Proje", kind: "folder", parent: "default", date: "2026-12-27" },
+      { id: "bin", name: "Silinen", kind: "folder", parent: "default", date: "2026-12-27", trashed: true },
+      { id: "file", name: "Part.step", kind: "file", parent: "default", date: "2026-12-27", size: 4 },
+    ] });
+    assert.equal(canUploadTo(undefined, "default"), false);
+    assert.equal(canUploadTo(index, "default"), true);
+    assert.equal(canUploadTo(index, "folder"), true);
+    for (const id of ["bin", "file", "missing"]) assert.equal(canUploadTo(index, id), false);
+  }],
+  ["incoming files remain available unless the server acknowledged their file IDs", () => {
+    assert.deepEqual(unconfirmedFiles(["a", "b", "c"], ["file-a", undefined, "file-c"]), ["b"]);
+    assert.deepEqual(unconfirmedFiles(["a", "b"], []), ["a", "b"]);
+    assert.deepEqual(unconfirmedFiles(["a"], ["file-a"]), []);
+  }],
   ["drive label normalization", () => { assert.deepEqual(labels(" Kalıp , ,Kalıp, Mavi "), ["Kalıp", "Mavi"]); }],
   ["drive fingerprints exclude read failures and distinguish equal lengths", async () => {
     const a = await fingerprint(new Uint8Array([1,2]).buffer);
@@ -786,6 +831,43 @@ checks.push(["shared chat carries five complete turns across model changes", () 
   assert.deepEqual(messages.at(-1), {role:"user",content:"next"});
   turns[11].content = "x".repeat(32001);
   assert.equal(contextFor(turns,"next").length,1);
+}]);
+
+checks.push(["chat routes creation prompts and respects manual mode", () => {
+  assert.equal(intent("Bir web sitesi oluştur"),"site");
+  assert.equal(intent("Şirket logosu tasarla"),"draw");
+  assert.equal(intent("Resim oluştur","chat"),"chat");
+  assert.equal(intent("/dosya hatayı düzelt"),"file");
+  assert.equal(intent("/ajan test"),"agent");
+}]);
+checks.push(["Codex uses Responses API with storage disabled",async()=>{
+  const messages=[{role:"user" as const,content:"merhaba"}];
+  const r=await connect({action:"chat",service:"openai",key:"fake-key-test",model:"gpt-5.3-codex",messages},async(url,opt)=>{
+    assert.equal(String(url),"https://api.openai.com/v1/responses");
+    const body=JSON.parse(String(opt.body));
+    assert.equal(body.store,false);
+    assert.deepEqual(body.input,messages);
+    return Response.json({status:"completed",output:[{type:"message",content:[{type:"output_text",text:"ok"}]}]});
+  });
+  assert.equal(r.reply,"ok");
+}]);
+
+checks.push(["hidden account routing uses committed-state refresh helper", () => {
+  const source = fs.readFileSync(path.join(frontendRoot, "components", "admin", "AccountRouting.tsx"), "utf8");
+  assert.match(source, /return refreshOwnerAccounts\(\{/);
+  assert.match(source, /state:\s*refreshState\.current/);
+  assert.match(source, /read:\s*\(\)\s*=>\s*current\.current/);
+  assert.match(source, /visible:\s*\(\)\s*=>\s*document\.visibilityState\s*===\s*"visible"/);
+  assert.match(source, /current\.current = \{ client, busy, paused, active: true \}/);
+  assert.match(source, /current\.current\.active = false/);
+  assert.match(source, /onClick=\{\(\) => refreshAccounts\(true\)\}/);
+  const vault = fs.readFileSync(path.join(frontendRoot, "components", "admin", "ConnectionVault.tsx"), "utf8");
+  assert.match(vault, /const routingPaused = !aiMode && \(!accounts \|\| services\);/);
+  assert.match(vault, /<div hidden=\{routingPaused\}>\s*<AccountRouting\s+paused=\{routingPaused\}/);
+}]);
+checks.push(["account refresh behavioral regressions", async () => {
+  const { runAccountRefreshChecks } = require("../../scripts/test-account-refresh.cjs");
+  await runAccountRefreshChecks();
 }]);
 
 async function main() {
