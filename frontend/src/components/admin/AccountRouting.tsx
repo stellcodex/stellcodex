@@ -10,6 +10,8 @@ const primary =
   "rounded-lg bg-blue-700 px-4 py-2 font-semibold text-white disabled:opacity-50";
 const names = {
   drive: "Google Drive",
+  business: "Google İşletme Profili",
+  pinterest: "Pinterest",
   meta: "Facebook ve Instagram",
   youtube: "YouTube",
   x: "X",
@@ -245,6 +247,7 @@ export default function AccountRouting({
       <div hidden={accounts}>
         <AiWorkbench client={client} />
       </div>
+      <div hidden={!accounts}>
       <p className="text-xs text-slate-600" role="status">
         {measurement} · Kasa açık ve sekme görünürken 5 dakikada bir kontrol
         edilir. Hizmet hesapları saatte bir doğrulanır.
@@ -295,6 +298,8 @@ export default function AccountRouting({
                   Site hakkı · Bugün {left(e.policy.daily, day.requests)} · Bu
                   ay {left(e.policy.monthly, month.requests)}
                 </p>
+                {balance?.empty && <p className="font-semibold text-amber-800">Yetersiz bakiye</p>}
+                <details><summary className="cursor-pointer py-2 text-blue-700">Kullanım ve bakiye</summary>
                 <Usage entry={e} />
                 <p>
                   {e.policy.rate
@@ -329,6 +334,7 @@ export default function AccountRouting({
                 ) : (
                   <p>Sağlayıcı bakiyesi okunmuyor.</p>
                 )}
+                </details>
               </article>
             );
           })}
@@ -473,6 +479,7 @@ export default function AccountRouting({
           </details>
         ))}
       </details>
+      </div>
       <details hidden={accounts}>
         <summary className="cursor-pointer font-semibold text-blue-700">
           Şifreli sohbet arşivi ({client.info.threads?.length || 0})
@@ -709,7 +716,7 @@ export default function AccountRouting({
           {source && <p className="break-words text-xs">{source}</p>}
         </>
       )}
-      <details>
+      <details hidden={!accounts}>
         <summary className="cursor-pointer font-semibold text-blue-700">
           Sosyal hesaplar ve günlük kontrol sınırları
         </summary>

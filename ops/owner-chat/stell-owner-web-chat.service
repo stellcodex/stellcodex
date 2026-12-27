@@ -1,0 +1,26 @@
+[Unit]
+Description=Stellcodex isolated owner-only web chat gateway
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+EnvironmentFile=/etc/stell-owner-chat.conf
+UnsetEnvironment=STELL_MANAGER_OPERATOR_TOKEN
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+UMask=0077
+ExecStart=/usr/bin/python3 /opt/stell-owner-web-chat/web_gateway.py
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+MemoryMax=256M
+CPUQuota=25%
+TasksMax=24
+
+[Install]
+WantedBy=multi-user.target

@@ -7,7 +7,12 @@ import {
 } from "node:crypto";
 import type { Service } from "../lib/admin/connections";
 
-export type PageInfo = { id: string; name: string; instagram?: string };
+export type PageInfo = {
+  id: string;
+  name: string;
+  instagramId?: string;
+  instagram?: string;
+};
 import {
   configured,
   networks,
@@ -19,6 +24,17 @@ import { periodCounters, type Policy, type Meter } from "../lib/admin/routing";
 import { entries } from "./usageRouting";
 type Platform = "meta" | Pending["network"];
 export type Vault = {
+  studioCalls?: { id: string; expires: number }[];
+  monitor?: import("../lib/admin/listening").Monitor;
+  syncing?: {
+    approvedAt?: number;
+    last: number;
+    failed?: boolean;
+    cursor: number;
+  };
+  interactions?: import("../lib/admin/listening").Interaction[];
+  recovery?: import("../lib/admin/social").Recovery[];
+  posts?: import("../lib/admin/social").Post[];
   readUsage?: Partial<Record<Platform, Meter>>;
   readLimits?: Partial<Record<Platform, number>>;
   rules?: Partial<Record<Service, Policy>>;
@@ -27,8 +43,23 @@ export type Vault = {
   authorization?: Pending;
   keys: Partial<Record<Service, string>>;
   app?: { id: string; secret: string };
-  pending?: { state: string; expires: number };
-  meta?: { token: string; expires: number; pages: PageInfo[] };
+  pending?: {
+    messages?: boolean;
+    comments?: boolean;
+    publishing?: boolean;
+    state: string;
+    expires: number;
+  };
+  meta?: {
+    messages?: boolean;
+    comments?: boolean;
+    publishing?: boolean;
+    checked?: number;
+    failed?: number;
+    token: string;
+    expires: number;
+    pages: PageInfo[];
+  };
 };
 export type Profile = Vault & { id: string; label: string };
 export type Thread = {
@@ -39,6 +70,9 @@ export type Thread = {
   version: number;
 };
 export type Store = {
+  stellMemory?: import("./stellMemory").StellMemory;
+  background?: import("../lib/admin/social").WorkerLog;
+  paused?: boolean;
   integrations?: Partial<
     Record<
       import("../lib/admin/infrastructure").Vendor,
@@ -78,6 +112,8 @@ export function appFor(store: Store, n: Pending["network"]) {
 export function overview(store: Store, current: Profile) {
   return {
     ...summary(current),
+    background: store.background,
+    monitor: current.monitor,
     integrations: Object.fromEntries(
       Object.entries(store.integrations ?? {}).map(([id, value]) => [
         id,
@@ -99,6 +135,41 @@ export function overview(store: Store, current: Profile) {
           ? [
               {
                 platform,
+                targets:
+                  platform === "meta"
+                    ? {
+                        facebook: p.meta.pages.length,
+                        instagram: p.meta.pages.filter(
+                          (page) => page.instagramId,
+                        ).length,
+                      }
+                    : platform === "drive"
+                      ? {}
+                      : { [platform]: p.social[platform]?.subject ? 1 : 0 },
+                checked: account.checked,
+                failed: account.failed,
+                renewable:
+                  "refresh" in account &&
+                  !!account.refresh &&
+                  (!account.refreshExpires ||
+                    account.refreshExpires > Date.now()),
+                refreshExpires:
+                  "refreshExpires" in account
+                    ? account.refreshExpires
+                    : undefined,
+                name:
+                  platform === "meta"
+                    ? p.meta.pages.map((x) => x.name).join(", ")
+                    : p.social[platform].label,
+                instagram:
+                  platform === "meta"
+                    ? p.meta.pages
+                        .map((x) => x.instagram)
+                        .filter(Boolean)
+                        .join(", ")
+                    : undefined,
+                metrics:
+                  platform === "meta" ? undefined : p.social[platform].metrics,
                 expires: account.expires,
                 used: periodCounters(p.readUsage?.[platform]).day.requests,
                 limit: p.readLimits?.[platform] ?? 0,
@@ -178,12 +249,38 @@ export async function unseal<T = Store>(
 }
 export function summary(v: Vault) {
   return {
+    recovery: v.recovery,
+    posts: (v.posts ?? []).map(({ upload, ...post }) => post),
+    interactions: v.interactions,
+    syncing: v.syncing,
+    metaMessages: !!v.meta?.messages,
+    metaComments: !!v.meta?.comments,
+    metaPublishing: !!v.meta?.publishing,
     saved: Object.keys(v.keys),
     social: Object.fromEntries(
       Object.entries(v.social ?? {}).map(
-        ([name, { label, expires, refresh }]) => [
+        ([
           name,
-          { label, expires, renewable: !!refresh },
+          {
+            label,
+            expires,
+            refresh,
+            publishing,
+            engage,
+            subject,
+            refreshExpires,
+          },
+        ]) => [
+          name,
+          {
+            label,
+            expires,
+            subject,
+            engage,
+            publishing,
+            renewable:
+              !!refresh && (!refreshExpires || refreshExpires > Date.now()),
+          },
         ],
       ),
     ),

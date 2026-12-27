@@ -1,11 +1,28 @@
 "use client";
-import { useRef, useState, useEffect, type ReactNode } from "react";
+import { useRef, useState, useEffect, useMemo, type ReactNode } from "react";
 import type { Service } from "@/lib/admin/connections";
 import type { PageInfo } from "@/server/connectionVault";
+import { readNotice } from "@/lib/admin/socialHealth";
+import SocialCenter from "./SocialCenter";
 import ServiceAccounts from "./ServiceAccounts";
 import AccountRouting from "./AccountRouting";
 import type { Entry } from "@/lib/admin/routing";
 type Summary = {
+  recovery?: import("@/lib/admin/social").Recovery[];
+  posts?: Omit<import("@/lib/admin/social").Post, "upload">[];
+  inbox?: { author: string; text: string; time: string }[];
+  syncing?: {
+    approvedAt?: number;
+    last: number;
+    failed?: boolean;
+    cursor: number;
+  };
+  interactions?: import("@/lib/admin/listening").Interaction[];
+  background?: import("@/lib/admin/social").WorkerLog;
+  monitor?: import("@/lib/admin/listening").Monitor;
+  metaMessages?: boolean;
+  metaComments?: boolean;
+  metaPublishing?: boolean;
   integrations?: Partial<
     Record<
       import("@/lib/admin/infrastructure").Vendor,
@@ -31,6 +48,19 @@ type Summary = {
     label: string;
     accounts: {
       platform: string;
+      targets?: Partial<
+        Record<
+          import("@/lib/admin/social").Channel | "business" | "pinterest",
+          number
+        >
+      >;
+      name?: string;
+      instagram?: string;
+      checked?: number;
+      failed?: number;
+      renewable?: boolean;
+      refreshExpires?: number;
+      metrics?: string;
       expires: number;
       limit: number;
       used: number;
@@ -42,7 +72,14 @@ type Summary = {
   customApps: string[];
   social?: Record<
     string,
-    { label: string; expires: number; renewable?: boolean }
+    {
+      label: string;
+      expires: number;
+      renewable?: boolean;
+      subject?: string;
+      engage?: boolean;
+      publishing?: boolean;
+    }
   >;
   profile: string;
   profiles: { id: string; label: string; count: number; meta: boolean }[];
@@ -58,6 +95,13 @@ export type VaultClient = {
   ) => Promise<
     Summary & { models: string[]; reply: string; url: string; state: string }
   >;
+};
+export type VaultSession = {
+  profile: string;
+  generation?: string;
+  routes: Entry[];
+  threads?: Summary["threads"];
+  call: VaultClient["call"];
 };
 const field = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2";
 const primary =
@@ -96,10 +140,18 @@ async function post(body: Record<string, unknown>, signal?: AbortSignal) {
 export default function ConnectionVault({
   children,
   accounts = false,
+  socialMode = false,
+  aiMode, manage, onSession,
 }: {
   accounts?: boolean;
+  socialMode?: boolean;
+  aiMode: boolean;
+  manage: () => void;
+  onSession?: (session: VaultSession | null) => void;
   children: (client?: VaultClient) => ReactNode;
 }) {
+  const [services, showServices] = useState(false);
+  const [socialKeys, setSocialKeys] = useState(false);
   const [versions, setVersions] = useState<string[]>([]);
   const [generation, select] = useState("");
   const [reset, resetting] = useState(false);
@@ -177,6 +229,8 @@ export default function ConnectionVault({
     }
   }
   function lock() {
+    sessionEpoch.current++;
+    onSession?.(null);
     set(undefined);
     setPassword("");
     confirmPassword("");
@@ -210,36 +264,74 @@ export default function ConnectionVault({
     }
   }
   const queue = useRef<Promise<unknown>>(Promise.resolve());
-  const client: VaultClient = info
-    ? {
+  const sessionEpoch = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const client = useMemo<VaultClient | undefined>(() => {
+    if (!info) return undefined;
+    const epoch = sessionEpoch.current;
+    return {
         info,
         call: async (data) => {
-          const work = queue.current.then(() =>
-            post({
+          const notice = readNotice(data);
+          if (
+            notice &&
+            !confirm(
+              notice +
+                " için API kotası kullanılabilir ve ücret oluşabilir. Bu işlemi onaylıyor musunuz?",
+            )
+          )
+            throw Error("İşlem iptal edildi.");
+          const work = queue.current.then(() => {
+            if (!mounted.current || epoch !== sessionEpoch.current) throw Error("Kasa oturumu kapandı.");
+            return post({
               profile: info.profile,
               ...data,
+              readApproved: notice ? true : undefined,
               generation: generation || undefined,
               password: password || undefined,
-            }),
-          );
+            });
+          });
           queue.current = work.then(
             () => undefined,
             () => undefined,
           );
           const result = await work;
-          if (result.saved)
-            set((old) => (old?.profile === info.profile ? result : old));
+          if (!mounted.current || epoch !== sessionEpoch.current) throw Error("Kasa oturumu kapandı.");
+          if (Array.isArray(result.saved) && Array.isArray(result.routes))
+            set((old) => {
+              if (!old || old.profile !== info.profile) return old;
+              // A chat may target another profile; do not switch the selected account.
+              if (result.profile !== old.profile && ["chat", "automatic", "tool"].includes(String(data.action)))
+                return { ...old, routes: result.routes, threads: result.threads };
+              return result;
+            });
           if (result.error)
             throw Error(
               result.error + " " + (result.attempts ?? []).join(" → "),
             );
           return result;
         },
-      }
-    : undefined;
+      };
+  }, [info, generation, password]);
+  useEffect(() => {
+    if (client) {
+      onSession?.({
+        profile: client.info.profile,
+        generation: generation || undefined,
+        routes: client.info.routes,
+        threads: client.info.threads,
+        call: client.call,
+      });
+    } else if (exists !== undefined || unavailable) onSession?.(null);
+  }, [client, generation, exists, unavailable, onSession]);
+  useEffect(() => () => onSession?.(null), [onSession]);
   return (
     <div className="space-y-4 text-sm">
-      <div className="rounded-xl border border-blue-200 bg-blue-50 p-4">
+      <div hidden={!!info && (aiMode||socialMode||accounts) && !error} className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-bold text-blue-950">
             Bağlantılar ·{" "}
@@ -425,17 +517,39 @@ export default function ConnectionVault({
         {error && <p role="alert">{error}</p>}
       </div>
 
+      {client && accounts && <nav className="flex gap-2">
+        <button className={services?secondary:primary} aria-pressed={!services} onClick={()=>showServices(false)}>Kota ve maliyet</button>
+        <button className={services?primary:secondary} aria-pressed={services} onClick={()=>showServices(true)}>Hizmet hesapları</button>
+      </nav>}
+      {client && !socialMode && !aiMode && !accounts && <Profiles key={"profiles:" + info.profile} client={client} />}
+      {client && !accounts && !aiMode && !socialMode && <nav className="flex flex-wrap gap-2">
+        <button className={!socialKeys?primary:secondary} aria-pressed={!socialKeys} onClick={()=>setSocialKeys(false)}>Yapay zekâ API’leri</button>
+        <button className={socialKeys?primary:secondary} aria-pressed={socialKeys} onClick={()=>setSocialKeys(true)}>Sosyal hesaplar ve Drive</button>
+      </nav>}
       {client && (
-        <AccountRouting
-          accounts={accounts}
-          key={"routing:" + info.profile}
+        <div hidden={!aiMode && (!accounts || services)}>
+          <AccountRouting
+            accounts={accounts}
+            key={"routing:" + info.profile}
+            client={client}
+          />
+        </div>
+      )}
+      {client && (
+        <SocialCenter
+          key={"social:" + info.profile}
           client={client}
+          visible={socialMode}
+          connect={(network)=>{
+            setSocialKeys(true);
+            manage();
+            requestAnimationFrame(()=>document.getElementById("connect-"+network)?.scrollIntoView({block:"center"}));
+          }}
         />
       )}
-      {client && accounts && <ServiceAccounts client={client} />}
-      {client && <Profiles key={"profiles:" + info.profile} client={client} />}
+      {client && accounts && <div hidden={!services}><ServiceAccounts client={client} /></div>}
       {client && (
-        <section
+        <section hidden={accounts || aiMode || socialMode || !socialKeys}
           key={info.profile}
           className="rounded-xl border bg-white px-4 py-3"
         >
@@ -443,15 +557,15 @@ export default function ConnectionVault({
             Google Drive ve sosyal medya
           </h2>
           <p className="pb-3 text-slate-600">
-            Profil bilgileri okunur. Desteklenen izinler kontrolde yenilenir.
-            Paylaşım yapılmaz.
+            Hesap izni vermek paylaşım yapmaz. Yayın izni isteğe bağlıdır. Her
+            gönderiyi StellSosyal bölümünde ayrı onaylayın.
           </p>
           <Meta client={client} />
           <Social client={client} />
         </section>
       )}
       <div
-        hidden={accounts}
+        hidden={accounts || socialMode || aiMode || socialKeys}
         key={info ? "providers:" + info.profile : "closed"}
       >
         {children(client)}
@@ -486,6 +600,9 @@ function useConsentTab() {
 function Meta({ client }: { client: VaultClient }) {
   const popup = useConsentTab();
   const { appId, pages, expires } = client.info;
+  const [comments, allowComments] = useState(!!client.info.metaComments);
+  const [engage, setEngage] = useState(!!client.info.metaMessages);
+  const [publishing, allow] = useState(!!client.info.metaPublishing);
   const [id, edit] = useState("");
   const [secret, hide] = useState("");
   const [busy, wait] = useState(false);
@@ -503,7 +620,11 @@ function Meta({ client }: { client: VaultClient }) {
         action = "start";
         extra = {};
       }
-      const result = await client.call({ action, ...extra });
+      const result = await client.call({
+        action,
+        ...extra,
+        ...(action === "start" ? { publishing, comments, engage } : {}),
+      });
       hide("");
       edit("");
       link(
@@ -534,6 +655,7 @@ function Meta({ client }: { client: VaultClient }) {
   return (
     <fieldset
       disabled={busy}
+      id="connect-meta"
       className="border-t border-slate-100 py-3 space-y-3"
     >
       <div className="flex items-center justify-between gap-2">
@@ -555,6 +677,34 @@ function Meta({ client }: { client: VaultClient }) {
           </button>
         )}
       </div>
+      <label className="block">
+        <input
+          type="checkbox"
+          checked={publishing}
+          onChange={(e) => allow(e.target.checked)}
+        />{" "}
+        Bağlarken Facebook Sayfası ve Instagram profesyonel hesabı için yayın
+        izni iste (pages_manage_posts, instagram_content_publish)
+      </label>
+      <label className="block">
+        <input
+          type="checkbox"
+          checked={comments}
+          onChange={(e) => allowComments(e.target.checked)}
+        />{" "}
+        Bağlarken Meta yorum izni iste (pages_read_user_content,
+        instagram_manage_comments)
+      </label>
+      <label className="block">
+        <input
+          type="checkbox"
+          checked={engage}
+          onChange={(e) => setEngage(e.target.checked)}
+        />{" "}
+        Messenger ve Instagram mesajlarını okuma ve Facebook yorumlarını
+        yanıtlama izinlerini iste (pages_messaging, instagram_manage_messages,
+        pages_manage_engagement)
+      </label>
       {!appId ? (
         <details>
           <summary className="cursor-pointer text-blue-700 font-semibold">
@@ -682,13 +832,13 @@ function Profiles({ client }: { client: VaultClient }) {
   return (
     <fieldset
       disabled={busy}
-      className="space-y-3 rounded-xl border border-slate-200 bg-white p-4"
+      className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-slate-200 bg-white px-3 py-2"
     >
-      <label className="block font-bold">
+      <label className="flex flex-wrap items-center gap-3 font-bold">
         Etkin hesap · {profiles.length}/25
         <select
           value={profile}
-          className={field + " mt-2 font-normal"}
+          className="min-w-0 rounded-lg border px-3 font-normal"
           onChange={(e) => run("selectProfile", { profile: e.target.value })}
         >
           {profiles.map((p) => (
@@ -698,6 +848,8 @@ function Profiles({ client }: { client: VaultClient }) {
           ))}
         </select>
       </label>
+      <details>
+        <summary className="cursor-pointer py-2 font-semibold text-blue-700">Profil yönetimi</summary>
       {profiles.length < 10 && (
         <button
           className={secondary}
@@ -706,10 +858,7 @@ function Profiles({ client }: { client: VaultClient }) {
           Profil sayısını 10’a tamamla
         </button>
       )}
-      <details>
-        <summary className="cursor-pointer font-semibold text-blue-700">
-          Başka hesap ekle veya düzenle
-        </summary>
+
         <p className="text-xs text-slate-600">
           Her hesap kendi anahtarlarını ve Meta oturumunu kullanır. Hesap
           değiştirince açık sohbetler ve kaydedilmemiş metinler temizlenir.
@@ -768,6 +917,14 @@ function Profiles({ client }: { client: VaultClient }) {
 function Social({ client }: { client: VaultClient }) {
   const popup = useConsentTab();
   const [setup, setSetup] = useState("");
+  const [engagement, permit] = useState<Record<string, boolean>>({});
+  const [writeMode, setWriteMode] = useState<Record<string, boolean>>({});
+  const extraScopes = {
+    youtube: "youtube.upload",
+    x: "tweet.write",
+    linkedin: "w_member_social",
+    tiktok: "video.upload",
+  };
   const [login, setLogin] = useState<{
     network: string;
     url: string;
@@ -780,7 +937,20 @@ function Social({ client }: { client: VaultClient }) {
     setBusy(true);
     show("");
     try {
-      const result = await client.call({ action, network, ...fields });
+      const result = await client.call({
+        action,
+        network,
+        ...fields,
+        ...(action === "socialStart"
+          ? {
+              engage:
+                engagement[network] ?? !!client.info.social?.[network]?.engage,
+              publishing:
+                writeMode[network] ??
+                !!client.info.social?.[network]?.publishing,
+            }
+          : {}),
+      });
       if (action === "socialStart") {
         setSetup("");
         setLogin({ network, url: result.url, state: result.state });
@@ -815,6 +985,16 @@ function Social({ client }: { client: VaultClient }) {
     return () => channel.close();
   }, [login]);
   const platforms = {
+    pinterest: [
+      "Pinterest",
+      "https://developers.pinterest.com/apps/",
+      "Pinterest API v5 · user_accounts:read · Hesap ve sağlanan istatistikler. Yayın izni istenmez.",
+    ],
+    business: [
+      "Google İşletme Profili",
+      "https://console.cloud.google.com/apis/credentials",
+      "Business Profile Account Management API · business.manage · Google bu uç nokta için yönetim kapsamı ister. StellCodex yalnızca ilk sayfadaki ilk hesap kaydını okur. Google erişim onayı gerekebilir.",
+    ],
     drive: [
       "Google Drive",
       "https://console.cloud.google.com/apis/credentials",
@@ -849,7 +1029,11 @@ function Social({ client }: { client: VaultClient }) {
         const active = account && account.expires > Date.now();
         const toggle = () => setSetup(setup === network ? "" : network);
         return (
-          <div key={network} className="border-t border-slate-100 py-3">
+          <div
+            id={"connect-" + network}
+            key={network}
+            className="border-t border-slate-100 py-3"
+          >
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex-1">
                 <strong>{name}</strong>
@@ -913,12 +1097,55 @@ function Social({ client }: { client: VaultClient }) {
                     : "Kurulumu aç"}
               </button>
             </div>
+            {["youtube", "x"].includes(network) && (
+              <label className="block text-xs">
+                <input
+                  type="checkbox"
+                  checked={engagement[network] ?? !!account?.engage}
+                  onChange={(e) =>
+                    permit({ ...engagement, [network]: e.target.checked })
+                  }
+                />{" "}
+                {network === "x"
+                  ? "Özel mesajları okuma izni (dm.read)"
+                  : "Yorum yanıtları için genişletilmiş izin (youtube.force-ssl)"}
+              </label>
+            )}
+            {network !== "drive" &&
+              network !== "business" &&
+              network !== "pinterest" && (
+                <label className="my-2 block text-xs">
+                  <input
+                    type="checkbox"
+                    checked={writeMode[network] ?? !!account?.publishing}
+                    onChange={(e) =>
+                      setWriteMode({
+                        ...writeMode,
+                        [network]: e.target.checked,
+                      })
+                    }
+                  />{" "}
+                  Bağlarken{" "}
+                  {network === "tiktok"
+                    ? "TikTok gelen kutusuna yükleme"
+                    : "yayınlama"}{" "}
+                  izni iste · {extraScopes[network]}
+                </label>
+              )}
             {setup === network && (
               <form
+                autoComplete="off"
                 className="mt-3 space-y-3 rounded-lg bg-slate-50 p-4"
                 onSubmit={(e) => {
                   e.preventDefault();
                   const data = new FormData(e.currentTarget);
+                  if (
+                    !confirm(
+                      name +
+                        " geliştirici uygulamasına ait kimlik ve gizli anahtarı kontrol ettiniz mi? StellCodex parolanızı bu alana girmeyin.",
+                    )
+                  )
+                    return;
                   void act("socialStart", network, {
                     application: {
                       id: String(data.get("id")).trim(),
@@ -944,11 +1171,20 @@ function Social({ client }: { client: VaultClient }) {
                   {window.location.origin + "/owner-connections/callback"}
                 </code>
                 <p>Gerekli izinler · {scope}</p>
+                <p className="text-sm font-medium text-amber-900">
+                  Yalnızca {name} geliştirici panelindeki uygulama bilgilerini
+                  kullanın. Tarayıcının doldurduğu oturum parolasını
+                  kaydetmeyin.
+                </p>
                 <label className="block">
                   {network === "tiktok" ? "Client Key" : "Client ID"}
                   <input
                     required
                     name="id"
+                    minLength={3}
+                    maxLength={256}
+                    pattern="[a-zA-Z0-9_.\-]{3,256}"
+                    title="Geliştirici panelindeki uygulama kimliğini girin."
                     autoComplete="off"
                     className={field}
                   />
@@ -959,7 +1195,9 @@ function Social({ client }: { client: VaultClient }) {
                     required
                     type="password"
                     name="secret"
-                    autoComplete="off"
+                    minLength={8}
+                    maxLength={512}
+                    autoComplete="new-password"
                     className={field}
                   />
                 </label>
