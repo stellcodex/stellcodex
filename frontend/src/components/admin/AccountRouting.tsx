@@ -3,6 +3,7 @@ import AiWorkbench, { Voice } from "./AiWorkbench";
 import { useState, useRef, useEffect, useLayoutEffect } from "react";
 import type { VaultClient } from "./ConnectionVault";
 import { services, type Message } from "@/lib/admin/connections";
+import { refreshOwnerAccounts } from "@/lib/admin/account-refresh";
 import { detectTask, tasks, type Entry, type Task } from "@/lib/admin/routing";
 const field =
   "block mt-1 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2";
@@ -85,43 +86,22 @@ export default function AccountRouting({
     messages.unshift(...pair);
   }
   const [measurement, status] = useState("");
-  const running = useRef(false);
-  const lastDrive = useRef(0);
-  const current = useRef({ client, busy, paused });
+  const refreshState = useRef({ running: false, lastDrive: 0 });
+  const current = useRef({ client, busy, paused, active: false });
   useLayoutEffect(() => {
-    current.current = { client, busy, paused };
+    current.current = { client, busy, paused, active: true };
+    return () => {
+      current.current.active = false;
+    };
   });
-  async function refreshAccounts(manual = false) {
-    if (running.current || current.current.busy || current.current.paused) return;
-    running.current = true;
-    status("Hesaplar kontrol ediliyor…");
-    try {
-      const result = await current.current.client.call({
-        action: "measure",
-        manual,
-      });
-      status(result.notice || "");
-      if (
-        !current.current.paused &&
-        document.visibilityState === "visible" &&
-        result.social?.drive &&
-        (manual || Date.now() - lastDrive.current >= 3600000)
-      ) {
-        lastDrive.current = Date.now();
-        try {
-          await current.current.client.call({
-            action: "socialCheck",
-            network: "drive",
-          });
-        } catch (e) {
-          status((result.notice || "") + " · Google Drive: " + e.message);
-        }
-      }
-    } catch (e) {
-      status("Kontrol başarısız. " + e.message);
-    } finally {
-      running.current = false;
-    }
+  function refreshAccounts(manual = false) {
+    return refreshOwnerAccounts({
+      state: refreshState.current,
+      read: () => current.current,
+      visible: () => document.visibilityState === "visible",
+      status,
+      manual,
+    });
   }
   useEffect(() => {
     if (paused) return;
@@ -130,7 +110,7 @@ export default function AccountRouting({
       if (
         document.visibilityState !== "visible" ||
         current.current.busy ||
-        running.current ||
+        refreshState.current.running ||
         Date.now() - last < 300000
       )
         return;
@@ -252,6 +232,7 @@ export default function AccountRouting({
       <div hidden={accounts}>
         <AiWorkbench client={client} />
       </div>
+      <div hidden={!accounts}>
       <p className="text-xs text-slate-600" role="status">
         {measurement} · Kasa açık ve sekme görünürken 5 dakikada bir kontrol
         edilir. Hizmet hesapları saatte bir doğrulanır.
@@ -302,6 +283,8 @@ export default function AccountRouting({
                   Site hakkı · Bugün {left(e.policy.daily, day.requests)} · Bu
                   ay {left(e.policy.monthly, month.requests)}
                 </p>
+                {balance?.empty && <p className="font-semibold text-amber-800">Yetersiz bakiye</p>}
+                <details><summary className="cursor-pointer py-2 text-blue-700">Kullanım ve bakiye</summary>
                 <Usage entry={e} />
                 <p>
                   {e.policy.rate
@@ -336,6 +319,7 @@ export default function AccountRouting({
                 ) : (
                   <p>Sağlayıcı bakiyesi okunmuyor.</p>
                 )}
+                </details>
               </article>
             );
           })}
@@ -480,6 +464,7 @@ export default function AccountRouting({
           </details>
         ))}
       </details>
+      </div>
       <details hidden={accounts}>
         <summary className="cursor-pointer font-semibold text-blue-700">
           Şifreli sohbet arşivi ({client.info.threads?.length || 0})
@@ -716,7 +701,7 @@ export default function AccountRouting({
           {source && <p className="break-words text-xs">{source}</p>}
         </>
       )}
-      <details>
+      <details hidden={!accounts}>
         <summary className="cursor-pointer font-semibold text-blue-700">
           Sosyal hesaplar ve günlük kontrol sınırları
         </summary>

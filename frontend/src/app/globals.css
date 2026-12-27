@@ -75,3 +75,17 @@ input, select, textarea { font-size: max(16px, 1rem); max-width: 100%; }
 }
 .action:hover { background: #134e4a; }
 button:disabled { cursor: not-allowed; }
+
+.owner-dashboard input:is([type="checkbox"], [type="radio"]) {
+  min-width: 18px;
+  min-height: 18px;
+  width: 18px;
+  height: 18px;
+  vertical-align: middle;
+  accent-color: #1d4ed8;
+}
+.owner-dashboard fieldset { min-inline-size: 0; }
+.owner-dashboard summary { min-height: 32px; }
+@media (pointer: fine) {
+  .owner-dashboard aside nav button { min-height: 36px; }
+}

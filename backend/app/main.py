@@ -24,13 +24,13 @@ def root_stell_health():
 
 
 @app.get("/s/{token}")
-def resolve_share_short(token: str, db: Session = Depends(get_db)):
-    return resolve_share_token(token=token, db=db)
+def resolve_share_short(token: str, request: Request, db: Session = Depends(get_db)):
+    return resolve_share_token(token=token, request=request, db=db)
 
 
 @app.get("/share/{token}")
-def resolve_share_alias(token: str, db: Session = Depends(get_db)):
-    return resolve_share_token(token=token, db=db)
+def resolve_share_alias(token: str, request: Request, db: Session = Depends(get_db)):
+    return resolve_share_token(token=token, request=request, db=db)
 
 
 @app.api_route("/stell-ai/agents/run", methods=["POST", "OPTIONS"], include_in_schema=False)
