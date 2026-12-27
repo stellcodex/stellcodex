@@ -1,13 +1,6 @@
 name: Config Backup → Drive
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'ops/**'
-      - '.github/workflows/**'
-      - 'backend/requirements.txt'
-      - 'backend/Dockerfile*'
   schedule:
     # Her gün 02:00 UTC — sunucu backup'ından önce
     - cron: '0 2 * * *'
