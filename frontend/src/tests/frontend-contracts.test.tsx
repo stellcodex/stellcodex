@@ -1,3 +1,4 @@
+import { contextFor, intent } from "../components/admin/UnifiedChat";
 import { machine, shellInput } from "../server/stellShell";
 import {vaultChecks} from "./vaultChecks";
 import { connect, input as connectionInput } from "../server/ownerConnections";
@@ -773,6 +774,56 @@ const checks: Array<[string, () => void | Promise<void>]> = [
   assert.equal(useSharesSource.includes("slice(0, 50)"), false);
   }],
 ];
+
+checks.push(["shared chat carries five complete turns across model changes", () => {
+  const turns = Array.from({length: 12}, (_,i) => ({
+    role: i % 2 ? "assistant" as const : "user" as const,
+    label: "internal route", content: String(i),
+  }));
+  const messages = contextFor(turns, "next");
+  assert.equal(messages.length, 11);
+  assert.deepEqual(messages[0], {role:"user",content:"2"});
+  assert.deepEqual(messages.at(-1), {role:"user",content:"next"});
+  turns[11].content = "x".repeat(32001);
+  assert.equal(contextFor(turns,"next").length,1);
+}]);
+
+checks.push(["chat routes creation prompts and respects manual mode", () => {
+  assert.equal(intent("Bir web sitesi oluştur"),"site");
+  assert.equal(intent("Şirket logosu tasarla"),"draw");
+  assert.equal(intent("Resim oluştur","chat"),"chat");
+  assert.equal(intent("/dosya hatayı düzelt"),"file");
+  assert.equal(intent("/ajan test"),"agent");
+}]);
+checks.push(["Codex uses Responses API with storage disabled",async()=>{
+  const messages=[{role:"user" as const,content:"merhaba"}];
+  const r=await connect({action:"chat",service:"openai",key:"fake-key-test",model:"gpt-5.3-codex",messages},async(url,opt)=>{
+    assert.equal(String(url),"https://api.openai.com/v1/responses");
+    const body=JSON.parse(String(opt.body));
+    assert.equal(body.store,false);
+    assert.deepEqual(body.input,messages);
+    return Response.json({status:"completed",output:[{type:"message",content:[{type:"output_text",text:"ok"}]}]});
+  });
+  assert.equal(r.reply,"ok");
+}]);
+
+checks.push(["hidden account routing uses committed-state refresh helper", () => {
+  const source = fs.readFileSync(path.join(frontendRoot, "components", "admin", "AccountRouting.tsx"), "utf8");
+  assert.match(source, /return refreshOwnerAccounts\(\{/);
+  assert.match(source, /state:\s*refreshState\.current/);
+  assert.match(source, /read:\s*\(\)\s*=>\s*current\.current/);
+  assert.match(source, /visible:\s*\(\)\s*=>\s*document\.visibilityState\s*===\s*"visible"/);
+  assert.match(source, /current\.current = \{ client, busy, paused, active: true \}/);
+  assert.match(source, /current\.current\.active = false/);
+  assert.match(source, /onClick=\{\(\) => refreshAccounts\(true\)\}/);
+  const vault = fs.readFileSync(path.join(frontendRoot, "components", "admin", "ConnectionVault.tsx"), "utf8");
+  assert.match(vault, /const routingPaused = !aiMode && \(!accounts \|\| services\);/);
+  assert.match(vault, /<div hidden=\{routingPaused\}>\s*<AccountRouting\s+paused=\{routingPaused\}/);
+}]);
+checks.push(["account refresh behavioral regressions", async () => {
+  const { runAccountRefreshChecks } = require("../../scripts/test-account-refresh.cjs");
+  await runAccountRefreshChecks();
+}]);
 
 async function main() {
   let failures = 0;

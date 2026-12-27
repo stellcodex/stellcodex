@@ -75,6 +75,26 @@ const { processPost, postInput } = require("../src/server/socialPublish");
       "one",
     ),
   );
+  const recover = {
+    kind: "recoverable",
+    id,
+    draft,
+    variants: { linkedin: "LinkedIn" },
+  };
+  const original = JSON.stringify(p.posts);
+  for (let i = 0; i < 7; i++)
+    await run({ ...recover, id: require("node:crypto").randomUUID() });
+  await run(recover);
+  await run(recover);
+  assert.equal(p.recovery.length, 5);
+  assert.equal(p.recovery[0].variants.linkedin, "LinkedIn");
+  assert(
+    !postInput.safeParse({ ...recover, draft: { ...draft, approved: true } })
+      .success,
+  );
+  await run({ kind: "discardRecovery", id });
+  assert.equal(p.recovery.length, 4);
+  assert.equal(JSON.stringify(p.posts), original);
   assert.equal(calls, 0);
   console.log(
     "Atomic drafts, history, stale approvals and schedule isolation OK",

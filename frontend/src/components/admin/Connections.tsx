@@ -1,5 +1,5 @@
 "use client";
-import ConnectionVault, { type VaultClient } from "./ConnectionVault";
+import ConnectionVault, { type VaultClient, type VaultSession } from "./ConnectionVault";
 import { useState } from "react";
 import {
   ids,
@@ -28,12 +28,16 @@ const channels = [
 export default function Connections({
   accounts = false,
   socialMode = false,
+  aiMode, manage, onSession,
 }: {
   accounts?: boolean;
   socialMode?: boolean;
+  aiMode: boolean;
+  manage: () => void;
+  onSession?: (session: VaultSession | null) => void;
 }) {
   return (
-    <ConnectionVault accounts={accounts} socialMode={socialMode}>
+    <ConnectionVault aiMode={aiMode} manage={manage} accounts={accounts} socialMode={socialMode} onSession={onSession}>
       {(client) => <Providers client={client} />}
     </ConnectionVault>
   );
@@ -44,10 +48,11 @@ function Providers({ client }: { client?: VaultClient }) {
   const all: Provider[] = ["stell", ...ids];
   return (
     <section className="rounded-xl border border-slate-200 bg-white px-4 py-3">
-      <h2 className="py-2 text-base font-bold">Yapay zekâ</h2>
+
       {!client && (
         <p className="text-slate-600">Kalıcı bağlantılar için kasayı açın.</p>
       )}
+      <div className="grid items-start gap-x-6 lg:grid-cols-2">
       {all.map((id) => {
         const ready =
           id === "stell" ||
@@ -55,7 +60,7 @@ function Providers({ client }: { client?: VaultClient }) {
           client?.info.saved.some((x) => x === id);
         const open = selected === id;
         return (
-          <div key={id} className="border-t border-slate-100">
+          <div key={id} className={open?"min-w-0 lg:col-span-2":"min-w-0 border-t border-slate-100"}>
             <button
               type="button"
               className="flex w-full items-center gap-3 py-3 text-left hover:bg-slate-50"
@@ -105,7 +110,7 @@ function Providers({ client }: { client?: VaultClient }) {
             </div>
           </div>
         );
-      })}
+      })}</div>
     </section>
   );
 }
@@ -127,6 +132,8 @@ function ProviderPanel({
   const [model, choose] = useState<string>(config?.[2] ?? "");
   const [channel, target] = useState(channels[0]);
   const [prompt, edit] = useState("");
+  const [balanceFallback, allowBackup] = useState(true);
+  const [sources, setSources] = useState<Record<number,string>>({});
   const [history, save] = useState<Message[]>([]);
   const [session, remember] = useState<string>();
   const [busy, wait] = useState(false);
@@ -135,6 +142,7 @@ function ProviderPanel({
   const [copied, copy] = useState(false);
   function reset() {
     save([]);
+    setSources({});
     remember(undefined);
     verify(false);
     warn("");
@@ -167,7 +175,7 @@ function ProviderPanel({
         service: id,
         ...(test
           ? { action: "models" }
-          : { action: "chat", model: model.trim(), messages }),
+          : { action: "chat", model: model.trim(), messages, ...(client && id==="deepseek" ? {balanceFallback} : {}) }),
       };
       let data;
       if (client) {
@@ -194,6 +202,14 @@ function ProviderPanel({
         verify(true);
         change(true);
       } else {
+        const answerSource = data.attempts?.at(-1) || label(id);
+        setSources(old => {
+          const next: Record<number,string> = {};
+          const offset = Math.max(0,history.length-10);
+          messages.forEach((_,i)=>{if(old[i+offset]) next[i]=old[i+offset]});
+          next[messages.length] = answerSource;
+          return next;
+        });
         save([...messages, { role: "assistant", content: data.reply }]);
         edit("");
       }
@@ -370,7 +386,7 @@ function ProviderPanel({
               }
             >
               <strong className="mb-1 block">
-                {m.role === "user" ? "Siz" : label(id)}
+                {m.role === "user" ? "Siz" : sources[i] || label(id)}
               </strong>
               {m.content}
             </div>
@@ -401,6 +417,10 @@ function ProviderPanel({
               onChange={(e) => edit(e.target.value)}
             />
           </label>
+          {client && id==="deepseek" && <label className="flex items-center gap-2 rounded-lg bg-blue-50 p-3">
+            <input type="checkbox" checked={balanceFallback} onChange={e=>allowBackup(e.target.checked)}/>
+            Bakiye yetersizse aynı profilde otomatik seçime açık diğer API’lere geç. Mesaj ve son 5 konuşma turu toplam en fazla 3 servise iletilebilir. Ücret oluşabilir.
+          </label>}
           <p className="text-xs text-slate-600">
             Mesaj ve sohbet bağlamı seçilen servise gider. Sosyal medya
             taslakları otomatik paylaşılmaz.

@@ -308,6 +308,8 @@ async function call(scenario, action, code, fields = {}, cookie = true) {
   await call("remove", "infraRemove", 200, infra);
   global.fetch = authFetch;
   for (const [network, identity] of Object.entries({
+    business: { accounts: [{ accountName: "demo", name: "accounts/123" }] },
+    pinterest: { id: "987", username: "demo" },
     x: { data: { username: "demo" } },
     youtube: { items: [{ snippet: { title: "demo" } }] },
     linkedin: { name: "demo" },
@@ -367,8 +369,16 @@ async function call(scenario, action, code, fields = {}, cookie = true) {
     assert.equal(result.social[network].label, "demo");
     assert(!JSON.stringify(result).includes("synthetic-"));
     await call(network, "socialFinish", 409, grant);
-    await call(network, "socialCheck", 200, args);
-    const control = { ...fields, platform: network };
+    if (network !== "drive") {
+      await call(network, "socialCheck", 403, args);
+      await call(network, "socialMaintain", 403, {
+        ...fields,
+        platform: network,
+      });
+      await call(network, "checkNext", 403, { ...fields, platform: network });
+    }
+    await call(network, "socialCheck", 200, { ...args, readApproved: true });
+    const control = { ...fields, platform: network, readApproved: true };
     await call(network, "socialLimit", 200, {
       ...control,
       limit: 2,

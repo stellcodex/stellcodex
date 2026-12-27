@@ -6,6 +6,11 @@ export const channels = [
   "tiktok",
   "youtube",
 ] as const;
+export const profileOnly = {
+  pinterest: "Pinterest",
+  business: "Google İşletme Profili",
+} as const;
+export const profileNetworks = [...channels, "pinterest", "business"] as const;
 export type Channel = (typeof channels)[number];
 export const channelNames: Record<Channel, string> = {
   facebook: "Facebook",
@@ -23,6 +28,12 @@ export type Draft = {
   media?: string;
   title?: string;
   visibility?: "private" | "public" | "unlisted";
+};
+export type Recovery = {
+  id: string;
+  at: number;
+  draft: Draft;
+  variants: Partial<Record<Channel, string>>;
 };
 export type Post = Draft & {
   id: string;
@@ -68,6 +79,7 @@ export const chunkSize = 2 * 1024 * 1024;
 
 export type WorkerLog = {
   since: number;
+  slots?: import("./socialHealth").RunSlot[];
   last?: number;
   success?: number;
   next?: number;

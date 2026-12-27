@@ -8,6 +8,7 @@ export type Entry = {
   topic?: string;
 };
 export type Monitor = {
+  approvedAt?: number;
   enabled: boolean;
   terms: string[];
   sources: ("youtube" | "x")[];
