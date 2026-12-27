@@ -37,23 +37,24 @@ jobs:
           token = ${{ secrets.RCLONE_GDRIVE_TOKEN }}
           EOF
 
-      - name: ops/ → Drive
+      - name: Build and verify immutable archive
+        shell: bash
         run: |
-          if [ -d ops ] && find ops -type f | grep -q .; then
-            TS=$(date +%Y%m%d_%H%M%S)
-            rclone copy ops/ \
-              "gdrive:stellcodex-genois/backups/config/ops_${TS}/" \
-              --include "*.sh" --include "*.yml" --include "*.yaml" \
-              --include "*.json"
-          else
-            echo "ops/ tracked content not present in this ref; skipping."
-          fi
-
-      - name: CI workflows → Drive
-        run: |
-          TS=$(date +%Y%m%d_%H%M%S)
-          rclone copy .github/workflows/ \
-            "gdrive:stellcodex-genois/backups/config/ci_${TS}/"
+          set -euo pipefail
+          ID="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${GITHUB_SHA}"
+          ROOT="$(mktemp -d)"
+          trap 'rm -rf "$ROOT"' EXIT
+          mkdir -p "$ROOT/payload"
+          git archive HEAD ops .github/workflows | gzip -n > "$ROOT/payload/config.tar.gz"
+          (cd "$ROOT/payload" && sha256sum config.tar.gz > SHA256SUMS && sha256sum -c SHA256SUMS)
+          DEST="gdrive:stellcodex-genois/backups/config/archive_${ID}"
+          rclone copy "$ROOT/payload/" "$DEST/" --immutable
+          mkdir "$ROOT/verify"
+          rclone copy "$DEST/" "$ROOT/verify/" --include config.tar.gz --include SHA256SUMS
+          cmp "$ROOT/payload/SHA256SUMS" "$ROOT/verify/SHA256SUMS"
+          (cd "$ROOT/verify" && sha256sum -c SHA256SUMS && tar -tzf config.tar.gz >/dev/null)
+          printf '%s\n' "$ID" > "$ROOT/COMPLETE"
+          rclone copyto "$ROOT/COMPLETE" "$DEST/COMPLETE" --immutable
 
       - name: Preserve existing archives
         run: echo 'Automatic archive deletion disabled; retention requires separate review.'
