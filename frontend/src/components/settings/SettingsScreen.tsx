@@ -18,14 +18,27 @@ export function SettingsScreen({ initialSession }: SettingsScreenProps) {
   const [session, setSession] = React.useState<RawSessionState>(initialSession);
   const [message, setMessage] = React.useState<string | null>(null);
   const [isPending, startTransition] = React.useTransition();
+  const [logoutPending, setLogoutPending] = React.useState(false);
+  const logoutLock = React.useRef(false);
 
   async function handleLogout() {
-    await logout().catch(() => undefined);
-    setSession({ authenticated: false, role: null, user: null });
-    setMessage("Signed out.");
-    startTransition(() => {
-      window.location.assign("/sign-in");
-    });
+    if (logoutLock.current) return;
+    logoutLock.current = true;
+    setLogoutPending(true);
+    setMessage(null);
+    try {
+      await logout();
+      setSession({ authenticated: false, role: null, user: null });
+      setMessage("Oturum kapatıldı.");
+      startTransition(() => {
+        window.location.assign("/sign-in");
+      });
+    } catch {
+      setMessage("Çıkış doğrulanamadı. Oturumunuz açık olabilir; tekrar deneyin.");
+    } finally {
+      logoutLock.current = false;
+      setLogoutPending(false);
+    }
   }
 
   return (
@@ -51,11 +64,11 @@ export function SettingsScreen({ initialSession }: SettingsScreenProps) {
             <Button onClick={() => router.push("/dashboard")} variant="secondary">
               Open dashboard
             </Button>
-            <Button disabled={isPending} onClick={() => void handleLogout()} variant="primary">
-              {isPending ? "Signing out..." : "Logout"}
+            <Button disabled={isPending || logoutPending} onClick={() => void handleLogout()} variant="primary">
+              {isPending || logoutPending ? "Çıkış yapılıyor…" : "Çıkış yap"}
             </Button>
           </div>
-          {message ? <div className="text-sm text-[var(--foreground-muted)]">{message}</div> : null}
+          {message ? <div role={session.authenticated ? "alert" : "status"} className="text-sm text-[var(--foreground-muted)]">{message}</div> : null}
         </div>
       </Card>
     </div>

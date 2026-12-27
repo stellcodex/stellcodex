@@ -798,20 +798,46 @@ def extract_metadata(file_id: str):
 
 
 def render_preset(file_id: str, preset_name: str):
+    from app.workers.blender_render import render_glb, MAX_GLB_BYTES, PRESETS
+    from app.services import cad_objects
+    from sqlalchemy import text
+
+    if preset_name not in PRESETS:
+        raise ValueError("Unknown render preset")
     db = SessionLocal()
     try:
         f = db.query(UploadFile).filter(UploadFile.file_id == file_id).first()
-        if not f:
-            return {"status": "missing"}
-        s3 = get_s3_client(settings)
-        payload = _load_preview_bytes()
-        render_key = f"renders/{f.file_id}/{preset_name}.jpg"
-        _upload_bytes(s3, f.bucket, render_key, payload, "image/jpeg")
-        f.meta = {**(f.meta or {}), "renders": {**((f.meta or {}).get("renders") or {}), preset_name: render_key}}
-        db.add(f)
-        log_event(db, "render.completed", file_id=f.file_id, data={"preset": preset_name})
+        if not f or f.status != "ready" or not f.gltf_key:
+            raise ValueError("Ready GLB derivative not available")
+        bucket, source_key, original_key = f.bucket, f.gltf_key, f.object_key
+        if bucket == "postgres-cad-v1":
+            payload = cad_objects.read(db, f.file_id, source_key)
+        else:
+            s3 = get_s3_client(settings)
+            response = s3.get_object(Bucket=bucket, Key=source_key)
+            with response["Body"] as body:
+                payload = body.read(MAX_GLB_BYTES + 1)
+        # Do not hold a database transaction open during CPU rendering.
+        db.rollback()
+        image = render_glb(payload, preset_name, format="JPEG")
+        f = db.query(UploadFile).filter(UploadFile.file_id == file_id).with_for_update().first()
+        if not f or f.status != "ready" or (f.bucket, f.gltf_key, f.object_key) != (bucket, source_key, original_key):
+            raise ValueError("File changed during render")
+        render_key = f"renders/{f.file_id}/{preset_name}-cycles.jpg"
+        if bucket == "postgres-cad-v1":
+            db.execute(text("SELECT pg_advisory_xact_lock(73194281)"))
+            db.execute(text("DELETE FROM compact_cad_objects WHERE file_id=:id AND object_key=:key"),
+                       {"id": f.file_id, "key": render_key})
+            cad_objects.save(db, f.file_id, {render_key: image})
+        else:
+            _upload_bytes(s3, bucket, render_key, image, "image/jpeg")
+        meta = f.meta or {}
+        f.meta = {**meta, "renders": {**(meta.get("renders") or {}), preset_name: render_key},
+                  "real_renders": {**(meta.get("real_renders") or {}), preset_name: {
+                      "key": render_key, "source": source_key, "original": original_key, "engine": "cycles"}}}
+        log_event(db, "render.completed", file_id=f.file_id, data={"preset": preset_name, "engine": "cycles"})
         db.commit()
-        return {"status": "ok", "render_key": render_key}
+        return {"status": "ok", "render_key": render_key, "engine": "cycles"}
     finally:
         db.close()
 
@@ -1179,10 +1205,9 @@ def enqueue_render_preset(file_id: str, preset_name: str) -> str:
         render_preset,
         file_id,
         preset_name,
-        job_timeout=settings.blender_timeout_seconds + 60,
+        job_timeout=210,
         result_ttl=DEFAULT_RESULT_TTL_SECONDS,
         ttl=DEFAULT_JOB_TTL_SECONDS,
-        retry=Retry(max=3),
     )
     _set_job_meta(file_id, "render_job_id", job.get_id())
     return job.get_id()

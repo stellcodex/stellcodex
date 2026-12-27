@@ -1493,6 +1493,22 @@ def file_status(
     )
 
 
+@router.get("/{file_id}/render/capabilities")
+def real_render_capabilities(
+    file_id: str,
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(_require_principal),
+):
+    _feature_on()
+    f = _get_file_by_identifier(db, file_id)
+    if not f:
+        raise HTTPException(status_code=404, detail="File not found")
+    _assert_file_access(f, principal)
+    enabled = os.getenv("STELL_REAL_RENDER_ENABLED", "0") == "1"
+    return {"available": bool(enabled and f.status == "ready" and f.gltf_key),
+            "engine": "cycles" if enabled else None}
+
+
 @router.post("/{file_id}/render", response_model=RenderOut)
 def enqueue_render(
     file_id: str,
@@ -1505,16 +1521,54 @@ def enqueue_render(
     if not f:
         raise HTTPException(status_code=404, detail="File not found")
     _assert_file_access(f, principal)
+    if os.getenv("STELL_REAL_RENDER_ENABLED", "0") != "1":
+        raise HTTPException(status_code=503, detail="Render worker not enabled")
     if f.status != "ready":
         raise HTTPException(status_code=409, detail="File not ready")
 
+    from app.core.render_presets import get_render_preset
+    try:
+        get_render_preset(data.preset)
+    except KeyError:
+        raise HTTPException(status_code=422, detail="Unknown render preset")
+    if not f.gltf_key or _file_kind(f.content_type, f.original_filename) != "3d":
+        raise HTTPException(status_code=409, detail="Ready GLB derivative required")
+    _check_upload_rate(principal)
     from app.workers.tasks import enqueue_render_preset
 
     job_id = enqueue_render_preset(f.file_id, data.preset)
-    f.meta = {**(f.meta or {}), "render_job_id": job_id}
-    db.add(f)
-    db.commit()
     return RenderOut(job_id=job_id, preset=data.preset)
+
+
+@router.get("/{file_id}/render/{preset}")
+def download_real_render(
+    file_id: str,
+    preset: str,
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(_require_principal),
+):
+    _feature_on()
+    f = _get_file_by_identifier(db, file_id)
+    if not f:
+        raise HTTPException(status_code=404, detail="File not found")
+    _assert_file_access(f, principal)
+    from app.core.render_presets import get_render_preset
+    try:
+        get_render_preset(preset)
+    except KeyError:
+        raise HTTPException(status_code=422, detail="Unknown render preset")
+    record = ((f.meta or {}).get("real_renders") or {}).get(preset)
+    if (f.status != "ready" or not isinstance(record, dict)
+            or record.get("source") != f.gltf_key or record.get("original") != f.object_key
+            or record.get("engine") != "cycles"
+            or record.get("key") != f"renders/{f.file_id}/{preset}-cycles.jpg"):
+        raise HTTPException(status_code=404, detail="Real render not ready")
+    key = record["key"]
+    headers = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
+    if f.bucket == "postgres-cad-v1":
+        return Response(cad_objects.read(db, f.file_id, key), media_type="image/jpeg", headers=headers)
+    obj = s3_client().get_object(Bucket=f.bucket, Key=key)
+    return StreamingResponse(obj["Body"].iter_chunks(), media_type="image/jpeg", headers=headers)
 
 
 @router.post("/{file_id}/download-url", response_model=UrlOut)
