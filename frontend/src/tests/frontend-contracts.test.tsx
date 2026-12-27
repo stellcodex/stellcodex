@@ -774,6 +774,13 @@ const checks: Array<[string, () => void | Promise<void>]> = [
   }],
 ];
 
+checks.push(["hidden account routing blocks follow-up dispatch (source contract)", () => {
+  const source = fs.readFileSync(path.join(frontendRoot, "components", "admin", "AccountRouting.tsx"), "utf8");
+  assert.match(source, /current\.current\.busy \|\| current\.current\.paused/);
+  assert.match(source, /!current\.current\.paused\s*&&\s*document\.visibilityState === "visible"\s*&&\s*result\.social\?\.drive/);
+  assert.match(source, /current\.current = \{ client, busy, paused \}/);
+}]);
+
 async function main() {
   let failures = 0;
   for (const [name, check] of checks) {
