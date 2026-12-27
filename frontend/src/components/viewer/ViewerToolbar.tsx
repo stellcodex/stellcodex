@@ -9,6 +9,7 @@ import { FileStatusBadge } from "../files/FileStatusBadge";
 
 export interface ViewerToolbarProps {
   file: FileRecord;
+  fullscreen?: boolean;
   onFitModel: () => void;
   onFitSelection: () => void;
   onResetView: () => void;
@@ -18,6 +19,7 @@ export interface ViewerToolbarProps {
 
 export function ViewerToolbar({
   file,
+  fullscreen,
   onFitModel,
   onFitSelection,
   onOpenShare,
@@ -41,7 +43,7 @@ export function ViewerToolbar({
         <Link href={`/files/${encodeURIComponent(file.fileId)}/versions`}>
           <Button size="sm" variant="secondary">Versions</Button>
         </Link>
-        <Button onClick={onToggleFullscreen} size="sm" variant="secondary">Fullscreen</Button>
+        <Button onClick={onToggleFullscreen} size="sm" variant="secondary">{fullscreen ? "Exit fullscreen" : "Fullscreen"}</Button>
       </div>
     </div>
   );

@@ -10,11 +10,12 @@ import { canOpenOwnerAdministration } from "../lib/admin/owner-access";
 import { sendOwnerStellMessage } from "../lib/api/admin";
 import { targets,validHeader,entryName } from "../components/viewer/batchTypes";
 import { planFiles } from "../components/projects/organize";
-import { labels, matches, fingerprint } from "../components/projects/driveTools";
+import { labels, matches, fingerprint, readDriveIndex, canUploadTo, unconfirmedFiles } from "../components/projects/driveTools";
 import {format} from "../components/viewer/format";
 import { CadMenu } from "../components/viewer/CadMenu";
 import { buildAssembly } from "../components/viewer/stepAssembly";
 import { uploadFile } from "../lib/api/files";
+import { logout } from "../lib/api/auth";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -208,6 +209,26 @@ const checks: Array<[string, () => void | Promise<void>]> = [
     assert.match(dashboard,/<OwnerControlPanel/);
     assert.match(dashboard,/<DashboardWorkspace/);
   }],
+  ["logout does not report success for a rejected or unreachable server", async () => {
+    const original = globalThis.fetch;
+    try {
+      globalThis.fetch = async (url, init) => {
+        assert.match(String(url), /\/api\/v1\/auth\/logout$/);
+        assert.equal(init?.method, "POST");
+        assert.equal(init?.credentials, "include");
+        return new Response(null, { status: 204 });
+      };
+      await logout();
+      for (const status of [401, 403, 500, 503]) {
+        globalThis.fetch = async () => new Response(null, { status });
+        await assert.rejects(logout(), /doğrulanamadı/);
+      }
+      globalThis.fetch = async () => { throw new Error("offline"); };
+      await assert.rejects(logout(), /offline/);
+    } finally {
+      globalThis.fetch = original;
+    }
+  }],
   ["owner-chat-api-contract", async () => {
     const original=globalThis.fetch;
     try {
@@ -331,6 +352,30 @@ const checks: Array<[string, () => void | Promise<void>]> = [
     assert.equal(planFiles([a],[a],"",true,1)[0].folder,"STP");
   }],
   ["batch rejects mismatched formats and separates output names",()=>{assert.equal(validHeader("png",new Uint8Array([77,90])),false);assert.deepEqual(targets("test.EXE"),[]);assert.equal(entryName("../abc.pdf",1).includes("/"),false);assert.notEqual(entryName("x.pdf",1),entryName("x.pdf",2));}],
+  ["drive index distinguishes unavailable data from a confirmed empty disk", () => {
+    const empty = { used: 0, quota: 1000, items: [] };
+    assert.deepEqual(readDriveIndex(empty), empty);
+    for (const invalid of [null, {}, { ...empty, items: null }, { ...empty, quota: 0 },
+      { ...empty, items: [{ id: "x" }] }, { ...empty, used: -1 }]) {
+      assert.throws(() => readDriveIndex(invalid), /Invalid drive index/);
+    }
+  }],
+  ["drive uploads require a verified existing non-trashed folder", () => {
+    const index = readDriveIndex({ used: 4, quota: 1000, items: [
+      { id: "folder", name: "Proje", kind: "folder", parent: "default", date: "2026-12-27" },
+      { id: "bin", name: "Silinen", kind: "folder", parent: "default", date: "2026-12-27", trashed: true },
+      { id: "file", name: "Part.step", kind: "file", parent: "default", date: "2026-12-27", size: 4 },
+    ] });
+    assert.equal(canUploadTo(undefined, "default"), false);
+    assert.equal(canUploadTo(index, "default"), true);
+    assert.equal(canUploadTo(index, "folder"), true);
+    for (const id of ["bin", "file", "missing"]) assert.equal(canUploadTo(index, id), false);
+  }],
+  ["incoming files remain available unless the server acknowledged their file IDs", () => {
+    assert.deepEqual(unconfirmedFiles(["a", "b", "c"], ["file-a", undefined, "file-c"]), ["b"]);
+    assert.deepEqual(unconfirmedFiles(["a", "b"], []), ["a", "b"]);
+    assert.deepEqual(unconfirmedFiles(["a"], ["file-a"]), []);
+  }],
   ["drive label normalization", () => { assert.deepEqual(labels(" Kalıp , ,Kalıp, Mavi "), ["Kalıp", "Mavi"]); }],
   ["drive fingerprints exclude read failures and distinguish equal lengths", async () => {
     const a = await fingerprint(new Uint8Array([1,2]).buffer);

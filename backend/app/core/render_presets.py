@@ -23,7 +23,7 @@ def _repo_root() -> Path:
 
 
 def _presets_path() -> Path:
-    return _repo_root() / "backend" / "app" / "data" / "render-presets.json"
+    return Path(__file__).resolve().parents[1] / "data" / "render-presets.json"
 
 
 def load_render_presets() -> RenderPresetSpec:

@@ -1,0 +1,25 @@
+name: render-cad-supervisor-contract
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/render-cad-supervisor-contract.yml'
+      - 'backend/app/workers/render_cad.py'
+      - 'backend/app/startup.py'
+      - 'backend/tests/test_render_cad_supervisor.py'
+
+jobs:
+  render-cad-supervisor-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Test CAD supervisor without live services
+        run: python -m unittest discover -s backend/tests -p 'test_render_cad_supervisor.py' -v
