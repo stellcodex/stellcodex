@@ -95,12 +95,43 @@ def av(db):
     except (OSError,subprocess.SubprocessError,ValueError):
         return {"status":"UNKNOWN","reason":"engine/database error","observed_at":now()}
 
+def candidate_runtime(lock):
+    import sys
+    hard=Path(lock).resolve().parent
+    parent=hard.parent
+    sys.path.insert(0,str(hard))
+    from dependency_security import inventory,write_json
+    with tempfile.TemporaryDirectory(prefix="g002-candidate-") as td:
+        root=Path(td)
+        bom,actual=inventory()
+        write_json(root/"LOCK.json",actual)
+        scanned=sca(root/"LOCK.json")
+        if actual["packages"].get("pyjwt")!="2.15.1" or actual["packages"].get("pypdf")!="7.4.2":
+            return {"status":"UNKNOWN","reason":"candidate versions mismatch"}
+        results={}
+        for label,runner,flags,report_path in [
+            ("baseline",parent/"run_acceptance.py",["--report",str(root/"baseline.json")],root/"baseline.json"),
+            ("hardening",hard/"run_hardening.py",["--output",str(root/"hardening")],root/"hardening"/"HARDENING_EVIDENCE.json")]:
+            try:
+                proc=subprocess.run([sys.executable,"-B",str(runner),*flags],capture_output=True,text=True,timeout=100)
+                report=json.loads(report_path.read_text()) if report_path.exists() else {}
+                # No raw subprocess content, fixture credential, secret or customer data.
+                results[label]={"status":"PASS" if proc.returncode==0 else "FAIL","test_count":report.get("test_count",0),
+                                "passed":report.get("passed",0),"returncode":proc.returncode,
+                                "deprecated_api_error":("add_js" in proc.stderr and "AttributeError" in proc.stderr)}
+            except (OSError,ValueError,subprocess.TimeoutExpired):
+                results[label]={"status":"UNKNOWN"}
+        status="PASS" if scanned["status"]=="PASS" and all(x["status"]=="PASS" for x in results.values()) else "FAIL" if scanned["status"]=="FAIL" or any(x["status"]=="FAIL" for x in results.values()) else "UNKNOWN"
+        return {"status":status,"scan":scanned,"regressions":results,"observed_at":now(),
+                "candidate_versions":{"pyjwt":actual["packages"]["pyjwt"],"pypdf":actual["packages"]["pypdf"]},
+                "scope":"disposable runner only; baseline source unchanged"}
+
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument("mode",choices=["sca","av","candidates"])
+    parser.add_argument("mode",choices=["sca","av","candidates","candidate-runtime"])
     parser.add_argument("path")
     args=parser.parse_args()
-    report=sca(args.path) if args.mode=="sca" else candidate_review(args.path) if args.mode=="candidates" else av(args.path)
+    report=sca(args.path) if args.mode=="sca" else candidate_review(args.path) if args.mode=="candidates" else candidate_runtime(args.path) if args.mode=="candidate-runtime" else av(args.path)
     print("STELLNEXT_PROBE_RESULT "+json.dumps({"mode":args.mode,**report},sort_keys=True),flush=True)
     return 0 if report["status"]=="PASS" else 1
 if __name__=="__main__":raise SystemExit(main())

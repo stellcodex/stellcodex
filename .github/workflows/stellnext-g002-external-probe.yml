@@ -6,16 +6,28 @@ on:
 permissions:
   contents: read
 jobs:
-  candidate-osv-review:
+  candidate-runtime-review:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
           fetch-depth: 1
-      - name: Review fixed candidate versions
-        run: python3 -B STELLNEXT/G002_IDENTITY/RESIDUAL/external_probe.py candidates STELLNEXT/G002_IDENTITY/HARDENING/LOCK.json
+      - name: Create disposable candidate environment
+        shell: bash
+        run: |
+          set -eu
+          python3 -m venv "$RUNNER_TEMP/g002-venv"
+          python3 - <<'PYREQ' > "$RUNNER_TEMP/g002-pins.txt"
+          import json
+          p=json.load(open("STELLNEXT/G002_IDENTITY/HARDENING/LOCK.json"))["packages"]
+          p.update({"pyjwt":"2.15.1","pypdf":"7.4.2"})
+          for k,v in sorted(p.items()): print(k+"=="+v)
+          PYREQ
+          "$RUNNER_TEMP/g002-venv/bin/python" -m pip install --only-binary=:all: --no-cache-dir --disable-pip-version-check -r "$RUNNER_TEMP/g002-pins.txt"
+      - name: Scan full resolved candidate graph and run regressions
+        run: '"$RUNNER_TEMP/g002-venv/bin/python" -B STELLNEXT/G002_IDENTITY/RESIDUAL/external_probe.py candidate-runtime STELLNEXT/G002_IDENTITY/HARDENING/LOCK.json'
   real-antivirus:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -32,7 +44,7 @@ jobs:
         shell: bash
         run: |
           set -eu
-          db="$(mktemp -d "$RUNNER_TEMP/g002-av.XXXXXX")"
+          db="$(mktemp -d /tmp/g002-av.XXXXXX)"
           trap 'sudo rm -rf "$db"' EXIT
           sudo systemctl stop clamav-freshclam.service || true
           sudo chown clamav:clamav "$db"
