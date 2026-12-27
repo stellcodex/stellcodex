@@ -29,4 +29,4 @@
 ]
 ```
 
-Bağımlılıkların tamamlanması önkoşuldur, çalışma tarihlerine taahhüt yok. Yol haritası güncellendiğinde gerçek hedef kayıtlarını ve özet tabloyu birlikte güncelle. G-001 owner onayı ile DEVAM EDENLER defterine taşındı. Diğer hedefler planlananlarda kalır.
+Bağımlılıkların tamamlanması önkoşuldur, çalışma tarihlerine taahhüt yok. Yol haritası güncellendiğinde gerçek hedef kayıtlarını ve özet tabloyu birlikte güncelle. G-001 doğrulanmış CI kanıtı ve owner kapanış onayıyla TAMAMLANANLAR defterine taşındı. Diğer 13 hedef planlananlarda kalır.

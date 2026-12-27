@@ -1,47 +1,9 @@
 # 02 — Devam edenler
 
-**Aktif hedef:** G-001 — owner onayıyla CI gate entegrasyonu. Gerçek runner kanıtı ve kapanış onayı henüz yok.
+**Aktif hedef yok.** G-001, owner kapanış onayı ve doğrulanmış CI kanıtlarıyla [tamamlananlar defterine](../03_TAMAMLANANLAR/README.md) taşındı.
 
 ```stellnext-goals
-[
-  {
-    "id": "G-001",
-    "title": "Yaşayan dokümantasyon ve release gate bağlama",
-    "status": "IN_PROGRESS",
-    "priority": "P0",
-    "owner": "Owner / DevOps",
-    "modules": [
-      "GOVERNANCE",
-      "INFRA"
-    ],
-    "dependencies": [],
-    "outcome": "Her STELLNEXT PR'ında denetim şartı ve kural değişikliği geçmişi.",
-    "scope": "Mevcut PR gate entegrasyonu ayrı izinli iş; V10 ve canlı kaynak değişmez.",
-    "criteria": [
-      {
-        "id": "C01",
-        "kind": "runtime",
-        "test": "Ayrı PR'da validator ve negatif testler gerçek CI runner'da çalışır; bilinçli çakışma merge'i bloke eder."
-      },
-      {
-        "id": "C02",
-        "kind": "security",
-        "test": "Diff yalnız onaylı yollar; P0 değişimi ve scope ihlali reddedilir."
-      }
-    ],
-    "active": {
-      "assignee": "agent:devops-g001",
-      "approved_by": "owner:stellcodex",
-      "approved_at": "2026-12-27T15:03:17Z",
-      "started_at": "2026-12-27T15:03:17Z",
-      "next_review_at": "2026-12-28T15:03:17Z",
-      "blockers": [
-        "GitHub CI doğrulaması ve owner kapanış onayı bekleniyor."
-      ],
-      "scope_ref": "approval:g001-20261227"
-    }
-  }
-]
+[]
 ```
 
 ## Açık iş kuralı
