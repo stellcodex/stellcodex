@@ -27,6 +27,7 @@ import {
   Quaternion,
 } from "three";
 import { buildFeatureTopology, pickFeature, distance, edgeAngle, type MeasureMode, type Pick as CadPick, type Topology } from "./cadMeasure";
+import { alternateExplosionRay, emptyExplosion, isExploded, partSpread, resetPart, setSpread, type Explosion } from "./cadExplosion";
 import { CadIcon, CadOrientation, type CadOrientationHandle, type CadIconName } from "./CadNavigation";
 import { useAdaptiveRender } from "./useAdaptiveRender";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
@@ -195,9 +196,8 @@ function ModelScene({
   studio,
   displayMode,
   darkScene,
-  gridVisible,
   neutralFinish,
-  exploded,
+  explosion,
   separateAssembly,
   showLabels,
   reportOrientation,
@@ -212,9 +212,8 @@ function ModelScene({
   studio: boolean;
   displayMode: DisplayMode;
   darkScene: boolean;
-  gridVisible: boolean;
   neutralFinish: boolean;
-  exploded: boolean;
+  explosion: Explosion;
   separateAssembly: boolean;
   showLabels: boolean;
   reportOrientation: (q: Quaternion) => void;
@@ -298,37 +297,35 @@ function ModelScene({
   const controlsRef = React.useRef<OrbitControlsImpl | null>(null);
   const { camera, scene: renderScene, gl, invalidate, size } = useThree();
   const cachedEnvironment = React.useRef<ReturnType<PMREMGenerator["fromScene"]> | null>(null);
-  const referenceGrid = React.useMemo(() => {
-    const box = new Box3().setFromObject(scene);
-    if (box.isEmpty()) return null;
-    const extent = box.getSize(new Vector3()), center = box.getCenter(new Vector3());
-    const span = Math.max(extent.x,extent.y,extent.z,0.001);
-    return { size: span*3, position: [center.x,box.min.y-span*0.02,center.z] as [number,number,number] };
-  }, [scene]);
+  const nodeNameToOccurrence = React.useMemo(
+    () => buildNodeNameIndex(nodes),
+    [nodes],
+  );
   // Display-only separation for independently imported STEP bodies. Never edits source geometry.
   const separatedParts = React.useMemo(() => {
     if (!separateAssembly) return [];
     scene.updateMatrixWorld(true);
     const box = new Box3().setFromObject(scene), center = box.getCenter(new Vector3()), extent = box.getSize(new Vector3());
     const spacing = Math.max(extent.x,extent.y,extent.z,0.001) * 0.42;
-    return scene.children.filter((o):o is Mesh=>o instanceof Mesh).map(mesh=>{
+    const bodies=scene.children.filter((o):o is Mesh=>o instanceof Mesh);
+    return bodies.map((mesh,index)=>{
       const partCenter = new Box3().setFromObject(mesh).getCenter(new Vector3());
       const offset = partCenter.clone().sub(center);
-      if (offset.lengthSq()>1e-18) offset.normalize().multiplyScalar(spacing);
+      if (offset.lengthSq()<=1e-18) offset.set(...alternateExplosionRay(index,bodies.length));
+      offset.normalize().multiplyScalar(spacing);
       const worldPosition=mesh.getWorldPosition(new Vector3());
       const localDelta = scene.worldToLocal(worldPosition.clone().add(offset)).sub(scene.worldToLocal(worldPosition.clone()));
       return {mesh,base:mesh.position.clone(),center:partCenter,offset,localDelta};
     });
   },[scene,separateAssembly]);
-  React.useEffect(()=>{
+  // Slider movements update only cloned mesh transforms, not geometry or the camera.
+  React.useLayoutEffect(()=>{
     if(!separatedParts.length)return;
-    for(const p of separatedParts) p.mesh.position.copy(p.base).addScaledVector(p.localDelta,exploded?1:0);
+    for(const p of separatedParts) p.mesh.position.copy(p.base).addScaledVector(p.localDelta,partSpread(explosion,nodeNameToOccurrence.get(p.mesh.name))/100);
     scene.updateMatrixWorld(true);
-    fitCameraToObjects(camera,controlsRef.current as OrbitControlsHandle|null,scene);
-    onCameraChange();
     invalidate();
-    return ()=>{for(const p of separatedParts)p.mesh.position.copy(p.base);scene.updateMatrixWorld(true);};
-  },[exploded,separatedParts,scene,camera,invalidate,onCameraChange]);
+  },[explosion,separatedParts,scene,invalidate,nodeNameToOccurrence]);
+  React.useEffect(()=>()=>{for(const p of separatedParts)p.mesh.position.copy(p.base);scene.updateMatrixWorld(true);},[separatedParts,scene]);
   React.useEffect(() => {
     reportOrientation(camera.quaternion);
     const controls=controlsRef.current;
@@ -385,10 +382,6 @@ function ModelScene({
     return () => bindCapture(null);
   }, [bindCapture, darkScene, gl, camera, renderScene, invalidate]);
 
-  const nodeNameToOccurrence = React.useMemo(
-    () => buildNodeNameIndex(nodes),
-    [nodes],
-  );
   const selectedNodeNames = React.useMemo(
     () => collectNodeNames(nodes, selectedOccurrenceIds),
     [nodes, selectedOccurrenceIds],
@@ -641,12 +634,11 @@ function ModelScene({
   return (
     <>
       <color attach="background" args={[darkScene?"#172432":"#e6edf4"]}/>
-      {gridVisible&&referenceGrid&&<gridHelper args={[referenceGrid.size,24,darkScene?"#466077":"#a9baca",darkScene?"#2b4052":"#c4d0da"]} position={referenceGrid.position}/>}
       {showLabels&&separatedParts.filter(p=>!hiddenNodeNames.has(p.mesh.name)&&(!isolatedNodeNames||isolatedNodeNames.size===0||isolatedNodeNames.has(p.mesh.name))).slice(0,12).map(p=>{
         const id=nodeNameToOccurrence.get(p.mesh.name);
         const node=flattenNodes(nodes).find(n=>n.occurrenceId===id);
         if(!node)return null;
-        return <Html key={p.mesh.uuid} position={p.center.clone().addScaledVector(p.offset,exploded?1:0)} center style={{pointerEvents:"none"}}>
+        return <Html key={p.mesh.uuid} position={p.center.clone().addScaledVector(p.offset,partSpread(explosion,nodeNameToOccurrence.get(p.mesh.name))/100)} center style={{pointerEvents:"none"}}>
           <span title={node.label} className="block max-w-[110px] truncate rounded border border-[#6287a1] bg-[#142737]/90 px-1.5 py-0.5 text-[10px] text-sky-100">{node.label}</span>
         </Html>;
       })}
@@ -722,26 +714,50 @@ export function ViewerCanvas({
   const [viewRequest,setViewRequest] = React.useState<{direction:Direction;sequence:number}|null>(null);
   const [orthographic,setOrthographic] = React.useState(true);
   const [darkScene,setDarkScene] = React.useState(true);
-  const [gridVisible,setGridVisible] = React.useState(true);
   const [finish,setFinish] = React.useState<"source"|"neutral"|null>(null);
-  const [exploded,setExploded] = React.useState(false);
+  const [explosion,setExplosion] = React.useState<Explosion>(emptyExplosion);
+  const [spreadScope,setSpreadScope] = React.useState<"all"|"part">("all");
   const [showLabels,setShowLabels] = React.useState(false);
+  const [renderRequested,setRenderRequested] = React.useState(false);
   const separateAssembly = Boolean(assembly && /\.ste?p$/i.test(viewer.file.originalName) && assembly.children.filter(o=>o instanceof Mesh).length>1);
-  React.useEffect(()=>{setExploded(false);setShowLabels(false);},[assembly,viewer.modelUrl]);
-  const [panel,setPanel] = React.useState<"view"|"style"|"more"|null>(null);
+  const exploded = separateAssembly && isExploded(explosion);
+  const selectedPartId = React.useMemo(()=>{
+    if(!separateAssembly||selectedOccurrenceIds.length!==1)return undefined;
+    const id=selectedOccurrenceIds[0];
+    const names=collectNodeNames(viewer.nodes,[id]);
+    return assembly?.children.some(o=>o instanceof Mesh&&names.has(o.name))?id:undefined;
+  },[assembly,separateAssembly,selectedOccurrenceIds,viewer.nodes]);
+  const activePartId=spreadScope==="part"?selectedPartId:undefined;
+  const spreadValue=partSpread(explosion,activePartId);
+  const dialDrag=React.useRef<{pointer:number;angle:number;value:number}|null>(null);
+  const dialAngle=(e:React.PointerEvent<HTMLDivElement>)=>{
+    const box=e.currentTarget.getBoundingClientRect();
+    return Math.atan2(e.clientY-box.top-box.height/2,e.clientX-box.left-box.width/2);
+  };
+  React.useEffect(()=>{setExplosion(emptyExplosion());setSpreadScope("all");setShowLabels(false);setRenderRequested(false);},[assembly,viewer.modelUrl]);
+  const [panel,setPanel] = React.useState<"view"|"style"|"explode"|"more"|null>(null);
   const [fitRequest,setFitRequest] = React.useState<{sequence:number;mode:"model"|"selection"|"reset"|null;direction?:Direction}>({sequence:fitSequence,mode:fitMode,direction});
-  React.useEffect(()=>{setFitRequest(old=>({sequence:old.sequence+1,mode:fitMode,direction}));},[fitSequence,fitMode,direction]);
-  const fitModel=()=>setFitRequest(old=>({sequence:old.sequence+1,mode:"model"}));
+  React.useEffect(()=>{setRenderRequested(false);setFitRequest(old=>({sequence:old.sequence+1,mode:fitMode,direction}));},[fitSequence,fitMode,direction]);
+  const fitModel=()=>{setRenderRequested(false);setFitRequest(old=>({sequence:old.sequence+1,mode:"model"}));};
+  const changeSpread=(value:number)=>{
+    setRenderRequested(false);toggle(false);setPicks([]);setMeasureHint("");
+    setExplosion(old=>setSpread(old,value,activePartId));
+  };
+  const resetAssembly=()=>{setRenderRequested(false);setExplosion(emptyExplosion());setSpreadScope("all");fitModel();};
+  const toggleMeasure=()=>{
+    if(exploded){setExplosion(emptyExplosion());fitModel();}
+    setRenderRequested(false);toggle(!measuring);setPicks([]);setMeasureHint("");setPanel(null);
+  };
   const cube=React.useRef<CadOrientationHandle>(null);
   const reportOrientation=React.useCallback((q:Quaternion)=>cube.current?.update(q),[]);
   const chooseView=React.useCallback((d:Direction)=>{
+    setRenderRequested(false);
     setOrthographic(true);
     setViewRequest(old=>({direction:d,sequence:(old?.sequence??0)+1}));
     setPanel(null);
   },[]);
   const [display,setDisplay] = React.useState<DisplayMode|null>(null);
-  const [mode, setMode] = React.useState<"cad" | "adaptive" | null>(null);
-  const studio = (mode ?? (fullscreen ? "adaptive" : "cad")) === "adaptive";
+  const studio = renderRequested;
   const displayMode = display ?? "edges";
   const neutralFinish = (finish ?? (!assembly && /\.ste?p$/i.test(viewer.file.originalName) ? "neutral" : "source")) === "neutral";
   const studioActive = studio && displayMode !== "wire";
@@ -764,9 +780,16 @@ export function ViewerCanvas({
       " · ΔX "+formatLength(Math.abs(a.point[0]-b.point[0]))+" · ΔY "+formatLength(Math.abs(a.point[1]-b.point[1]))+" · ΔZ "+formatLength(Math.abs(a.point[2]-b.point[2]));
   })();
   React.useEffect(()=>{setPicks([]);setMeasureHint("");setUnitOverride(null);},[assembly,viewer.modelUrl]);
-  React.useEffect(() => setMode(null), [fullscreen]);
+  React.useEffect(() => setRenderRequested(false), [fullscreen]);
   const [ready, setReady] = React.useState(false);
   const adaptive = useAdaptiveRender(studioActive, ready);
+  const startMotion=React.useCallback(()=>{setRenderRequested(false);adaptive.start();},[adaptive.start]);
+  const renderButton=()=>{
+    if(!ready)return;
+    setPanel(null);toggle(false);setPicks([]);setMeasureHint("");
+    if(displayMode==="wire")setDisplay("edges");
+    setRenderRequested(v=>!v);
+  };
   const [message, setMessage] = React.useState("");
   const [rendering, setRendering] = React.useState(false);
   const [serverAvailable, setServerAvailable] = React.useState(false);
@@ -907,35 +930,54 @@ export function ViewerCanvas({
 
   return (
     <div className="relative flex h-full min-h-0 flex-col overflow-hidden bg-[#172432]" data-cad-workspace>
-      <nav aria-label="CAD araçları" className="relative z-20 grid shrink-0 grid-cols-5 gap-0.5 border-b border-[#344a5f] bg-[#162638] p-1 sm:flex sm:items-center sm:gap-1">
+      <nav aria-label="CAD araçları" className="relative z-20 grid shrink-0 grid-cols-7 gap-0.5 border-b border-[#344a5f] bg-[#162638] px-1 py-0.5 sm:flex sm:items-center sm:gap-1">
         {([
-          ["fit","Sığdır",fitModel,false],
-          ["view","Yön",()=>setPanel(p=>p==="view"?null:"view"),panel==="view"],
-          ["style","Görünüm",()=>setPanel(p=>p==="style"?null:"style"),panel==="style"],
-          ["measure","Ölç",()=>{if(exploded)setExploded(false);toggle(!measuring);setPicks([]);setMeasureHint("");setPanel(null);},measuring],
-          ["more","Diğer",()=>setPanel(p=>p==="more"?null:"more"),panel==="more"],
-        ] as [CadIconName,string,()=>void,boolean][]).map(([icon,label,action,active])=><button type="button" key={icon} title={label} aria-pressed={active} onClick={action} className="flex min-h-10 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1 text-[10px] font-medium text-slate-100 hover:bg-[#293e52] aria-pressed:bg-[#305776] aria-pressed:text-white sm:flex-row sm:gap-2 sm:px-3 sm:text-xs">
-          <CadIcon name={icon}/><span className="truncate">{label}</span>
+          ["fit","Sığdır",fitModel,false,false],
+          ["view","Yön",()=>{toggle(false);setPicks([]);setPanel(p=>p==="view"?null:"view");},panel==="view",false],
+          ["style","Görünüm",()=>{toggle(false);setPicks([]);setPanel(p=>p==="style"?null:"style");},panel==="style",false],
+          ["measure","Ölç",toggleMeasure,measuring,false],
+          ["explode",separateAssembly?"Patlatma kadranı":"Montaj parçaları henüz okunmadı",()=>{setPanel(p=>p==="explode"?null:"explode");toggle(false);setPicks([]);setRenderRequested(false);},panel==="explode"||exploded,!separateAssembly],
+          ["render",renderRequested?(adaptive.highQuality?"Render hazır · kapat":"Render hazırlanıyor · iptal"):"Render",renderButton,renderRequested,!ready],
+          ["more","Diğer işlemler",()=>{toggle(false);setPicks([]);setPanel(p=>p==="more"?null:"more");},panel==="more",false],
+        ] as [CadIconName,string,()=>void,boolean,boolean][]).map(([icon,label,action,active,disabled])=><button type="button" key={icon} title={label} aria-label={label} aria-pressed={active} disabled={disabled} onClick={action} className={"flex min-h-10 min-w-0 items-center justify-center rounded-lg px-1 text-slate-100 hover:bg-[#293e52] aria-pressed:bg-[#305776] aria-pressed:text-white disabled:opacity-35 sm:min-w-11 sm:px-2.5 "+(icon==="render"?"flex-col gap-0 sm:flex-row sm:gap-1":"gap-1")}>
+          <CadIcon name={icon}/>{icon==="render"&&<span className="text-[8px] font-semibold leading-none sm:text-[10px]">Render</span>}
         </button>)}
-        <span className="ml-auto hidden pr-2 text-xs text-slate-400 lg:inline">{displayMode==="wire"?"Tel kafes":displayMode==="solid"?"Katı":"Katı + kenar"}</span>
+        <span className="sr-only" role="status">{renderRequested?(adaptive.highQuality?"Render hazır":"Render hazırlanıyor"):""}</span>
       </nav>
       {panel&&<div className="relative z-20 shrink-0 border-b border-[#344a5f] bg-[#1e3245] px-2 py-2 text-xs text-slate-100" data-cad-panel={panel}>
         {panel==="view"&&<div className="flex flex-wrap items-center gap-1.5">
           <span className="sr-only">Görünüm yönü</span>
           {VIEWS.map(v=><button key={v.label} type="button" className="rounded-md border border-[#58718a] bg-[#243a50] px-2 py-2 hover:bg-[#355673]" onClick={()=>chooseView(v.direction)}>{v.label}</button>)}
-          <button className="rounded-md border border-[#58718a] px-2 py-2" aria-pressed={orthographic} onClick={()=>{setOrthographic(v=>!v);setPanel(null);}}>{orthographic?"Ortografik":"Perspektif"}</button>
+          <button className="rounded-md border border-[#58718a] px-2 py-2" aria-pressed={orthographic} onClick={()=>{setRenderRequested(false);setOrthographic(v=>!v);setPanel(null);}}>{orthographic?"Ortografik":"Perspektif"}</button>
         </div>}
         {panel==="style"&&<div className="flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-1">Stil<select aria-label="Görünüm biçimi" className="rounded-md border border-[#58718a] bg-[#243a50] p-1.5" value={displayMode} onChange={e=>{setDisplay(e.target.value as DisplayMode);setPanel(null);}}>
+          <label className="flex items-center gap-1">Stil<select aria-label="Görünüm biçimi" className="rounded-md border border-[#58718a] bg-[#243a50] p-1.5" value={displayMode} onChange={e=>{setRenderRequested(false);setDisplay(e.target.value as DisplayMode);setPanel(null);}}>
             <option value="solid">Katı</option><option value="edges">Katı + kenar</option><option value="wire">Tel kafes (ağ)</option></select></label>
-          <button className="rounded-md border border-[#58718a] px-2 py-2" aria-pressed={studio} onClick={()=>{setMode(studio?"cad":"adaptive");setPanel(null);}}>{studio?"Hızlı CAD":"Adaptif render"}</button>
-          <button className="rounded-md border border-[#58718a] px-2 py-2" aria-pressed={neutralFinish} onClick={()=>setFinish(neutralFinish?"source":"neutral")}>{neutralFinish?"Çelik görünümü":"Kaynak renkleri"}</button>
-          <button className="rounded-md border border-[#58718a] px-2 py-2" aria-pressed={gridVisible} onClick={()=>setGridVisible(v=>!v)}>Izgara {gridVisible?"açık":"kapalı"}</button>
-          <button className="rounded-md border border-[#58718a] px-2 py-2" onClick={()=>setDarkScene(v=>!v)}>{darkScene?"Açık sahne":"Koyu sahne"}</button>
+          <button className="rounded-md border border-[#58718a] px-2 py-2" aria-pressed={neutralFinish} onClick={()=>{setRenderRequested(false);setFinish(neutralFinish?"source":"neutral");}}>{neutralFinish?"Çelik görünümü":"Kaynak renkleri"}</button>
+          <button className="rounded-md border border-[#58718a] px-2 py-2" onClick={()=>{setRenderRequested(false);setDarkScene(v=>!v);}}>{darkScene?"Açık sahne":"Koyu sahne"}</button>
           {separateAssembly&&<>
-            <button className="rounded-md border border-[#58718a] px-2 py-2" aria-pressed={exploded} onClick={()=>{setExploded(v=>!v);toggle(false);setPicks([]);setMeasureHint("");setPanel(null);}}>{exploded?"Montajı birleştir":"Patlatılmış görünüm"}</button>
             <button className="rounded-md border border-[#58718a] px-2 py-2" aria-pressed={showLabels} onClick={()=>{setShowLabels(v=>!v);setPanel(null);}}>Parça adları {showLabels?"açık":"kapalı"}</button>
           </>}
+        </div>}
+        {panel==="explode"&&separateAssembly&&<div data-explosion-dial className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1 rounded-md bg-[#142737] p-0.5">
+            <button type="button" className="rounded px-1.5 py-2 text-[11px] aria-pressed:bg-[#305776]" aria-pressed={!activePartId} onClick={()=>setSpreadScope("all")}>Tümü</button>
+            <button type="button" className="rounded px-1.5 py-2 text-[11px] aria-pressed:bg-[#305776] disabled:opacity-30" aria-pressed={Boolean(activePartId)} disabled={!selectedPartId} onClick={()=>setSpreadScope("part")}>Seçili</button>
+          </div>
+          <div className="h-10 w-10 shrink-0 cursor-grab touch-none select-none active:cursor-grabbing" title="Kadranı döndürün" aria-hidden="true"
+            onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);dialDrag.current={pointer:e.pointerId,angle:dialAngle(e),value:spreadValue};}}
+            onPointerMove={e=>{const drag=dialDrag.current;if(!drag||drag.pointer!==e.pointerId)return;const angle=dialAngle(e);const delta=Math.atan2(Math.sin(angle-drag.angle),Math.cos(angle-drag.angle));drag.angle=angle;drag.value=Math.max(0,Math.min(100,drag.value+delta*100/(2*Math.PI)));changeSpread(drag.value);}}
+            onPointerUp={e=>{if(dialDrag.current?.pointer===e.pointerId){dialDrag.current=null;fitModel();}}}
+            onPointerCancel={()=>{dialDrag.current=null;fitModel();}}>
+          <svg viewBox="0 0 32 32" className="h-full w-full">
+            <circle cx="16" cy="16" r="13" fill="none" stroke="#435b70" strokeWidth="3"/>
+            <circle cx="16" cy="16" r="13" fill="none" stroke="#74b6ff" strokeWidth="3" strokeLinecap="round" strokeDasharray={String(spreadValue/100*81.68)+" 81.68"} transform="rotate(-90 16 16)"/>
+            <text x="16" y="19" fontSize="9" fill="#fff" textAnchor="middle">{spreadValue}</text>
+          </svg></div>
+          <input type="range" min="0" max="100" step="1" value={spreadValue} aria-label={activePartId?"Seçili parçanın ayrılma miktarı":"Montajın ayrılma miktarı"} aria-valuetext={spreadValue+" yüzde"} className="min-w-[72px] flex-1 accent-[#74b6ff]" onChange={e=>changeSpread(Number(e.target.value))} onPointerUp={fitModel} onPointerCancel={fitModel} onKeyUp={e=>{if(["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Home","End","PageUp","PageDown"].includes(e.key))fitModel();}}/>
+          {activePartId&&<button type="button" title="Seçili parçayı ortak kadrana döndür" aria-label="Parça ayarını sıfırla" className="rounded p-1.5 hover:bg-[#305776]" onClick={()=>{setExplosion(old=>resetPart(old,activePartId));fitModel();}}><CadIcon name="reset" className="h-4 w-4"/></button>}
+          <button type="button" title="Montajı birleştir" aria-label="Tüm parçaları birleştir" className="rounded p-1.5 hover:bg-[#305776]" onClick={resetAssembly}><CadIcon name="collapse" className="h-4 w-4"/></button>
+          <button type="button" title="Kadranı kapat" aria-label="Kadranı kapat" className="rounded p-1.5 hover:bg-[#305776]" onClick={()=>setPanel(null)}><CadIcon name="check" className="h-4 w-4"/></button>
         </div>}
         {panel==="more"&&<div className="flex flex-wrap items-center gap-2">
           <button className="rounded-md border border-[#58718a] px-2 py-2" onClick={()=>{void save("stl");setPanel(null);}}>STL indir</button>
@@ -954,8 +996,7 @@ export function ViewerCanvas({
           </select>
           <button className="rounded border border-[#58718a] px-2 py-1.5" onClick={()=>{setPicks([]);setMeasureHint("");}}>Sil</button>
         </div>
-        <p className="mt-1 text-[10px] text-slate-300">Ağ tabanlı · yaklaşık ölçüm · {picks.length}/{measureCount}</p>
-        <p className="mt-0.5 text-[11px] text-slate-200">{measureMode==="distance"?"İki köşe, kenar veya yüzey seçin.":measureMode==="edge"?"Geometrik kenar seçin.":measureMode==="angle"?"İki kenar seçin.":measureMode==="centers"?"İki dairesel kenar seçin.":"Delik veya dış çapın dairesel kenarını seçin."}</p>
+        <p className="mt-1 text-[10px] text-slate-300"><span>Ağ tabanlı · yaklaşık ölçüm · {picks.length}/{measureCount} · </span>{measureMode==="distance"?"İki köşe, kenar veya yüzey seçin.":measureMode==="edge"?"Geometrik kenar seçin.":measureMode==="angle"?"İki kenar seçin.":measureMode==="centers"?"İki dairesel kenar seçin.":"Delik veya dış çapın dairesel kenarını seçin."}</p>
       </div>}
       <div className="relative min-h-0 flex-1 overflow-hidden" data-cad-viewport>
         <CadOrientation ref={cube} onView={chooseView}/>
@@ -971,15 +1012,14 @@ export function ViewerCanvas({
             studio={studioActive}
             displayMode={displayMode}
             darkScene={darkScene}
-            gridVisible={gridVisible}
             neutralFinish={neutralFinish}
-            exploded={exploded&&separateAssembly}
+            explosion={explosion}
             separateAssembly={separateAssembly}
             showLabels={showLabels&&separateAssembly}
             reportOrientation={reportOrientation}
             viewRequest={viewRequest}
             highQuality={adaptive.highQuality}
-            onStartMotion={adaptive.start}
+            onStartMotion={startMotion}
             onCameraChange={adaptive.change}
             onEndMotion={adaptive.end}
             onViewportResize={adaptive.resize}
@@ -1008,20 +1048,11 @@ export function ViewerCanvas({
         </React.Suspense>
       </Canvas>
       </div>
-      <div className="shrink-0 border-t border-[#344a5f] bg-[#162638] px-2 py-1.5 text-[10px] text-slate-300" data-cad-status>
-        {measuring&&measureResult&&<output className="mb-1 block rounded bg-[#264762] px-2 py-1.5 text-xs font-semibold text-sky-100" aria-live="polite">{measureResult}</output>}
+      {(measuring&&(measureResult||measureHint)||message)&&<div className="shrink-0 border-t border-[#344a5f] bg-[#162638] px-2 py-1 text-[10px] text-slate-300" data-cad-status>
+        {measuring&&measureResult&&<output className="block rounded bg-[#264762] px-2 py-1.5 text-xs font-semibold text-sky-100" aria-live="polite">{measureResult}</output>}
         {measuring&&measureHint&&<span role="status" className="block text-amber-200">{measureHint}</span>}
-        {message&&<span role="status" className="block text-sky-100">{message}</span>}
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <span>{measureUnit==="model"?"Birim: model":measureUnit==="meter"?"m → mm":measureUnit==="inch"?"inç → mm":"Birim: mm"}</span>
-          {exploded&&<span className="text-amber-200">Patlatılmış · görsel</span>}
-          {showLabels&&separateAssembly&&<span>Etiketler: en çok 12</span>}
-          <span>{orthographic?"Ortografik":"Perspektif"}</span>
-          <span>{displayMode==="wire"?"Tel kafes":displayMode==="solid"?"Katı":"Katı + kenar"}</span>
-          <span>{selectedOccurrenceIds.length?selectedOccurrenceIds.length+" seçili":""}</span>
-          {studioActive&&ready&&<span className="ml-auto text-sky-200" role="status" data-render-phase={adaptive.phase}>{adaptive.phase==="studio"?"Stüdyo hazır":adaptive.phase==="paused"?"Beklemede":adaptive.phase==="settling"?"Kalite hazırlanıyor…":"Hızlı görüntüleme"}</span>}
-        </div>
-      </div>
+        {message&&<div className="flex items-center gap-1"><span role="status" className="flex-1 text-sky-100">{message}</span><button type="button" aria-label="Mesajı kapat" onClick={()=>setMessage("")}><CadIcon name="close" className="h-4 w-4"/></button></div>}
+      </div>}
     </div>
   );
 }
