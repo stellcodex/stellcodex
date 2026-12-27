@@ -15,6 +15,7 @@ import {format} from "../components/viewer/format";
 import { CadMenu } from "../components/viewer/CadMenu";
 import { buildAssembly } from "../components/viewer/stepAssembly";
 import { uploadFile } from "../lib/api/files";
+import { logout } from "../lib/api/auth";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -207,6 +208,26 @@ const checks: Array<[string, () => void | Promise<void>]> = [
     assert.match(dashboard,/canOpenOwnerAdministration/);
     assert.match(dashboard,/<OwnerControlPanel/);
     assert.match(dashboard,/<DashboardWorkspace/);
+  }],
+  ["logout does not report success for a rejected or unreachable server", async () => {
+    const original = globalThis.fetch;
+    try {
+      globalThis.fetch = async (url, init) => {
+        assert.match(String(url), /\/api\/v1\/auth\/logout$/);
+        assert.equal(init?.method, "POST");
+        assert.equal(init?.credentials, "include");
+        return new Response(null, { status: 204 });
+      };
+      await logout();
+      for (const status of [401, 403, 500, 503]) {
+        globalThis.fetch = async () => new Response(null, { status });
+        await assert.rejects(logout(), /doğrulanamadı/);
+      }
+      globalThis.fetch = async () => { throw new Error("offline"); };
+      await assert.rejects(logout(), /offline/);
+    } finally {
+      globalThis.fetch = original;
+    }
   }],
   ["owner-chat-api-contract", async () => {
     const original=globalThis.fetch;
