@@ -71,7 +71,7 @@ async function main(){
   }catch(e){console.error(logs);throw e;}
   finally{
     cdp?.close();if(child&&child.exitCode===null){child.kill("SIGTERM");await Promise.race([new Promise(r=>child.once("exit",r)),sleep(1500)]);}
-    if(server)await new Promise(r=>server.close(r));fs.rmSync(tmp,{recursive:true,force:true,maxRetries:3});
+    if(server)await new Promise(r=>server.close(r));fs.rmSync(tmp,{recursive:true,force:true,maxRetries:12,retryDelay:250});
   }
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});
