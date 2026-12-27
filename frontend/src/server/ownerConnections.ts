@@ -208,5 +208,9 @@ export async function connect(
         ...(Number.isSafeInteger(tokens) && tokens >= 0 ? { tokens } : {}),
         reply: reply.replaceAll(key, "[gizli]").slice(0, 32000),
       }
-    : { error: "Metin yanıtı alınamadı. Bir sohbet modeli seçin." };
+    : {
+        ...(quota ? { quota } : {}),
+        ...(Number.isSafeInteger(tokens) && tokens >= 0 ? { tokens } : {}),
+        error: "Metin yanıtı alınamadı. Bir sohbet modeli seçin.",
+      };
 }
