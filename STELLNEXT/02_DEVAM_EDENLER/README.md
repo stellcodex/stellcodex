@@ -48,10 +48,58 @@
         "Gerçek üretim IdP/KMS bağlantısı, kapsamlı güvenlik taraması ve canlı geçiş bu izole kapsamda yapılmadı; ayrı onay gerektirir."
       ],
       "scope_ref": "approval:g002-isolated-20261227"
-    }
+    },
+    "evidence": [
+      {
+        "criterion_id": "C01",
+        "kind": "runtime",
+        "result": "PASS",
+        "environment": "isolated-staging",
+        "observed_at": "2026-12-27T15:24:50Z",
+        "commit": "145b6c67661d757d6e804c6f844005c31454407f",
+        "artifact_ref": "evidence:G002-ACCEPTANCE",
+        "artifact_sha256": "f90149d959a2941c4ccc006198708fd3c00baa9d73f3527d21a9b5a330279d81",
+        "producer": "local-http-acceptance:runner",
+        "reviewer": "agent:g002-verification",
+        "summary": "13 gerçek loopback HTTP senaryosu PASS: ortak IdP iki uygulama/iki cihaz, code+PKCE, JWT/nonce, refresh rotation/replay/concurrency, revoke ve restore sonrası eski refresh reddi. Üretim IdP değil."
+      },
+      {
+        "criterion_id": "C02",
+        "kind": "security",
+        "result": "PASS",
+        "environment": "isolated-staging",
+        "observed_at": "2026-12-27T15:24:50Z",
+        "commit": "145b6c67661d757d6e804c6f844005c31454407f",
+        "artifact_ref": "evidence:G002-ACCEPTANCE",
+        "artifact_sha256": "f90149d959a2941c4ccc006198708fd3c00baa9d73f3527d21a9b5a330279d81",
+        "producer": "local-http-acceptance:runner",
+        "reviewer": "agent:g002-verification",
+        "summary": "17 gerçek izole güvenlik senaryosu PASS; 100/100 tenant dışı HTTP isteği 404, yetkisiz erişim 0. RBAC, sınırlı karantina, AES-GCM, anahtar rotasyon/restore ve tamper testleri. Gerçek antivirüs entegrasyonu yok."
+      },
+      {
+        "criterion_id": "C03",
+        "kind": "release",
+        "result": "UNKNOWN",
+        "environment": "isolated-staging",
+        "observed_at": "2026-12-27T15:24:50Z",
+        "commit": "145b6c67661d757d6e804c6f844005c31454407f",
+        "artifact_ref": "evidence:G002-ACCEPTANCE",
+        "artifact_sha256": "f90149d959a2941c4ccc006198708fd3c00baa9d73f3527d21a9b5a330279d81",
+        "producer": "local-http-acceptance:runner",
+        "reviewer": "agent:g002-verification",
+        "summary": "10 izole MFA, targeted secret scan, rollback, ağ/cost sınırı senaryosu PASS. Owner nihai release/kapanış incelemesi, kapsamlı üretim güvenlik taraması ve canlı geçiş onayı henüz yok; kriter UNKNOWN."
+      }
+    ]
   }
 ]
 ```
+
+## G-002 kabul özeti
+
+- [Gerçek yerel HTTP laboratuvarı](../G002_IDENTITY/README.md), [redakte kanıt dosyası](../G002_IDENTITY/ACCEPTANCE.json): 40/40 senaryo, 100/100 tenant dışı isteği reddedildi.
+- Rapor SHA-256: `f90149d959a2941c4ccc006198708fd3c00baa9d73f3527d21a9b5a330279d81`; test edilmiş kaynak GitHub commit SHA: `145b6c67661d757d6e804c6f844005c31454407f`. Kaynak dosyalarının hash'leri raporda; mevcut gate bunları standard-library ile tekrar denetler.
+- C01/C02 izole çalışma PASS; C03 test alt adımları PASS fakat nihai release/owner onayı belirsiz olduğundan UNKNOWN. Kanıt imzalı üretim artefact'i değildir; test koşullarında rastgele üretilmiş hesap/kasa/anahtarlar kullanıldı.
+- Canlı sistem veya AWS erişimi yapılmadı; ücretli kaynak oluşturulmadı. CI yalnız rapor ve kaynak hash bütünlüğünü denetler; laboratuvarın HTTP testleri ayrı yerel yürütmede gerçekleştirildi.
 
 ## Açık iş kuralı
 
