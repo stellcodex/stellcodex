@@ -3,7 +3,7 @@
 import * as React from "react";
 import { Canvas, useLoader, useThree } from "@react-three/fiber";
 import { downloadCopy } from "./FileTools";
-import { Line, Html, OrbitControls } from "@react-three/drei";
+import { Line, Html, OrbitControls, OrthographicCamera as OrthoView, PerspectiveCamera as PerspectiveView } from "@react-three/drei";
 import {
   ACESFilmicToneMapping,
   SRGBColorSpace,
@@ -17,12 +17,15 @@ import {
   MeshStandardMaterial,
   Object3D,
   PerspectiveCamera,
+  OrthographicCamera,
+  BufferGeometry,
   Vector3,
   Vector2,
   Raycaster,
   MOUSE,
   Matrix3,
 } from "three";
+import { buildFeatureTopology, pickFeature, distance, edgeAngle, type MeasureMode, type Pick as CadPick, type Topology } from "./cadMeasure";
 import { useAdaptiveRender } from "./useAdaptiveRender";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { apiFetch, apiJson } from "@/lib/api/fetch";
@@ -116,6 +119,19 @@ function fitCameraToObjects(
     .multiplyScalar(distance)
     .add(center);
   cameraObject.lookAt(center);
+  cameraObject.updateMatrixWorld(true);
+  if (cameraObject instanceof OrthographicCamera) {
+    const viewBounds = new Box3();
+    for (const x of [bounds.min.x,bounds.max.x])
+      for (const y of [bounds.min.y,bounds.max.y])
+        for (const z of [bounds.min.z,bounds.max.z])
+          viewBounds.expandByPoint(new Vector3(x,y,z).applyMatrix4(cameraObject.matrixWorldInverse));
+    const extent = viewBounds.getSize(new Vector3());
+    cameraObject.zoom = 0.88 * Math.min(
+      (cameraObject.right-cameraObject.left)/Math.max(extent.x,maxDimension*0.001),
+      (cameraObject.top-cameraObject.bottom)/Math.max(extent.y,maxDimension*0.001),
+    );
+  }
   if ("near" in cameraObject) {
     const camera = cameraObject as Object3D & {
       near: number;
@@ -130,10 +146,18 @@ function fitCameraToObjects(
   controls?.update();
 }
 
+type DisplayMode = "solid" | "edges" | "wire";
+const VIEWS: { label: string; direction: Direction }[] = [
+  {label:"İzometrik",direction:[1,1,1]}, {label:"Ön",direction:[0,0,1]},
+  {label:"Arka",direction:[0,0,-1]}, {label:"Sol",direction:[-1,0,0]},
+  {label:"Sağ",direction:[1,0,0]}, {label:"Üst",direction:[0,1,0]}, {label:"Alt",direction:[0,-1,0]},
+];
 type Tools = {
   measuring: boolean;
-  points: Vector3[];
-  pick: (p: Vector3) => void;
+  mode: MeasureMode;
+  picks: CadPick[];
+  pick: (p: CadPick) => void;
+  reject: (message: string) => void;
   source: (object: Object3D | null) => void;
 };
 function ModelScene({
@@ -151,6 +175,8 @@ function ModelScene({
   fitSequence,
   fitMode,
   studio,
+  displayMode,
+  viewRequest,
   highQuality,
   onStartMotion,
   onCameraChange,
@@ -159,6 +185,8 @@ function ModelScene({
   bindCapture,
 }: {
   studio: boolean;
+  displayMode: DisplayMode;
+  viewRequest: {direction: Direction; sequence: number} | null;
   highQuality: boolean;
   onStartMotion: () => void;
   onCameraChange: () => void;
@@ -323,11 +351,15 @@ function ModelScene({
         return;
       }
       object.visible = true;
-      if (object.name === "__cad_edges") object.visible = !studio;
+      if (object.name === "__cad_edges") object.visible = displayMode === "edges";
       if (object instanceof Mesh && object.material) {
         const materials = Array.isArray(object.material) ? object.material : [object.material];
         const selected = selectedNodeNames.has(object.name);
         materials.forEach((material, index) => {
+          if ("wireframe" in material && material.wireframe !== (displayMode === "wire")) {
+            material.wireframe = displayMode === "wire";
+            material.needsUpdate = true;
+          }
           if (!(material instanceof MeshStandardMaterial)) return;
           const base = object.userData.renderMaterials?.[index];
           if (!base) return;
@@ -349,9 +381,10 @@ function ModelScene({
     nodeNameToOccurrence,
     scene,
     selectedNodeNames,
-    studio,
+    displayMode,
   ]);
 
+  const topologyCache = React.useRef<{ geometry: BufferGeometry; topology: Topology | null } | null>(null);
   const press = React.useRef<PointerEvent | null>(null);
   // Raycast against the current assembly, including after the preview has been replaced.
   React.useEffect(() => {
@@ -403,7 +436,34 @@ function ModelScene({
       });
       const hit = ray.intersectObjects(targets, false)[0];
       if (tools.measuring && first.button === 0) {
-        if (hit) tools.pick(hit.point.clone());
+        if (!hit || !(hit.object instanceof Mesh) || !hit.face) {
+          tools.reject("Ölçü almak için görünür bir yüzey veya kenar seçin.");
+          return;
+        }
+        const mesh = hit.object;
+        const geometry = mesh.geometry;
+        if (topologyCache.current?.geometry !== geometry) {
+          const pos = geometry.getAttribute("position"), index = geometry.getIndex();
+          let topology: Topology | null = null;
+          if (pos && pos.count <= 300000 && (index?.count ?? pos.count) <= 600000) {
+            const positions = new Float64Array(pos.count * 3);
+            for (let i=0;i<pos.count;i++) {
+              positions[i*3]=pos.getX(i); positions[i*3+1]=pos.getY(i); positions[i*3+2]=pos.getZ(i);
+            }
+            const indices = index ? Int32Array.from({length:index.count}, (_,i)=>index.getX(i)) : null;
+            topology = buildFeatureTopology(positions, indices);
+          }
+          topologyCache.current = {geometry, topology};
+        }
+        const topology = topologyCache.current?.topology;
+        const picked = topology && pickFeature(topology,[hit.face.a,hit.face.b,hit.face.c],
+          p=>new Vector3(...p).applyMatrix4(mesh.matrixWorld).toArray(),
+          p=>{ const v=new Vector3(...p).project(camera); return [(v.x+1)*rect.width/2,(1-v.y)*rect.height/2]; },
+          [e.clientX-rect.left,e.clientY-rect.top],tools.mode,e.pointerType==="touch"?20:13);
+        if (picked) tools.pick(picked);
+        else if (tools.mode === "distance") tools.pick({kind:"surface",point:hit.point.toArray()});
+        else tools.reject(!topology ? "Bu ağ geometrik yakalama sınırını aşıyor." :
+          tools.mode==="diameter"||tools.mode==="centers" ? "Kapalı dairesel kenara yakın dokunun; güvenilir çap bulunamadı." : "Görünür geometrik kenara yakın dokunun.");
         return;
       }
       for (
@@ -479,8 +539,10 @@ function ModelScene({
       camera,
       controlsRef.current as OrbitControlsHandle | null,
       scene,
+      undefined,
+      viewRequest?.direction,
     );
-  }, [camera, scene]);
+  }, [camera, scene, viewRequest]);
 
   React.useEffect(() => {
     tools.source(scene);
@@ -490,21 +552,20 @@ function ModelScene({
   }, [scene, tools]);
   return (
     <>
-      {tools.points.length === 2 && (
-        <Line
-          points={tools.points}
-          color="#ef4444"
-          lineWidth={3}
-          depthTest={false}
-          renderOrder={100}
-        />
+      {tools.picks.length === 2 && (tools.mode==="distance"||tools.mode==="centers") && (
+        <Line points={tools.picks.map(p=>p.point)} color="#e85024" lineWidth={3} depthTest={false} renderOrder={100} />
       )}
-      {tools.points.map((p, i) => (
-        <Html key={i} position={p} center style={{ pointerEvents: "none" }}>
-          <span className="rounded-full bg-red-600 px-1 text-white">
-            {i + 1}
-          </span>
-        </Html>
+      {tools.picks.map((p,i)=>(
+        <React.Fragment key={i}>
+          {p.edge && <Line points={p.edge} color="#e85024" lineWidth={3} depthTest={false} renderOrder={100} />}
+          {p.circle && <Line points={[...p.circle.ring,p.circle.ring[0]]} color="#e85024" lineWidth={3} depthTest={false} renderOrder={100} />}
+          {p.circle && <Line points={[p.circle.center,p.circle.ring[0]]} color="#e85024" lineWidth={2} depthTest={false} renderOrder={100} />}
+          <Html position={p.point} center style={{pointerEvents:"none"}}>
+            <span className="whitespace-nowrap rounded border border-orange-600 bg-white px-1.5 py-0.5 text-xs font-semibold text-orange-800">
+              {i+1} · {p.kind==="vertex"?"Köşe":p.kind==="edge"?"Kenar":p.kind==="circle"?"Merkez":"Yüzey"}
+            </span>
+          </Html>
+        </React.Fragment>
       ))}
       <hemisphereLight args={["#f4f8ff", "#bcc6d1", studio && highQuality ? 0.45 : 1.55]} />
       <directionalLight intensity={studio && highQuality ? 2.8 : 2.1} position={[4, 9, 6]} />
@@ -556,13 +617,39 @@ export function ViewerCanvas({
   selectedOccurrenceIds,
   viewer,
 }: ViewerCanvasProps) {
-  const [measuring, toggle] = React.useState(false),
-    [points, set] = React.useState<Vector3[]>([]);
+  const [measuring, toggle] = React.useState(false);
+  const [measureMode,setMeasureMode] = React.useState<MeasureMode>("distance");
+  const [picks,setPicks] = React.useState<CadPick[]>([]);
+  const [measureHint,setMeasureHint] = React.useState("");
+  const [viewRequest,setViewRequest] = React.useState<{direction:Direction;sequence:number}|null>(null);
+  const [orthographic,setOrthographic] = React.useState(false);
+  const [display,setDisplay] = React.useState<DisplayMode|null>(null);
   const [mode, setMode] = React.useState<"cad" | "adaptive" | null>(null);
   const studio = (mode ?? (fullscreen ? "adaptive" : "cad")) === "adaptive";
+  const displayMode = display ?? (studio ? "solid" : "edges");
+  const studioActive = studio && displayMode !== "wire";
+  const knownMillimeters = Boolean(assembly && /\.ste?p$/i.test(viewer.file.originalName));
+  const [unitOverride,setUnitOverride] = React.useState<"model"|"mm"|"meter"|"inch"|null>(null);
+  const measureUnit = unitOverride ?? (knownMillimeters?"mm":"model");
+  const unitFactor = measureUnit==="meter"?1000:measureUnit==="inch"?25.4:1;
+  const formatLength = (v:number) => (v*unitFactor).toFixed(3)+" "+(measureUnit==="model"?"model birimi":"mm");
+  const measureCount = measureMode==="edge"||measureMode==="diameter"?1:2;
+  const measureResult = (() => {
+    if (picks.length!==measureCount) return "";
+    const a=picks[0],b=picks[1];
+    if (measureMode==="edge"&&a.edge) return "Kenar: "+formatLength(distance(...a.edge));
+    if (measureMode==="diameter"&&a.circle) return "Ø "+formatLength(a.circle.radius*2)+" · R "+formatLength(a.circle.radius);
+    if (measureMode==="angle"&&a.edge&&b.edge) {
+      const angle=edgeAngle(a.edge,b.edge);return angle===null?"Açı bulunamadı":"Küçük açı: "+angle.toFixed(2)+"°";
+    }
+    if (!b) return "";
+    return (measureMode==="centers"?"Merkezler: ":"Mesafe: ")+formatLength(distance(a.point,b.point))+
+      " · ΔX "+formatLength(Math.abs(a.point[0]-b.point[0]))+" · ΔY "+formatLength(Math.abs(a.point[1]-b.point[1]))+" · ΔZ "+formatLength(Math.abs(a.point[2]-b.point[2]));
+  })();
+  React.useEffect(()=>{setPicks([]);setMeasureHint("");setUnitOverride(null);},[assembly,viewer.modelUrl]);
   React.useEffect(() => setMode(null), [fullscreen]);
   const [ready, setReady] = React.useState(false);
-  const adaptive = useAdaptiveRender(studio, ready);
+  const adaptive = useAdaptiveRender(studioActive, ready);
   const [message, setMessage] = React.useState("");
   const [rendering, setRendering] = React.useState(false);
   const [serverAvailable, setServerAvailable] = React.useState(false);
@@ -585,12 +672,12 @@ export function ViewerCanvas({
     return () => { controller.abort(); renderAbort.current?.abort(); };
   }, [fileId, viewer.modelUrl, viewer.state]);
   async function screenshot() {
-    if (!capture.current || (studio && !adaptive.highQuality)) return;
+    if (!capture.current || (studioActive && !adaptive.highQuality)) return;
     try { downloadCopy(await capture.current(), "stellcodex-render.png"); }
     catch { setMessage("Görüntü kaydedilemedi."); }
   }
   async function serverRender() {
-    if (!fileId || !serverAvailable || rendering || (studio && !adaptive.highQuality)) return;
+    if (!fileId || !serverAvailable || rendering || (studioActive && !adaptive.highQuality)) return;
     const controller = new AbortController();
     renderAbort.current = controller;
     setRendering(true);
@@ -702,31 +789,49 @@ export function ViewerCanvas({
 
   return (
     <div className="relative h-full min-h-0 overflow-hidden rounded-[12px] border border-[#eeeeee] bg-gradient-to-b from-slate-100 to-slate-200">
-      <div className="absolute inset-x-2 top-2 z-10 flex w-fit max-w-[calc(100%-1rem)] flex-wrap items-center gap-3 rounded-lg border bg-white px-3 py-2 text-sm">
-        <button
-          onClick={() => {
-            toggle(!measuring);
-            set([]);
-          }}
-        >
-          {measuring ? "Ölçümü bitir" : "Ölç"}
-        </button>
-        {measuring ? (
-          <span>
-            {points.length === 2
-              ? points[0].distanceTo(points[1]).toFixed(3) + " model birimi"
-              : "Yüzeyde iki nokta seçin"}
-          </span>
-        ) : (
-          <>
+      <div className="absolute inset-x-2 top-2 z-10 flex w-fit max-w-[calc(100%-1rem)] flex-col gap-1.5 rounded-lg border border-slate-200 bg-white/95 px-2.5 py-2 text-sm shadow-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-1 text-xs font-medium text-slate-700">
+            Yön
+            <select aria-label="Görünüm yönü" className="max-w-[120px] rounded border bg-white px-1.5 py-1 text-sm" value="" onChange={e=>{
+              const v=VIEWS.find(v=>v.label===e.target.value);
+              if(v){setOrthographic(true);setViewRequest(old=>({direction:v.direction,sequence:(old?.sequence??0)+1}));}
+            }}>
+              <option value="">Yön seçin</option>{VIEWS.map(v=><option key={v.label}>{v.label}</option>)}
+            </select>
+          </label>
+          <button className="rounded border px-2 py-1 text-xs" aria-pressed={orthographic} onClick={()=>{setOrthographic(v=>!v);}}>{orthographic?"Ortografik":"Perspektif"}</button>
+          <label className="flex items-center gap-1 text-xs font-medium text-slate-700">
+            Stil
+            <select aria-label="Görünüm biçimi" className="rounded border bg-white px-1.5 py-1 text-sm" value={displayMode} onChange={e=>setDisplay(e.target.value as DisplayMode)}>
+              <option value="solid">Katı</option><option value="edges">Katı + kenar</option><option value="wire">Tel kafes (ağ)</option>
+            </select>
+          </label>
+          <button className="rounded border px-2 py-1 font-medium aria-pressed:bg-blue-100" aria-pressed={measuring} onClick={()=>{toggle(!measuring);setPicks([]);setMeasureHint("");}}>{measuring?"Ölçümü bitir":"Ölç"}</button>
+          {!measuring && <>
             <button onClick={() => save("stl")}>STL indir</button>
             <button onClick={() => save("obj")}>OBJ indir</button>
-            <button aria-pressed={studio} onClick={() => setMode(studio ? "cad" : "adaptive")}>{studio ? "Hızlı CAD" : "Adaptif render"}</button>
-            <button disabled={!ready || (studio && !adaptive.highQuality)} title={studio && !adaptive.highQuality ? "Model sabitlenince kaliteli PNG hazır olur" : "PNG indir"} onClick={() => void screenshot()}>PNG indir</button>
-            {serverAvailable && <button disabled={rendering || (studio && !adaptive.highQuality)} onClick={() => void serverRender()}>{rendering ? "Render…" : "Blender render"}</button>}
-          </>
-        )}
-        {studio && ready && <span className="text-xs text-slate-600" role="status" data-render-phase={adaptive.phase}>
+            <button aria-pressed={studio} onClick={() => {setMode(studio ? "cad" : "adaptive");setDisplay(null);}}>{studio ? "Hızlı CAD" : "Adaptif render"}</button>
+            <button disabled={!ready || (studioActive && !adaptive.highQuality)} title={studioActive && !adaptive.highQuality ? "Model sabitlenince kaliteli PNG hazır olur" : "PNG indir"} onClick={() => void screenshot()}>PNG indir</button>
+            {serverAvailable && <button disabled={rendering || (studioActive && !adaptive.highQuality)} onClick={() => void serverRender()}>{rendering ? "Render…" : "Blender render"}</button>}
+          </>}
+        </div>
+        {measuring && <div className="flex max-w-[620px] flex-col gap-1.5 border-t pt-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <select aria-label="Ölçüm türü" value={measureMode} className="rounded border bg-white p-1" onChange={e=>{setMeasureMode(e.target.value as MeasureMode);setPicks([]);setMeasureHint("");}}>
+              <option value="distance">Nokta / köşe mesafesi</option><option value="edge">Kenar uzunluğu</option><option value="diameter">Çap / radyüs</option><option value="centers">Merkezler arası</option><option value="angle">Kenar açısı</option>
+            </select>
+            <select aria-label="Ölçü birimi" className="rounded border bg-white p-1" value={measureUnit} onChange={e=>setUnitOverride(e.target.value as typeof measureUnit)}>
+              <option value="model">Model birimi</option><option value="mm">mm (1 birim = 1 mm)</option><option value="meter">m → mm</option><option value="inch">inç → mm</option>
+            </select>
+            <button className="rounded border px-2 py-1" onClick={()=>{setPicks([]);setMeasureHint("");}}>Temizle</button>
+          </div>
+          <span className="text-xs text-slate-600">Ağ tabanlı · yaklaşık ölçüm{knownMillimeters?" · Yerel STEP: mm":""}</span>
+          <span className="text-xs text-slate-600">{measureMode==="distance"?"İki köşe, kenar veya yüzey seçin.":measureMode==="edge"?"Düz geometrik kenar seçin.":measureMode==="angle"?"İki geometrik kenar seçin.":measureMode==="centers"?"İki dairesel kenar seçin.":"Delik veya dış çapın kapalı dairesel kenarını seçin."} ({picks.length}/{measureCount})</span>
+          {measureResult && <output className="rounded bg-blue-50 p-2 font-semibold text-blue-900" aria-live="polite">{measureResult}</output>}
+          {measureHint && <span role="status" className="text-xs text-amber-800">{measureHint}</span>}
+        </div>}
+        {studioActive && ready && <span className="text-xs text-slate-600" role="status" data-render-phase={adaptive.phase}>
           {adaptive.phase === "studio" ? "Stüdyo hazır" : adaptive.phase === "paused" ? "Beklemede" : adaptive.phase === "settling" ? "Kalite hazırlanıyor…" : "Hızlı görüntüleme"}
         </span>}
         {message && <span role="status" className="text-xs text-slate-600">{message}</span>}
@@ -737,9 +842,12 @@ export function ViewerCanvas({
         gl={{ antialias: true, alpha: true, toneMapping: ACESFilmicToneMapping, outputColorSpace: SRGBColorSpace, powerPreference: "default" }}
         camera={{ position: [10, 10, 10], fov: 45 }}
       >
+        {orthographic ? <OrthoView makeDefault position={[10,10,10]} /> : <PerspectiveView makeDefault position={[10,10,10]} fov={45} />}
         <React.Suspense fallback={<Html center>Loading model...</Html>}>
           <ModelScene
-            studio={studio}
+            studio={studioActive}
+            displayMode={displayMode}
+            viewRequest={viewRequest}
             highQuality={adaptive.highQuality}
             onStartMotion={adaptive.start}
             onCameraChange={adaptive.change}
@@ -748,9 +856,11 @@ export function ViewerCanvas({
             bindCapture={bindCapture}
             tools={{
               source: bindScene,
-              points,
+              picks,
               measuring,
-              pick: (p) => set((old) => (old.length === 1 ? [old[0], p] : [p])),
+              mode:measureMode,
+              reject:setMeasureHint,
+              pick: (p) => {setMeasureHint("");setPicks(old=>old.length>=measureCount?[p]:[...old,p]);},
             }}
             onPopup={onPopup}
             direction={direction}
