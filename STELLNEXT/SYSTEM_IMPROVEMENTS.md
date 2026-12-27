@@ -70,7 +70,7 @@ Tutundurma: opt-in son işler, format preset, güvenli cihazlar arası resume, t
 
 Makine-okunur meta: kural scope, ID, version, priority, doğrulama türü ve normalize policy constraints. Yerel validator [TOOLS](TOOLS/README.md) duplicate ID, overlap (ALL veya aynı modül), eşitlik/min/max çakışması, hedef ID tekrarları, bağımlılık döngüsü, kapanış metadatası ve P0 baseline değişimini fail-closed kontrol eder. Semantik doğal dil çakışması insan + STELL.AI incelemesi gerektirir; araç bunu bütünüyle çözemez. Çelişen öneri aktif kural olamaz. AI aylık kural yaşı/teknoloji review ve önceki kanıt karşılaştırması yapar; öneri PR'ı, etkilenen modül, maliyet, migration, test, rollback ve owner onayı. Kuralları kendiliğinden geçersiz kılamaz.
 
-Hedef kapanışında kanıt zinciri: release commit → test sonucu → ortam → zaman → değişmez artifact hash → reviewer attestation. Kapanış bildirimi state transition event'i ile idempotent. Yerel audit dış artifact'i indirmez veya imzasını doğrulamaz; gerçek kaynak ve bağımsız gözden geçirme zorunlu. Tam otomatik PR CI entegrasyonu sadece kök workflow'ları değiştirmek için ayrı izinle ([G-001](01_PLANLANANLAR/ROADMAP.md)). Bu PR'da hiçbir runtime, CI veya canlı sistem değişikliği yoktur.
+Hedef kapanışında kanıt zinciri: release commit → test sonucu → ortam → zaman → değişmez artifact hash → reviewer attestation. Kapanış bildirimi state transition event'i ile idempotent. Yerel audit dış artifact'i indirmez veya imzasını doğrulamaz; gerçek kaynak ve bağımsız gözden geçirme zorunlu. PR CI entegrasyonu G-001 için ayrı owner onayıyla [mevcut gate'e](TOOLS/README.md) eklenir. Gerçek CI sonucuna ve kapanış onayına kadar G-001 açık kalır; uygulama runtime'ı veya canlı kaynak değişmez.
 
 ## 6. Sahip için hızlı karar tablosu
 

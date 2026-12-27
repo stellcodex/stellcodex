@@ -13,11 +13,49 @@ jobs:
   backend-contracts:
     name: backend-contracts
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
+
+      - name: STELLNEXT scope and trusted baseline enforcement
+        id: stellnext_gate
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # Non-governance PRs retain the existing release gate behavior.
+          if git diff --quiet "$BASE_SHA" "$HEAD_SHA" -- STELLNEXT .github/workflows/protected-release-gates.yml; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "STELLNEXT unchanged"
+            exit 0
+          else
+            status=$?
+            if [[ "$status" != 1 ]]; then exit "$status"; fi
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          guard="STELLNEXT/TOOLS/release_gate.py"
+          # After G-001 lands, use the base commit's guard even when the PR
+          # changes the candidate guard. Bootstrap once with the reviewed PR.
+          if git cat-file -e "$BASE_SHA:$guard" 2>/dev/null; then
+            tmp="$(mktemp)"
+            trap 'rm -f "$tmp"' EXIT
+            git show "$BASE_SHA:$guard" > "$tmp"
+            python3 -B "$tmp" --repo "$GITHUB_WORKSPACE" --base-ref "$BASE_SHA" --head-ref "$HEAD_SHA"
+          else
+            python3 -B "$guard" --repo "$GITHUB_WORKSPACE" --base-ref "$BASE_SHA" --head-ref "$HEAD_SHA"
+          fi
+
+      - name: STELLNEXT isolated regression tests
+        if: steps.stellnext_gate.outputs.changed == 'true'
+        shell: bash
+        run: python3 -B -m unittest discover -s STELLNEXT/TOOLS -p 'test_*.py' -v
 
       - name: Detect backend changes
         id: backend_changes

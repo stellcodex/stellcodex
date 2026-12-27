@@ -66,4 +66,4 @@ python3 -B STELLNEXT/TOOLS/stellnext.py status
 | [Yol haritası](01_PLANLANANLAR/ROADMAP.md) | Öncelikli hedefler, kabul kriterleri |
 | [Araçlar](TOOLS/README.md) | Yerel doğrulama ve sınırlar |
 
-Bu sistem başka klasör, canlı sunucu, veri, anahtar, kasayı veya ücretli kaynakları kendiliğinden değiştirmez. Canlı uygulama, CI bağlama ve dağıtım ayrı PR/onay gerektirir.
+Bu sistem başka klasör, canlı sunucu, veri, anahtar, kasayı veya ücretli kaynakları kendiliğinden değiştirmez. Canlı uygulama ve dağıtım ayrı PR/onay gerektirir. G-001 için ayrı owner onayıyla mevcut korumalı CI gate'e STELLNEXT denetimi eklenir; [gerçek kanıt ve komutlar](TOOLS/README.md).
