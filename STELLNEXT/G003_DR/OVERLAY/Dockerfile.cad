@@ -1,0 +1,5 @@
+# Distinct clean-room CAD image from verified actual backend content.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+COPY cad_fixture.py /app/stellnext_cad_fixture.py
+CMD ["python","-m","app.workers.render_cad"]
