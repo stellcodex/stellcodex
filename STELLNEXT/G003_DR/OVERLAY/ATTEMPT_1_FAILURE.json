@@ -1,0 +1,98 @@
+{
+  "cleanup": {
+    "errors": [],
+    "remaining": {
+      "containers": "",
+      "images": "",
+      "networks": "",
+      "volumes": ""
+    }
+  },
+  "duration_seconds": 89.1706,
+  "failure": {
+    "class": "RuntimeError",
+    "diagnostic": "docker pull rc=1: Error response from daemon: pull access denied for minio/minio, repository does not exist or may require 'docker login'",
+    "stage": "build"
+  },
+  "finished_at": "2026-12-28T11:18:50+00:00",
+  "goal": "G-003",
+  "images": {
+    "backend": {
+      "id": "sha256:13fda096fcac9a2afb566f3c8b6bf811eca3d55f495d4ea5ef96a6c81df93864",
+      "kind": "local-content-id",
+      "reference": "g003overlaybe059db9e3-backend:sha256-13fda096fcac9a2afb566f3c8b6bf811eca3d55f495d4ea5ef96a6c81df93864"
+    },
+    "cad": {
+      "id": "sha256:03405cf8032913f5e05beeea78004b71da0f364af220e1cf1e3de08dcc168c83",
+      "kind": "local-content-id",
+      "reference": "g003overlaybe059db9e3-cad:sha256-03405cf8032913f5e05beeea78004b71da0f364af220e1cf1e3de08dcc168c83"
+    },
+    "orchestra": {
+      "id": "sha256:9981e803688d0bc37737bbb88b1f9438e5dd0ac59b7768a7b34ecd4ae8b50c0b",
+      "kind": "local-content-id",
+      "reference": "g003overlaybe059db9e3-orchestra:sha256-9981e803688d0bc37737bbb88b1f9438e5dd0ac59b7768a7b34ecd4ae8b50c0b"
+    },
+    "postgres": {
+      "bootstrap": "postgres@sha256:d779f60c7ab018259d986f11f14f5ab741e76f94d2d8781019d1b946bb4bd4f7",
+      "id": "sha256:d779f60c7ab018259d986f11f14f5ab741e76f94d2d8781019d1b946bb4bd4f7",
+      "kind": "registry-digest",
+      "reference": "postgres@sha256:d779f60c7ab018259d986f11f14f5ab741e76f94d2d8781019d1b946bb4bd4f7"
+    },
+    "redis": {
+      "bootstrap": "redis@sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669",
+      "id": "sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669",
+      "kind": "registry-digest",
+      "reference": "redis@sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669"
+    },
+    "stellai": {
+      "id": "sha256:632e95bf5e8ddae88b4d9709b5eb09467071a63e4988d03e16246807940bcfe8",
+      "kind": "local-content-id",
+      "reference": "g003overlaybe059db9e3-stellai:sha256-632e95bf5e8ddae88b4d9709b5eb09467071a63e4988d03e16246807940bcfe8"
+    }
+  },
+  "limitations": [
+    "fixture-only Compose overlay; original app/infra untouched; no live production keys or backups",
+    "local image content IDs + official registry digests in fixture-signed lock; no production registry signature or owner trust root",
+    "real STELL.AI and ORCHESTRA service calls, real MinIO single-node fixture, actual backend + real RQ DXF 2D parser/renderer; no 3D OCCT/FreeCAD",
+    "one public runner, two internal networks, no physical storage failure domains / separate hosts / real Google OIDC",
+    "pg_dump logical and Redis RDB plus S3 fixture objects; no PG15 WAL/PITR cadence guarantee"
+  ],
+  "metrics": {
+    "infra_compose_sha256": "8801f86a7d8f75a798eb38552aa64455a33a9d25375005b365fbba6485fbaa4c"
+  },
+  "passed": 5,
+  "production_touched": false,
+  "run_id": "52283665576",
+  "source_commit": "88f59ff276a3f752691fead0ab0dd1a2a7dbcfbe",
+  "source_sha256": "73d2423f3aad6356e63a72b322d489128d201df3d32947ee6cf15dce50d19599",
+  "started_at": "2026-12-28T11:17:21+00:00",
+  "status": "FAIL",
+  "test_count": 5,
+  "tests": [
+    {
+      "issue": "I06",
+      "result": "PASS",
+      "test": "all_four_git_commits_exact"
+    },
+    {
+      "issue": "I01",
+      "result": "PASS",
+      "test": "actual_backend_build_context_uses_backend_dockerfile"
+    },
+    {
+      "issue": "I07",
+      "result": "PASS",
+      "test": "other_authority_build_contexts_allowlisted"
+    },
+    {
+      "issue": "I08",
+      "result": "PASS",
+      "test": "isolated_cad_worker_has_distinct_local_content_id"
+    },
+    {
+      "issue": "I07",
+      "result": "PASS",
+      "test": "exact_project_and_local_image_cleanup"
+    }
+  ]
+}

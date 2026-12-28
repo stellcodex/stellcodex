@@ -1,0 +1,98 @@
+{
+  "cleanup": {
+    "errors": [],
+    "remaining": {
+      "containers": "",
+      "images": "",
+      "networks": "",
+      "volumes": ""
+    }
+  },
+  "duration_seconds": 87.0265,
+  "failure": {
+    "class": "RuntimeError",
+    "diagnostic": "docker pull rc=1: Error response from daemon: unknown: failed to resolve reference \"quay.io/minio/minio:RELEASE.2025-09-06T17-38-46Z\": unexpected status from HEAD request to https://quay.io/v2/minio/minio/manifests/RELEASE.2025-09-06T17-38-46Z: 401 Unauthorized",
+    "stage": "build"
+  },
+  "finished_at": "2026-12-28T11:21:04+00:00",
+  "goal": "G-003",
+  "images": {
+    "backend": {
+      "id": "sha256:9e498bcbf9641455a7a59d323ec44eacef4c93400508588caa7132a2f3203ba7",
+      "kind": "local-content-id",
+      "reference": "g003overlay5a491b29ae-backend:sha256-9e498bcbf9641455a7a59d323ec44eacef4c93400508588caa7132a2f3203ba7"
+    },
+    "cad": {
+      "id": "sha256:fc5105317f0513a5db3530512afb28f3daeba795e47a63004efca71266c828aa",
+      "kind": "local-content-id",
+      "reference": "g003overlay5a491b29ae-cad:sha256-fc5105317f0513a5db3530512afb28f3daeba795e47a63004efca71266c828aa"
+    },
+    "orchestra": {
+      "id": "sha256:1f61b0818230fb54646fe6601432072c520759e6ad013231d0197a009f566075",
+      "kind": "local-content-id",
+      "reference": "g003overlay5a491b29ae-orchestra:sha256-1f61b0818230fb54646fe6601432072c520759e6ad013231d0197a009f566075"
+    },
+    "postgres": {
+      "bootstrap": "postgres@sha256:d779f60c7ab018259d986f11f14f5ab741e76f94d2d8781019d1b946bb4bd4f7",
+      "id": "sha256:d779f60c7ab018259d986f11f14f5ab741e76f94d2d8781019d1b946bb4bd4f7",
+      "kind": "registry-digest",
+      "reference": "postgres@sha256:d779f60c7ab018259d986f11f14f5ab741e76f94d2d8781019d1b946bb4bd4f7"
+    },
+    "redis": {
+      "bootstrap": "redis@sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669",
+      "id": "sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669",
+      "kind": "registry-digest",
+      "reference": "redis@sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669"
+    },
+    "stellai": {
+      "id": "sha256:2e53689a8bc5d2a6fc80f38cef0e2d9ed22927b02a29d3a5c85193d552421585",
+      "kind": "local-content-id",
+      "reference": "g003overlay5a491b29ae-stellai:sha256-2e53689a8bc5d2a6fc80f38cef0e2d9ed22927b02a29d3a5c85193d552421585"
+    }
+  },
+  "limitations": [
+    "fixture-only Compose overlay; original app/infra untouched; no live production keys or backups",
+    "local image content IDs + official registry digests in fixture-signed lock; no production registry signature or owner trust root",
+    "real STELL.AI and ORCHESTRA service calls, real MinIO single-node fixture, actual backend + real RQ DXF 2D parser/renderer; no 3D OCCT/FreeCAD",
+    "one public runner, two internal networks, no physical storage failure domains / separate hosts / real Google OIDC",
+    "pg_dump logical and Redis RDB plus S3 fixture objects; no PG15 WAL/PITR cadence guarantee"
+  ],
+  "metrics": {
+    "infra_compose_sha256": "8801f86a7d8f75a798eb38552aa64455a33a9d25375005b365fbba6485fbaa4c"
+  },
+  "passed": 5,
+  "production_touched": false,
+  "run_id": "52284033147",
+  "source_commit": "9510799a1da8e8c4d31a7ee66d2e37bf2650f261",
+  "source_sha256": "73d2423f3aad6356e63a72b322d489128d201df3d32947ee6cf15dce50d19599",
+  "started_at": "2026-12-28T11:19:37+00:00",
+  "status": "FAIL",
+  "test_count": 5,
+  "tests": [
+    {
+      "issue": "I06",
+      "result": "PASS",
+      "test": "all_four_git_commits_exact"
+    },
+    {
+      "issue": "I01",
+      "result": "PASS",
+      "test": "actual_backend_build_context_uses_backend_dockerfile"
+    },
+    {
+      "issue": "I07",
+      "result": "PASS",
+      "test": "other_authority_build_contexts_allowlisted"
+    },
+    {
+      "issue": "I08",
+      "result": "PASS",
+      "test": "isolated_cad_worker_has_distinct_local_content_id"
+    },
+    {
+      "issue": "I07",
+      "result": "PASS",
+      "test": "exact_project_and_local_image_cleanup"
+    }
+  ]
+}

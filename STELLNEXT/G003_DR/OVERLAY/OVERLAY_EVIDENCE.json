@@ -1,0 +1,313 @@
+{
+  "cleanup": {
+    "errors": [],
+    "remaining": {
+      "containers": "",
+      "images": "",
+      "networks": "",
+      "volumes": ""
+    }
+  },
+  "duration_seconds": 225.9598,
+  "failure": null,
+  "finished_at": "2026-12-28T11:27:44+00:00",
+  "goal": "G-003",
+  "images": {
+    "backend": {
+      "id": "sha256:0428a05754d1a239fd1f157ffc90b5fdd7ef742dc8d67491b8c60b7dc3504525",
+      "kind": "local-content-id",
+      "reference": "g003overlaya8dd9b8613-backend:sha256-0428a05754d1a239fd1f157ffc90b5fdd7ef742dc8d67491b8c60b7dc3504525"
+    },
+    "cad": {
+      "id": "sha256:f17c26c8b7e363490b0e1fa65b9f39822dfaf717944a811dc841316ba62765ed",
+      "kind": "local-content-id",
+      "reference": "g003overlaya8dd9b8613-cad:sha256-f17c26c8b7e363490b0e1fa65b9f39822dfaf717944a811dc841316ba62765ed"
+    },
+    "minio": {
+      "id": "sha256:6abbe9f8f90a62ace219742d4a473ba69e5221d4f388f59a1f3a713970073267",
+      "kind": "local-content-id",
+      "reference": "g003overlaya8dd9b8613-minio:sha256-6abbe9f8f90a62ace219742d4a473ba69e5221d4f388f59a1f3a713970073267"
+    },
+    "orchestra": {
+      "id": "sha256:115c314aa2a7e2a182b87b268dcc7ea5c2b5ee25ee1c93d70fabcfb758d4d85a",
+      "kind": "local-content-id",
+      "reference": "g003overlaya8dd9b8613-orchestra:sha256-115c314aa2a7e2a182b87b268dcc7ea5c2b5ee25ee1c93d70fabcfb758d4d85a"
+    },
+    "postgres": {
+      "bootstrap": "postgres@sha256:d779f60c7ab018259d986f11f14f5ab741e76f94d2d8781019d1b946bb4bd4f7",
+      "id": "sha256:d779f60c7ab018259d986f11f14f5ab741e76f94d2d8781019d1b946bb4bd4f7",
+      "kind": "registry-digest",
+      "reference": "postgres@sha256:d779f60c7ab018259d986f11f14f5ab741e76f94d2d8781019d1b946bb4bd4f7"
+    },
+    "redis": {
+      "bootstrap": "redis@sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669",
+      "id": "sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669",
+      "kind": "registry-digest",
+      "reference": "redis@sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669"
+    },
+    "stellai": {
+      "id": "sha256:56561c5af8265daefaae0a4cdd3e6d02328ed5cd507900156d3e0ee92a0b9627",
+      "kind": "local-content-id",
+      "reference": "g003overlaya8dd9b8613-stellai:sha256-56561c5af8265daefaae0a4cdd3e6d02328ed5cd507900156d3e0ee92a0b9627"
+    }
+  },
+  "limitations": [
+    "fixture-only Compose overlay; original app/infra untouched; no live production keys or backups",
+    "local image content IDs + official registry digests in fixture-signed lock; no production registry signature or owner trust root",
+    "real STELL.AI and ORCHESTRA service calls, real MinIO security-release source-built single-node fixture, actual backend + real RQ DXF 2D parser/renderer; no 3D OCCT/FreeCAD",
+    "one public runner, two internal networks, no physical storage failure domains / separate hosts / real Google OIDC",
+    "pg_dump logical and Redis RDB plus S3 fixture objects; no PG15 WAL/PITR cadence guarantee"
+  ],
+  "metrics": {
+    "budget_usd": 0,
+    "fixture_source_sha256": {
+      "Dockerfile.cad": "99c923dfabc80499c14b231398c125337f6b23846a762f9884bc59b992b37729",
+      "Dockerfile.minio": "3a2ab9b8af4c64da23dae85806d94b9596cdbbbe4eb45ff23b86b678f8a006fd",
+      "cad_fixture.py": "f84968085002a11cede0d2bda09f7dd91f9aef60974a4c01eebba5493961083d",
+      "compose.json": "0e47001cafac4a2b0fd70f10a49f7fc83cb78d342cbba2478217577d0a5dcf29",
+      "overlay_drill.py": "c56d1fa9f22c02d1d2cf62d1ac785d31d36ca57105f0e3dbb64dc31bd8a9148f",
+      "sources.json": "c43d14411ffc146639256cfed1c7074a887cd068be687113e5122c760a22105f"
+    },
+    "golden_dxf_result": {
+      "entities": {
+        "LINE": 4
+      },
+      "height": 6,
+      "source_sha256": "59d53c5a6cce57daef6d80ce18716411bc32e3497d6ec03c866a48ac4265c0c2",
+      "svg_sha256": "02f4bb86e9ddefec1cda9391910904c013ea47d936c8d6010770645524f769c1",
+      "units": "millimeters",
+      "width": 10
+    },
+    "infra_compose_sha256": "8801f86a7d8f75a798eb38552aa64455a33a9d25375005b365fbba6485fbaa4c",
+    "initial_start_seconds": 11.6907,
+    "new_paid_resources": 0,
+    "paid_api_calls": 0,
+    "restore_rto_seconds": 36.3489,
+    "source_archive_sha256": {
+      "app": "46e7d47fc589d0420e0f8e8ab962ca00ae7e4d51dec1eb463f9c2a62ae9ae894",
+      "minio": "a7f4b1fa2be13de80f23afed9b41cc2e6cb387fe30cb2f8b60e09d89b13036cb",
+      "orchestra": "3e534ad6d5411b5af40cbb297bc0721a3331823691b22a0335e72ebf51f8e07b",
+      "stellai": "bab4a866ba924c697562a4b6e9c840596bfa7541e4116528f880b5684828e72e"
+    }
+  },
+  "passed": 42,
+  "production_touched": false,
+  "run_id": "52284724098",
+  "source_commit": "6a20045ddbcac6ebfa3eeaee839760376cf353ad",
+  "source_sha256": "c56d1fa9f22c02d1d2cf62d1ac785d31d36ca57105f0e3dbb64dc31bd8a9148f",
+  "started_at": "2026-12-28T11:23:58+00:00",
+  "status": "PASS",
+  "test_count": 42,
+  "tests": [
+    {
+      "issue": "I06",
+      "result": "PASS",
+      "test": "all_five_git_commits_exact"
+    },
+    {
+      "issue": "I01",
+      "result": "PASS",
+      "test": "actual_backend_build_context_uses_backend_dockerfile"
+    },
+    {
+      "issue": "I07",
+      "result": "PASS",
+      "test": "other_authority_build_contexts_allowlisted"
+    },
+    {
+      "issue": "I08",
+      "result": "PASS",
+      "test": "isolated_cad_worker_has_distinct_local_content_id"
+    },
+    {
+      "issue": "I03",
+      "result": "PASS",
+      "test": "official_minio_security_release_built_from_exact_source"
+    },
+    {
+      "issue": "I06",
+      "result": "PASS",
+      "test": "official_runtime_images_resolved_immutable"
+    },
+    {
+      "issue": "I06",
+      "result": "PASS",
+      "test": "signed_source_and_image_lock_verified"
+    },
+    {
+      "issue": "I06",
+      "result": "PASS",
+      "test": "image_lock_tamper_denied"
+    },
+    {
+      "issue": "I02",
+      "result": "PASS",
+      "test": "missing_fixture_jwt_fails_compose_config"
+    },
+    {
+      "issue": "I01",
+      "result": "PASS",
+      "test": "seven_services_and_no_runtime_build"
+    },
+    {
+      "issue": "I06",
+      "result": "PASS",
+      "test": "runtime_image_references_match_verified_lock"
+    },
+    {
+      "issue": "I07",
+      "result": "PASS",
+      "test": "no_ports_external_networks_or_host_binds"
+    },
+    {
+      "issue": "I04",
+      "result": "PASS",
+      "test": "authority_environment_aliases_resolve_contract"
+    },
+    {
+      "issue": "I01",
+      "result": "PASS",
+      "test": "actual_backend_health_and_authorities_started"
+    },
+    {
+      "issue": "I06",
+      "result": "PASS",
+      "test": "actual_container_ids_match_image_lock"
+    },
+    {
+      "issue": "I07",
+      "result": "PASS",
+      "test": "actual_private_networks_and_no_published_ports"
+    },
+    {
+      "issue": "I07",
+      "result": "PASS",
+      "test": "orchestra_no_data_network_and_cad_no_control_network"
+    },
+    {
+      "issue": "I02",
+      "result": "PASS",
+      "test": "actual_register_and_fixture_jwt"
+    },
+    {
+      "issue": "I02",
+      "result": "PASS",
+      "test": "actual_session_authenticated"
+    },
+    {
+      "issue": "I02",
+      "result": "PASS",
+      "test": "invalid_fixture_jwt_refused"
+    },
+    {
+      "issue": "I03",
+      "result": "PASS",
+      "test": "real_S3_aliases_and_object_roundtrip"
+    },
+    {
+      "issue": "I02",
+      "result": "PASS",
+      "test": "backend_internal_token_missing_denied"
+    },
+    {
+      "issue": "I05",
+      "result": "PASS",
+      "test": "backend_internal_token_fixture_accepted"
+    },
+    {
+      "issue": "I05",
+      "result": "PASS",
+      "test": "actual_STELL_AI_proxy_and_backend_context"
+    },
+    {
+      "issue": "I05",
+      "result": "PASS",
+      "test": "actual_STELL_AI_decision_from_fixture_rule_config"
+    },
+    {
+      "issue": "I04",
+      "result": "PASS",
+      "test": "actual_ORCHESTRA_proxy_persists_state"
+    },
+    {
+      "issue": "I04",
+      "result": "PASS",
+      "test": "ORCHESTRA_state_read_back"
+    },
+    {
+      "issue": "I04",
+      "result": "PASS",
+      "test": "cross_tenant_ORCHESTRA_rejected"
+    },
+    {
+      "issue": "I03",
+      "result": "PASS",
+      "test": "wrong_S3_key_rejected"
+    },
+    {
+      "issue": "I08",
+      "result": "PASS",
+      "test": "synthetic_DXF_enqueued_on_actual_CAD_queue"
+    },
+    {
+      "issue": "I08",
+      "result": "PASS",
+      "test": "actual_DXF_geometry_matches_golden_rectangle"
+    },
+    {
+      "issue": "I03",
+      "result": "PASS",
+      "test": "actual_S3_DXF_and_SVG_derivatives_exist"
+    },
+    {
+      "issue": "I06",
+      "result": "PASS",
+      "test": "encrypted_signed_three_component_fixture_backup"
+    },
+    {
+      "issue": "I07",
+      "result": "PASS",
+      "test": "all_original_service_containers_and_three_volumes_removed"
+    },
+    {
+      "issue": "I03",
+      "result": "PASS",
+      "test": "restored_object_snapshot_applied"
+    },
+    {
+      "issue": "I03",
+      "result": "PASS",
+      "test": "all_original_fixture_S3_objects_exact_after_loss"
+    },
+    {
+      "issue": "I02",
+      "result": "PASS",
+      "test": "old_fixture_session_survives_full_volume_loss"
+    },
+    {
+      "issue": "I04",
+      "result": "PASS",
+      "test": "ORCHESTRA_state_survives_full_volume_loss"
+    },
+    {
+      "issue": "I08",
+      "result": "PASS",
+      "test": "CAD_RQ_golden_result_survives_full_volume_loss"
+    },
+    {
+      "issue": "I05",
+      "result": "PASS",
+      "test": "STELL_AI_reachable_after_recovery"
+    },
+    {
+      "issue": "I06",
+      "result": "PASS",
+      "test": "all_restored_images_match_signed_lock"
+    },
+    {
+      "issue": "I07",
+      "result": "PASS",
+      "test": "exact_project_and_local_image_cleanup"
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+# Public last security-fix source snapshot; disposable local fixture only.
+FROM golang:1.24.8-bookworm AS build
+WORKDIR /src
+ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org
+COPY . .
+RUN go build -mod=readonly -tags kqueue -trimpath -buildvcs=false -o /out/minio .
+FROM debian:bookworm-slim
+COPY --from=build /out/minio /usr/local/bin/minio
+COPY --from=build /src/LICENSE /licenses/LICENSE
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+ENTRYPOINT ["/usr/local/bin/minio"]
+CMD ["server","/data"]
