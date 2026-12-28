@@ -1,0 +1,32 @@
+{
+  "schema": "g003-overlay-source-lock-v1",
+  "repositories": {
+    "app": {
+      "repository": "stellcodex/stellcodex",
+      "commit": "61775042dc978b7e6b0a007727647c1048442608"
+    },
+    "infra": {
+      "repository": "stellcodex/infra",
+      "commit": "2fb19fe9790de95010353ed2fb7beb00c6f3f6cc"
+    },
+    "stellai": {
+      "repository": "stellcodex/stell-ai",
+      "commit": "4744774d48babc38005fc1e7cd64a7475e4e8e74"
+    },
+    "orchestra": {
+      "repository": "stellcodex/orchestra",
+      "commit": "5c2cdcf505dc2d095df3ce6f2ada60c99d0b0abb"
+    },
+    "minio": {
+      "repository": "minio/minio",
+      "commit": "9e49d5e7a648f00e26f2246f4dc28e6b07f8c84a",
+      "release": "RELEASE.2025-10-15T17-29-55Z"
+    }
+  },
+  "bootstrap_images": {
+    "postgres": "postgres@sha256:d779f60c7ab018259d986f11f14f5ab741e76f94d2d8781019d1b946bb4bd4f7",
+    "redis": "redis@sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669"
+  },
+  "scope": "public-standard-runner-synthetic-only; official MinIO security release source-built local image; resolve immutable image content IDs; no registry push",
+  "minio_build_toolchain": "golang:1.24.8-bookworm (source go.mod toolchain), go.sum, GOSUMDB; local image only"
+}

@@ -45,10 +45,10 @@
       "started_at": "2026-12-27T20:37:41Z",
       "next_review_at": "2026-12-28T20:37:41Z",
       "blockers": [
-        "C01 üç izole tatbikat 115/115 alt test PASS; gerçek backend build, PostgreSQL 15/Redis 7.4, RQ CAD worker sentetik işi, iki backend'de ortak yerel test oturumu doğrulandı. Gerçek frontend/STELL.AI/ORCHESTRA, CAD geometri dönüşümü, ayrı IdP/SSO, iki host rolü ve tam kullanıcı akışı/RTO UNKNOWN.",
-        "C02 önceki PG16 WAL/PITR ve yeni PG15 app logical restore, AES-GCM/Ed25519, wrong key ve local fixture oturum/iş yetki retleri PASS. PG15 WAL/PITR, bağımsız Drive/S3/MinIO failure domain, offline gerçek recovery key ve ölçülen backup cadence UNKNOWN.",
-        "C03 gerçek kaynak SHA, lokal imaj ID ve fixture manifest imzası PASS; infra Compose üzerinde 8 uyumsuzluk tespit edildi (kapatılmadı). Production trust root/digest-pinned app+infra lock, cross-host fencing/deployment rollback ve ayrı maliyet planı UNKNOWN. Canlı değişiklik/ücretli kaynak izni yok.",
-        "51/51 namespace, 37/37 Docker, 27/27 actual app alt test kanıtları mevcut. Yeni 27/27 sonuçlarının owner incelemesi ve kalan DoD kanıtları bekleniyor; G-003 kapanmaz."
+        "C01: 42/42 PASS; gerçek backend, STELL.AI, ORCHESTRA, CAD RQ ve S3/MinIO sınamaları yalnız fixture kapsamındadır; iki host, frontend, ayrı IdP, 3D CAD ve tam RTO UNKNOWN.",
+        "C02: 42/42 PASS; JWT/internal/S3 sentetik kimlikleri, proje izolasyonu, AES-GCM/Ed25519 fixture koruması yalnız koşumda PASS olarak kaydedilen alt testler için geçerlidir. PG15 WAL/PITR, gerçek backup aralığı, bağımsız Drive/S3 hata alanları ve gerçek offline anahtar erişimi UNKNOWN.",
+        "C03: 42/42 PASS; 8 uyumsuzluğa bağımsız STELLNEXT çözümü, gerçek kaynak/image lock, tamper/cleanup kanıtı koşumda kaydedildiği ölçüde geçerlidir. Owner trust root, gerçek registry imzası, distributed fencing/rollback UNKNOWN.",
+        "Önceki 115/115 kanıt korundu; yeni overlay 42/42 PASS. Tam DoD ve owner kapanış onayı bekleniyor. Canlı geçiş izni yok."
       ],
       "scope_ref": "approval:g003-isolated-20261227"
     },
@@ -58,39 +58,39 @@
         "kind": "runtime",
         "result": "UNKNOWN",
         "environment": "clean-room",
-        "observed_at": "2026-12-28T11:06:45Z",
-        "commit": "e65cba116e4b425c26b3240a5a27e5ba55df9a6b",
-        "artifact_ref": "evidence:G003-APP",
-        "artifact_sha256": "0884d3a007b018080edc20aa2b6dbe0da87c358d3b6115c12f8c8314ad943802",
-        "producer": "github-actions:52281731317",
-        "reviewer": "agent:g003-verification",
-        "summary": "13/13 actual app runtime PASS; gerçek backend imajı ve RQ CAD worker (sentetik iş), PG15/Redis restore, aynı kullanıcı ve test oturumu iki backend'de; fixture RTO 9.4841s. Gerçek CAD geometri, ayrı SSO IdP ve iki host UNKNOWN."
+        "observed_at": "2026-12-28T11:27:44Z",
+        "commit": "6a20045ddbcac6ebfa3eeaee839760376cf353ad",
+        "artifact_ref": "evidence:G003-OVERLAY",
+        "artifact_sha256": "a4948cc9d9741b8b4e25defc7e2d76b9fccfbc7d7be18937157afa6e41eb0b3e",
+        "producer": "github-actions:52284724098",
+        "reviewer": "agent:g003-overlay-verification",
+        "summary": "42/42 PASS; gerçek backend, STELL.AI, ORCHESTRA, CAD RQ ve S3/MinIO sınamaları yalnız fixture kapsamındadır; iki host, frontend, ayrı IdP, 3D CAD ve tam RTO UNKNOWN."
       },
       {
         "criterion_id": "C02",
         "kind": "security",
         "result": "UNKNOWN",
         "environment": "clean-room",
-        "observed_at": "2026-12-28T11:06:45Z",
-        "commit": "e65cba116e4b425c26b3240a5a27e5ba55df9a6b",
-        "artifact_ref": "evidence:G003-APP",
-        "artifact_sha256": "0884d3a007b018080edc20aa2b6dbe0da87c358d3b6115c12f8c8314ad943802",
-        "producer": "github-actions:52281731317",
-        "reviewer": "agent:g003-verification",
-        "summary": "7/7 actual app security PASS: internal network/port yok, hatalı parola, üye admin ret, Google credential yokken 503, yanlış fixture key, bozuk token ret. Önceki C02 18/18 PG16 WAL/PITR/RDB kanıtı ayrıdır. Fiziksel storage ve gerçek cadence UNKNOWN."
+        "observed_at": "2026-12-28T11:27:44Z",
+        "commit": "6a20045ddbcac6ebfa3eeaee839760376cf353ad",
+        "artifact_ref": "evidence:G003-OVERLAY",
+        "artifact_sha256": "a4948cc9d9741b8b4e25defc7e2d76b9fccfbc7d7be18937157afa6e41eb0b3e",
+        "producer": "github-actions:52284724098",
+        "reviewer": "agent:g003-overlay-verification",
+        "summary": "42/42 PASS; JWT/internal/S3 sentetik kimlikleri, proje izolasyonu, AES-GCM/Ed25519 fixture koruması yalnız koşumda PASS olarak kaydedilen alt testler için geçerlidir. PG15 WAL/PITR, gerçek backup aralığı, bağımsız Drive/S3 hata alanları ve gerçek offline anahtar erişimi UNKNOWN."
       },
       {
         "criterion_id": "C03",
         "kind": "release",
         "result": "UNKNOWN",
         "environment": "clean-room",
-        "observed_at": "2026-12-28T11:06:45Z",
-        "commit": "e65cba116e4b425c26b3240a5a27e5ba55df9a6b",
-        "artifact_ref": "evidence:G003-APP",
-        "artifact_sha256": "0884d3a007b018080edc20aa2b6dbe0da87c358d3b6115c12f8c8314ad943802",
-        "producer": "github-actions:52281731317",
-        "reviewer": "agent:g003-verification",
-        "summary": "7/7 release PASS: exact app/infra commits, seçilmiş source build context, Ed25519 fixture manifest ve lokal app image ID, tamper ret ve cleanup. Sekiz mevcut infra uyumsuzluğu tespit edildi; production lock/trust root, cross-host fencing ve deployment rollback UNKNOWN."
+        "observed_at": "2026-12-28T11:27:44Z",
+        "commit": "6a20045ddbcac6ebfa3eeaee839760376cf353ad",
+        "artifact_ref": "evidence:G003-OVERLAY",
+        "artifact_sha256": "a4948cc9d9741b8b4e25defc7e2d76b9fccfbc7d7be18937157afa6e41eb0b3e",
+        "producer": "github-actions:52284724098",
+        "reviewer": "agent:g003-overlay-verification",
+        "summary": "42/42 PASS; 8 uyumsuzluğa bağımsız STELLNEXT çözümü, gerçek kaynak/image lock, tamper/cleanup kanıtı koşumda kaydedildiği ölçüde geçerlidir. Owner trust root, gerçek registry imzası, distributed fencing/rollback UNKNOWN."
       }
     ]
   }
@@ -117,6 +117,14 @@
 - Gerçek backend Dockerfile build edildi, app/infra sabit commit ve file hash'leri doğrulandı. PostgreSQL 15/Redis 7.4 sentetik register/login/me ve gerçek CAD RQ worker sentetik işi. Kaynak konteynerleri/iki volume silindi; pg_dump/RDB ve imzalı şifreli fixture'dan restore; aynı test kullanıcı ID/oturumu iki gerçek backend örneğinde, iş sonucu da geri geldi. Fixture RTO 9.4841s, canlı SLA değil. C01 13/13, C02 7/7, C03 7/7.
 - 8 kaynak uyumsuzluğu: app build yolu, JWT alias, S3 alias, ORCHESTRA URL, STELL.AI URL, mutable image tags, statik container/published port, distinct CAD worker build eksik. Tespit PASS, çözümler açık; infra canlı dosyası çalıştırılmadı/değiştirilmedi.
 - Toplam 115/115 alt test; gerçek IdP, CAD geometri, iki gerçek host, kalıcı storage failure domain ve production imza/rollback açık. Geçici workflow silindi; kaynaklar temiz, 0 USD kaynak/ücretli API. Canlı uygulama/JWT/kasa/gerçek yedekler/AWS dokunulmadı, G-003 IN_PROGRESS.
+
+
+## G-003 — dördüncü izole tatbikat (bağımsız kurtarma overlay)
+
+- [kanıt](../G003_DR/OVERLAY/OVERLAY_EVIDENCE.json), [runbook](../G003_DR/OVERLAY/README.md), [GitHub Actions 52284724098](https://github.com/stellcodex/stellcodex/actions/runs/52284724098). Koşum commit `6a20045ddbcac6ebfa3eeaee839760376cf353ad`, SHA-256 `a4948cc9d9741b8b4e25defc7e2d76b9fccfbc7d7be18937157afa6e41eb0b3e`. Sonuç: **42/42 PASS**. Önceki üç başarılı koşum (115/115) değişmedi.
+- Sekiz bulgu için bağımsız Compose yapılandırması; app build bağlamı, JWT/internal token, S3 alias, gerçek iki otorite URL'leri, kaynak/imaj kilidi, iç ağ ve ayrı CAD worker. Orijinal infra ve uygulama dosyaları değiştirilmedi.
+- İlk iki koşum resmî MinIO registry anonim erişimi engellendiği için başarısız; [Docker Hub](https://github.com/stellcodex/stellcodex/actions/runs/52283665576) ve [Quay](https://github.com/stellcodex/stellcodex/actions/runs/52284033147).
+- Hedef C01/C02/C03 = UNKNOWN, G-003 IN_PROGRESS. Gerçek frontend/IdP, iki fiziksel host, 3D geometri, bağımsız Drive/S3 depolama, PG15 WAL/PITR/cadence, owner trust root ve dağıtık fencing/rollback eksik. Gerçek ortam, yedek ve anahtarlar kullanılmadı; yeni ücretli kaynak 0.
 
 ## Açık iş kuralı
 
