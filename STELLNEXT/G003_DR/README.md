@@ -10,6 +10,8 @@
 
 **Beşinci/altıncı tatbikat:** [PG15 PITR, gerçek STEP, sentetik IdP ve fencing/rollback](RESIDUAL/README.md); [kümülatif kanıt](RESIDUAL/RESIDUAL_EVIDENCE.json), 85/85 yeni alt kontrol, toplam 242/242. Tam DoD UNKNOWN, G-003 açık.
 
+**Tam kabul için plan (henüz icra edilmedi):** [G003-FAP-v1.0](FINAL_ACCEPTANCE/README.md), [16 adımlı test matrisi](FINAL_ACCEPTANCE/TEST_PLAN.json). Önceki 242/242 kanıt korunur; C01/C02/C03 UNKNOWN. Bu plan yeni kaynak veya çalışma izni vermez.
+
 ## Tek komut
 
 Linux, Python 3.12, GNU Make, util-linux unshare, mevcut cryptography 50.0.0 kurulumu (doğrudan bağımlılık [requirements.txt](requirements.txt)). Kullanıcı ve ağ namespace'i oluşturma izni gerekir. Paket kurma, ağ indirme, sudo, Docker daemon, bulut kimliği veya harcama gerektirmez. Eksik önkoşulda komut nonzero döner; sessizce izolesiz koşmaz.

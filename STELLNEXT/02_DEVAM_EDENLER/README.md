@@ -134,6 +134,13 @@
 - [Yerel 45/45](../G003_DR/RESIDUAL/LOCAL_EVIDENCE.json): ayrı Linux network namespace ve IdP/Main/CAD subprocess, gerçek RSA/JWKS token verifier, PKCE/replay/state/nonce/rotation ret; gerçek OpenCASCADE STEP, 10×6×4 mm, 1 solid, 227.433629 mm³, aynı recovered SHA. İki farklı local storage adapter, fixture offline key/root trust, atomik pointer rollback; fixture RTO 2.5816s.
 - Geçici PG15 workflow kaldırıldı ve main/test dalında yok; sentetik Docker kaynakları temiz, ücretsiz kaynak/API 0. V10, çalışan sistem, JWT/kasa, gerçek yedekler, AWS ve infra repo değişmedi. C01/C02/C03 UNKNOWN; gerçek iki host, mevcut V10/Google/3D pipeline, bağımsız Drive/S3, gerçek key/cadence, owner trust root ve cross-host rollback açık.
 
+
+## G-003 — tam kabul için bağımsız test planı (G003-FAP-v1.0)
+
+- [Plan ve runbook](../G003_DR/FINAL_ACCEPTANCE/README.md), [makine okunabilir test matrisi](../G003_DR/FINAL_ACCEPTANCE/TEST_PLAN.json): 16 plan adımı (P0 preflight + 15 test/karar), yalnız plan; runtime testleri henüz çalıştırılmadı.
+- A: ücretsiz bağımsız gerçek app/V10/CAD test kopyası, sentetik OAuth harness; gerçek Google testi yalnız ayrı test client/identity ve ücretsiz koşullar owner onaylıysa. B: iki bağımsız AWS-dışı nonprod host ve fiziksel bağımsız test Drive/nesne hedefleri, offline test key, 24 saat gerçek cadence + üç kayıp senaryosu, DB RPO ≤15 dk/file ≤60 dk. C: owner-held fixture root, digest/signature, cross-host fencing/rollback, sentetik sink ve sıfır maliyet. İki VM/runner job iki fiziksel host kanıtı değildir.
+- Bu plan kaynak/hesap/workflow oluşturma veya test icra izni vermez. Her aşama ayrı açık owner onayı ve fail-closed sıfır maliyet preflight ister; gerçek JWT/kasa/yedek/AWS ve çalışan uygulama/V10 korunur. C01/C02/C03 UNKNOWN; 242/242 önceki kanıt değişmedi. Yeni test sayısı 0, G-003 IN_PROGRESS.
+
 ## Açık iş kuralı
 
 Planlanan hedef, owner'ın açık görev/bütçe onayı ve tüm bağımlılıkları COMPLETED olduktan sonra aynı ID ve kriterlerle buraya taşınır, status IN_PROGRESS. Kayıtta şu `active` alanı zorunlu:

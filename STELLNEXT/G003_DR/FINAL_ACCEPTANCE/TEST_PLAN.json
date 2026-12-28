@@ -1,0 +1,434 @@
+{
+  "schema": "stellnext-g003-final-acceptance-plan-v1",
+  "plan_id": "G003-FAP-v1.0",
+  "created_on": "2026-12-28",
+  "goal": "G-003",
+  "plan_state": "PLANNED",
+  "execution_authorized": false,
+  "plan_is_runtime_evidence": false,
+  "new_runtime_tests_executed": 0,
+  "goal_status_at_plan": "IN_PROGRESS",
+  "acceptance_at_plan": {
+    "C01": "UNKNOWN",
+    "C02": "UNKNOWN",
+    "C03": "UNKNOWN"
+  },
+  "baseline": {
+    "app_commit": "b574c3a133453c1c1a5a07239ca6f2db85ecd4ab",
+    "residual_artifact": "STELLNEXT/G003_DR/RESIDUAL/RESIDUAL_EVIDENCE.json",
+    "artifact_sha256": "25c8406d097fbdeef7671d9681846ff7143515a3f00a5bef308ce4073e3658d2",
+    "counted_passed": 242,
+    "counted_total": 242
+  },
+  "scope": {
+    "allowed_repository_writes_prefix": "STELLNEXT/",
+    "read_only_app_infra_sources": true,
+    "synthetic_only": true,
+    "production_app_touched": false,
+    "v10_modified": false,
+    "production_jwt_or_vault_access": false,
+    "real_backup_access": false,
+    "aws_server_access": false,
+    "new_active_workflow_allowed_by_plan": false,
+    "external_account_or_storage_creation_allowed_by_plan": false,
+    "requires_separate_execution_approval": true
+  },
+  "hard_limits": {
+    "new_paid_resources": 0,
+    "paid_api_calls": 0,
+    "budget_usd": 0,
+    "main_rto_seconds_max": 14400,
+    "cad_rto_seconds_max": 28800,
+    "db_rpo_seconds_max": 900,
+    "file_rpo_seconds_max": 3600,
+    "cadence_duration_seconds": 86400,
+    "db_probe_interval_seconds": 300,
+    "file_probe_interval_seconds": 900,
+    "db_probe_intervals": 288,
+    "file_probe_intervals": 96,
+    "loss_scenarios": 3,
+    "duplicate_receipts_max": 0,
+    "duplicate_effects_max": 0,
+    "stale_accept_max": 0,
+    "authority_unavailable_writes_max": 0,
+    "authority_unavailable_effects_max": 0
+  },
+  "proposed_limits": {
+    "runner_smoke_jobs": 2,
+    "runner_smoke_minutes_per_job": 30,
+    "max_test_data_mib_per_target": 256,
+    "limits_are_conditional_on_free_eligibility_and_owner_approval": true
+  },
+  "environment_tiers": {
+    "L0": "Prior same-host fixture evidence; not repeated/countable",
+    "L1": "Disposable standard public runner/local network fixture, no physical independence claim",
+    "L2": "Owner-approved existing two independent nonproduction hosts and test-only separate storage/account/failure domains, verified zero cost",
+    "L3": "Actual production equivalence/public signature evidence requires separate approval; no production credentials, no live changes"
+  },
+  "approval_packages": {
+    "A": "Temporary standard public runner or local existing nonprod environment for real source copies, actual UI/CAD and synthetic auth harness; new owner approval before any workflow.",
+    "B": "Verified two existing independent nonprod devices, test-only Google OAuth and Drive/object-storage accounts/targets, offline test key and 24h cadence; separate owner approval and cost check, no real backup.",
+    "C": "Owner-held separate fixture public root/signing/decrypt process; actual two test roles with synthetic sink and rollback. Production public verification only if separately authorized."
+  },
+  "tests": [
+    {
+      "id": "FAP-P0",
+      "criteria": [
+        "C01",
+        "C02",
+        "C03"
+      ],
+      "tier": "L1/L2",
+      "depends_on": [],
+      "approval_scope": "A+B+C preflight approval",
+      "status": "PLANNED",
+      "expected": "Sanitized test-only environment; approved existing free resources; public standard runner if eligible; no prod access; budget 0; stop on unexpected access or charge.",
+      "evidence_required": [
+        "owner scope ref",
+        "test inventory",
+        "network allowlist",
+        "budget eligibility record",
+        "cleanup contract"
+      ],
+      "blocked_if": "No explicit stage approval, unknown costs, credential or host collision."
+    },
+    {
+      "id": "FAP-01",
+      "criteria": [
+        "C01",
+        "C03"
+      ],
+      "tier": "L1/L2",
+      "depends_on": [
+        "FAP-P0"
+      ],
+      "approval_scope": "A: disposable runner or existing nonprod host",
+      "status": "PLANNED",
+      "expected": "Exact app/infra/authority source SHA, digest lock and V10 tracked hash unchanged; TEST_ONLY origin; private network and scoped resources.",
+      "evidence_required": [
+        "source manifest",
+        "V10 before/after hash",
+        "image digests",
+        "network/egress audit"
+      ],
+      "blocked_if": "Source mismatch, prod origin, non-free dependency access."
+    },
+    {
+      "id": "FAP-02",
+      "criteria": [
+        "C01"
+      ],
+      "tier": "L1/L2",
+      "depends_on": [
+        "FAP-01"
+      ],
+      "approval_scope": "A: read-only app/frontend build",
+      "status": "PLANNED",
+      "expected": "Actual unchanged V10 run, login/dashboard/upload/progress/download and share/tenant negatives; six viewport screenshots; no uncaught errors or regressions.",
+      "evidence_required": [
+        "browser trace",
+        "six screenshots",
+        "redirect/HTTP status checks",
+        "freeze hash"
+      ],
+      "blocked_if": "Backend test routing impossible, V10 freeze regression, missing actual frontend build."
+    },
+    {
+      "id": "FAP-03",
+      "criteria": [
+        "C01",
+        "C02"
+      ],
+      "tier": "L1/L2",
+      "depends_on": [
+        "FAP-01"
+      ],
+      "approval_scope": "A: synthetic OAuth harness",
+      "status": "PLANNED",
+      "expected": "Existing OAuth callback with test-only transport substitution; state/redirect and invalid callback tested; never claim real Google or PKCE/JWKS controls absent from source.",
+      "evidence_required": [
+        "route source SHA",
+        "redacted fixture callback trace",
+        "negative outcomes"
+      ],
+      "blocked_if": "Transport substitution requires tracked source change or production credentials."
+    },
+    {
+      "id": "FAP-04",
+      "criteria": [
+        "C01",
+        "C02"
+      ],
+      "tier": "L2",
+      "depends_on": [
+        "FAP-02",
+        "FAP-03"
+      ],
+      "approval_scope": "B: separate test-only Google identity/client and network approval",
+      "status": "PLANNED",
+      "expected": "Actual Google-supported test OAuth flow in existing app, separate test subject/login/logout, verified userinfo, state/callback negatives, no prod client or real account.",
+      "evidence_required": [
+        "test account isolation attestation",
+        "approved redirect and free eligibility",
+        "redacted OAuth/userinfo trace",
+        "subject continuity"
+      ],
+      "blocked_if": "No owner-approved separate client/account/redirect, cost unknown or current code fails."
+    },
+    {
+      "id": "FAP-05",
+      "criteria": [
+        "C01"
+      ],
+      "tier": "L1/L2",
+      "depends_on": [
+        "FAP-01",
+        "FAP-02"
+      ],
+      "approval_scope": "A: actual test app and CAD queue",
+      "status": "PLANNED",
+      "expected": "Real upload -> ORCHESTRA queue -> existing CAD worker process -> storage -> UI result; STEP golden dimensions/volume/hash; DXF; kill worker, retry, duplicate 0; main role remains healthy.",
+      "evidence_required": [
+        "job and receipt IDs",
+        "worker entrypoint/digest",
+        "golden STEP/DXF metrics",
+        "UI outcome",
+        "tenant denial/health trace"
+      ],
+      "blocked_if": "Direct OCCT-only fixture, unsupported actual pipeline, real provider dependency."
+    },
+    {
+      "id": "FAP-06",
+      "criteria": [
+        "C01",
+        "C02"
+      ],
+      "tier": "L2",
+      "depends_on": [
+        "FAP-04",
+        "FAP-05",
+        "FAP-10"
+      ],
+      "approval_scope": "B: two verified independent existing nonprod hosts",
+      "status": "PLANNED",
+      "expected": "Three distinct test loss scenarios (main, CAD, both), clean restore from source and independently verified backup, real end-user completion; main RTO <=14400s and CAD <=28800s each.",
+      "evidence_required": [
+        "physical failure-domain provenance",
+        "clean-room recovery command log",
+        "UI/queue/SSO trace",
+        "three pairs of RTO samples",
+        "cleanup"
+      ],
+      "blocked_if": "Only one physical host, unverified SSO or backup, missing real recovery adaptors."
+    },
+    {
+      "id": "FAP-07",
+      "criteria": [
+        "C02"
+      ],
+      "tier": "L2",
+      "depends_on": [
+        "FAP-P0"
+      ],
+      "approval_scope": "B: independent approved test-only Drive/object storage",
+      "status": "PLANNED",
+      "expected": "Two actual distinct storage failure domains, separate scoped test principals, versioned independent copies each readable; test data only; confirm free limits before access.",
+      "evidence_required": [
+        "provider/failure-domain attestation",
+        "redacted scoped identity evidence",
+        "version/commit times",
+        "byte digest from each target",
+        "cost check"
+      ],
+      "blocked_if": "Only local folders/containers, no approved separate account/target, billing ambiguity."
+    },
+    {
+      "id": "FAP-08",
+      "criteria": [
+        "C02",
+        "C03"
+      ],
+      "tier": "L2",
+      "depends_on": [
+        "FAP-P0"
+      ],
+      "approval_scope": "B+C: owner-held separate fixture offline keys",
+      "status": "PLANNED",
+      "expected": "Owner-held test-only root and encryption key, signed canonical manifest and AES-GCM; key access challenge and wrong/missing-key failures. No production private keys.",
+      "evidence_required": [
+        "public key fingerprint",
+        "redacted offline access attestation",
+        "manifest hash",
+        "negative ret codes"
+      ],
+      "blocked_if": "Owner cannot perform offline procedure, key is production or stored in CI/log."
+    },
+    {
+      "id": "FAP-09",
+      "criteria": [
+        "C02"
+      ],
+      "tier": "L2",
+      "depends_on": [
+        "FAP-07",
+        "FAP-08"
+      ],
+      "approval_scope": "B: 24h existing nonprod device cadence",
+      "status": "PLANNED",
+      "expected": "86400s cadence, 288 DB and 96 file intervals, automatic archive/commit delivery; no forced switch-only proof; record gaps/retry, every loss RPO DB <=900s/file <=3600s.",
+      "evidence_required": [
+        "UTC and monotonic samples",
+        "WAL and file sequence/commit records",
+        "two target receipt/durability timestamps",
+        "worst-case RPO array"
+      ],
+      "blocked_if": "Insufficient duration, unknown quota, missing checkpoints or inconsistent DB/object manifests."
+    },
+    {
+      "id": "FAP-10",
+      "criteria": [
+        "C02"
+      ],
+      "tier": "L2",
+      "depends_on": [
+        "FAP-07",
+        "FAP-08",
+        "FAP-09"
+      ],
+      "approval_scope": "B: isolated test-only copy fault injection",
+      "status": "PLANNED",
+      "expected": "A loss/B restore, B loss/A restore, corrupted copy fallback, both copies absent fail-closed; verified bytes/state and within RPO limits.",
+      "evidence_required": [
+        "four scenario traces",
+        "SHA and signature verification",
+        "restored DB/file consistency",
+        "RPO samples",
+        "scoped cleanup"
+      ],
+      "blocked_if": "Cannot independently restore each copy, access to real backup area, provider fault domain not proven."
+    },
+    {
+      "id": "FAP-11",
+      "criteria": [
+        "C03"
+      ],
+      "tier": "L1/L2",
+      "depends_on": [
+        "FAP-01",
+        "FAP-08"
+      ],
+      "approval_scope": "C: owner-held test root and local OCI verification",
+      "status": "PLANNED",
+      "expected": "Signed source+OCI digest manifest from test trust root; bad root/digest, revoked key/old generation rejected; verified migration rollback path; actual production public provenance separate if allowed.",
+      "evidence_required": [
+        "public root fingerprint",
+        "signature manifest",
+        "OCI digest/SBOM",
+        "negative traces",
+        "migration plan"
+      ],
+      "blocked_if": "Production signing key needed, unsigned provenance, destructive irreversible migration."
+    },
+    {
+      "id": "FAP-12",
+      "criteria": [
+        "C03"
+      ],
+      "tier": "L2",
+      "depends_on": [
+        "FAP-06",
+        "FAP-11"
+      ],
+      "approval_scope": "C: two verified physical test roles and synthetic sink",
+      "status": "PLANNED",
+      "expected": "Cross-host coordinator/worker fencing: stale accept 0, authority unavailable write/effect 0, duplicate receipt/effect 0 across partition, retry and crash-after-effect-before-ack.",
+      "evidence_required": [
+        "physical host provenance",
+        "lease/generation logs",
+        "receipt/sink idempotency records",
+        "network fault traces"
+      ],
+      "blocked_if": "One host only, real external side effect, no atomic/idempotent sink or authoritative DB unavailable."
+    },
+    {
+      "id": "FAP-13",
+      "criteria": [
+        "C03"
+      ],
+      "tier": "L2",
+      "depends_on": [
+        "FAP-11",
+        "FAP-12"
+      ],
+      "approval_scope": "C: verified two-host test rollback",
+      "status": "PLANNED",
+      "expected": "Verified candidate activation; failed health/tamper leaves active release unchanged; rollback to prior digest uses new monotonic epoch on both hosts; state consistency.",
+      "evidence_required": [
+        "active digest before/after",
+        "preflight/migration/health evidence",
+        "generation and worker fence",
+        "rollback trace"
+      ],
+      "blocked_if": "Production rollout required, inconsistent active digest, irreversible migration."
+    },
+    {
+      "id": "FAP-14",
+      "criteria": [
+        "C03"
+      ],
+      "tier": "L1/L2",
+      "depends_on": [
+        "FAP-P0",
+        "FAP-06",
+        "FAP-10",
+        "FAP-13"
+      ],
+      "approval_scope": "A+B+C budget/cleanup review",
+      "status": "PLANNED",
+      "expected": "Zero new paid resource, zero paid API, zero USD budget; only scoped cleanup; no prod access; verify temporary workflow removed if used.",
+      "evidence_required": [
+        "before/after test inventory",
+        "cost eligibility and usage check",
+        "scope and egress logs",
+        "cleanup and workflow absence"
+      ],
+      "blocked_if": "Any possible charge, orphaned fixture, unapproved resource/production access."
+    },
+    {
+      "id": "FAP-15",
+      "criteria": [
+        "C01",
+        "C02",
+        "C03"
+      ],
+      "tier": "L3",
+      "depends_on": [
+        "FAP-01",
+        "FAP-02",
+        "FAP-03",
+        "FAP-04",
+        "FAP-05",
+        "FAP-06",
+        "FAP-07",
+        "FAP-08",
+        "FAP-09",
+        "FAP-10",
+        "FAP-11",
+        "FAP-12",
+        "FAP-13",
+        "FAP-14"
+      ],
+      "approval_scope": "Separate owner acceptance review, production public evidence only with separate approval",
+      "status": "PLANNED",
+      "expected": "All full targets and runtime evidence verified; production equivalence limitations explicitly resolved, independent review and owner closure approval; otherwise IN_PROGRESS/UNKNOWN.",
+      "evidence_required": [
+        "versioned evidence index",
+        "artifact SHA256",
+        "target-scope proof",
+        "independent review",
+        "explicit owner closure record"
+      ],
+      "blocked_if": "Any prerequisite unknown/fail, unresolved production scope, no owner approval."
+    }
+  ]
+}
