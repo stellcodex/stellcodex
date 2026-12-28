@@ -1,15 +1,27 @@
 {
   "schema": "g003-overlay-source-lock-v1",
   "repositories": {
-    "app": {"repository": "stellcodex/stellcodex", "commit": "61775042dc978b7e6b0a007727647c1048442608"},
-    "infra": {"repository": "stellcodex/infra", "commit": "2fb19fe9790de95010353ed2fb7beb00c6f3f6cc"},
-    "stellai": {"repository": "stellcodex/stell-ai", "commit": "4744774d48babc38005fc1e7cd64a7475e4e8e74"},
-    "orchestra": {"repository": "stellcodex/orchestra", "commit": "5c2cdcf505dc2d095df3ce6f2ada60c99d0b0abb"}
+    "app": {
+      "repository": "stellcodex/stellcodex",
+      "commit": "61775042dc978b7e6b0a007727647c1048442608"
+    },
+    "infra": {
+      "repository": "stellcodex/infra",
+      "commit": "2fb19fe9790de95010353ed2fb7beb00c6f3f6cc"
+    },
+    "stellai": {
+      "repository": "stellcodex/stell-ai",
+      "commit": "4744774d48babc38005fc1e7cd64a7475e4e8e74"
+    },
+    "orchestra": {
+      "repository": "stellcodex/orchestra",
+      "commit": "5c2cdcf505dc2d095df3ce6f2ada60c99d0b0abb"
+    }
   },
   "bootstrap_images": {
     "postgres": "postgres@sha256:d779f60c7ab018259d986f11f14f5ab741e76f94d2d8781019d1b946bb4bd4f7",
     "redis": "redis@sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669",
-    "minio": "minio/minio:RELEASE.2025-04-22T22-12-26Z"
+    "minio": "quay.io/minio/minio:RELEASE.2025-09-06T17-38-46Z"
   },
-  "scope": "public-standard-runner-synthetic-only; acquire fixed release then resolve immutable digest; no registry push"
+  "scope": "public-standard-runner-synthetic-only; official documented Quay MinIO fixture release only, not production-approved; resolve immutable digest; no registry push"
 }
