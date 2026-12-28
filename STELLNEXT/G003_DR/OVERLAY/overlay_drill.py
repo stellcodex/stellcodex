@@ -52,7 +52,7 @@ class Lab:
         args=["build","--label",self.label,"-t",tag,"-f",str(dockerfile)]
         if base:args+=["--build-arg","BASE_IMAGE="+base]
         else:args+=["--pull"]
-        self.d(*args,str(context),timeout=540)
+        self.d(*args,str(context),timeout=1000 if key=="minio" else 540)
         i=self.image(tag)["Id"];require(i.startswith("sha256:") and len(i)==71,"content ID")
         ref=self.prefix+"-"+key+":sha256-"+i[7:]
         self.d("tag",i,ref);self.local.append(ref)
@@ -178,8 +178,8 @@ def run():
             else:check(name,False,issue)
         try:
             src=json.loads((ROOT/"sources.json").read_text());sources=src["repositories"]
-            repos={"app":Path.cwd()/"app-source","infra":Path.cwd()/"infra-source","stellai":Path.cwd()/"ai-source","orchestra":Path.cwd()/"orchestra-source"}
-            check("all_four_git_commits_exact",all(txt(lab.call("git","-C",str(repos[k]),"rev-parse","HEAD"))==sources[k]["commit"] for k in repos),"I06")
+            repos={"app":Path.cwd()/"app-source","infra":Path.cwd()/"infra-source","stellai":Path.cwd()/"ai-source","orchestra":Path.cwd()/"orchestra-source","minio":Path.cwd()/"minio-source"}
+            check("all_five_git_commits_exact",all(txt(lab.call("git","-C",str(repos[k]),"rev-parse","HEAD"))==sources[k]["commit"] for k in repos),"I06")
             metrics["infra_compose_sha256"]=sha((repos["infra"]/"docker-compose.yml").read_bytes())
             contexts={}
             for k,paths in {"app":["backend/Dockerfile","backend/requirements.txt","backend/app"],"stellai":["Dockerfile","requirements.txt","runtime_app"],"orchestra":["Dockerfile","requirements.txt","runtime_app"]}.items():
@@ -195,10 +195,16 @@ def run():
             for n in ("Dockerfile.cad","cad_fixture.py"):(cadctx/n).write_bytes((ROOT/n).read_bytes())
             lab.build("cad",cadctx,cadctx/"Dockerfile.cad",lab.refs["backend"])
             check("isolated_cad_worker_has_distinct_local_content_id",lab.ids["cad"]!=lab.ids["backend"],"I08")
+            # Official immutable last security-fix source, no registry credentials.
+            dest=lab.tmp/"minio";dest.mkdir()
+            contexts["minio"]=archive(lab,repos["minio"],sources["minio"]["commit"],[],dest)
+            (dest/"Dockerfile.minio").write_bytes((ROOT/"Dockerfile.minio").read_bytes())
+            lab.build("minio",dest,dest/"Dockerfile.minio")
+            check("official_minio_security_release_built_from_exact_source",lab.ids["minio"].startswith("sha256:") and sources["minio"]["release"]=="RELEASE.2025-10-15T17-29-55Z","I03")
             for k,req in src["bootstrap_images"].items():lab.pull(k,req)
-            check("official_runtime_images_resolved_immutable",all("@sha256:" in lab.refs[k] for k in ("postgres","redis","minio")),"I06")
+            check("official_runtime_images_resolved_immutable",all("@sha256:" in lab.refs[k] for k in ("postgres","redis")),"I06")
             stage="preflight"
-            fixture_sources={p:sha((ROOT/p).read_bytes()) for p in ("compose.json","sources.json","Dockerfile.cad","cad_fixture.py","overlay_drill.py")}
+            fixture_sources={p:sha((ROOT/p).read_bytes()) for p in ("compose.json","sources.json","Dockerfile.cad","Dockerfile.minio","cad_fixture.py","overlay_drill.py")}
             signed={"schema":"g003-overlay-fixture-image-lock-v1","sources":sources,"archives_sha256":contexts,"fixture_sha256":fixture_sources,"images":lab.lock}
             raw=canon(signed);signer=Ed25519PrivateKey.generate();sig=signer.sign(raw);pub=signer.public_key()
             def verify_lock(data,signature):
@@ -310,7 +316,7 @@ else:print('false')
             except BaseException as e:
                 cleanup={"error":lab.redact(str(e))}
                 if failure is None:failure={"stage":"cleanup","class":type(e).__name__,"diagnostic":lab.redact(str(e))}
-        report={"goal":"G-003","status":"PASS" if failure is None else "FAIL","started_at":started,"finished_at":now(),"duration_seconds":round(time.monotonic()-t0,4),"run_id":os.getenv("GITHUB_RUN_ID"),"source_commit":os.getenv("GITHUB_SHA"),"source_sha256":sha(Path(__file__).read_bytes()),"test_count":len(tests),"passed":sum(x["result"]=="PASS" for x in tests),"tests":tests,"images":lab.lock,"metrics":metrics,"cleanup":cleanup,"failure":failure,"production_touched":False,"limitations":["fixture-only Compose overlay; original app/infra untouched; no live production keys or backups","local image content IDs + official registry digests in fixture-signed lock; no production registry signature or owner trust root","real STELL.AI and ORCHESTRA service calls, real MinIO single-node fixture, actual backend + real RQ DXF 2D parser/renderer; no 3D OCCT/FreeCAD","one public runner, two internal networks, no physical storage failure domains / separate hosts / real Google OIDC","pg_dump logical and Redis RDB plus S3 fixture objects; no PG15 WAL/PITR cadence guarantee"]}
+        report={"goal":"G-003","status":"PASS" if failure is None else "FAIL","started_at":started,"finished_at":now(),"duration_seconds":round(time.monotonic()-t0,4),"run_id":os.getenv("GITHUB_RUN_ID"),"source_commit":os.getenv("GITHUB_SHA"),"source_sha256":sha(Path(__file__).read_bytes()),"test_count":len(tests),"passed":sum(x["result"]=="PASS" for x in tests),"tests":tests,"images":lab.lock,"metrics":metrics,"cleanup":cleanup,"failure":failure,"production_touched":False,"limitations":["fixture-only Compose overlay; original app/infra untouched; no live production keys or backups","local image content IDs + official registry digests in fixture-signed lock; no production registry signature or owner trust root","real STELL.AI and ORCHESTRA service calls, real MinIO security-release source-built single-node fixture, actual backend + real RQ DXF 2D parser/renderer; no 3D OCCT/FreeCAD","one public runner, two internal networks, no physical storage failure domains / separate hosts / real Google OIDC","pg_dump logical and Redis RDB plus S3 fixture objects; no PG15 WAL/PITR cadence guarantee"]}
         print("STELLNEXT_G003_OVERLAY_RESULT "+json.dumps(report,separators=(",",":"),sort_keys=True),flush=True)
         return 0 if failure is None else 1
 

@@ -11,7 +11,7 @@ jobs:
   real-isolated-overlay:
     if: github.repository == 'stellcodex/stellcodex' && github.ref == 'refs/heads/docs/stellnext-g003-overlay-probe'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -43,6 +43,13 @@ jobs:
           repository: stellcodex/orchestra
           ref: 5c2cdcf505dc2d095df3ce6f2ada60c99d0b0abb
           path: orchestra-source
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: minio/minio
+          ref: 9e49d5e7a648f00e26f2246f4dc28e6b07f8c84a
+          path: minio-source
           persist-credentials: false
           fetch-depth: 1
       - name: Fixture crypto tools
