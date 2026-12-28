@@ -45,10 +45,10 @@
       "started_at": "2026-12-27T20:37:41Z",
       "next_review_at": "2026-12-28T20:37:41Z",
       "blockers": [
-        "C01 51/51 namespace ve 37/37 Docker fixture alt testleri PASS; gerçek PostgreSQL/Redis, WAL/PITR/RDB ve outbox doğrulandı. Gerçek app/infra digest-pinned iki servis rolü, SSO ve üretim eşdeğeri kullanıcı akışı/RTO UNKNOWN.",
-        "C02 fixture PASS; gerçek PG WAL/PITR, şifreli iki yerel kopya, ölçülen fixture DB/file RPO doğrulandı. Bağımsız Drive/S3/MinIO failure domain, gerçek offline recovery key ve backup cadence UNKNOWN.",
-        "C03 fixture PASS; gerçek PostgreSQL eşzamanlı oturum fencing, duplicate sonucu 0 ve DB transaction rollback doğrulandı. Cross-host restore fencing, deployment rollback, signed app/infra release ve ayrı maliyet planı UNKNOWN. Canlı değişiklik/ücretli kaynak izni yok.",
-        "51/51 namespace ve 37/37 Docker fixture kanıtlarının owner incelemesi ve kalan DoD kanıtları bekleniyor. G-003 kapanmaz."
+        "C01 üç izole tatbikat 115/115 alt test PASS; gerçek backend build, PostgreSQL 15/Redis 7.4, RQ CAD worker sentetik işi, iki backend'de ortak yerel test oturumu doğrulandı. Gerçek frontend/STELL.AI/ORCHESTRA, CAD geometri dönüşümü, ayrı IdP/SSO, iki host rolü ve tam kullanıcı akışı/RTO UNKNOWN.",
+        "C02 önceki PG16 WAL/PITR ve yeni PG15 app logical restore, AES-GCM/Ed25519, wrong key ve local fixture oturum/iş yetki retleri PASS. PG15 WAL/PITR, bağımsız Drive/S3/MinIO failure domain, offline gerçek recovery key ve ölçülen backup cadence UNKNOWN.",
+        "C03 gerçek kaynak SHA, lokal imaj ID ve fixture manifest imzası PASS; infra Compose üzerinde 8 uyumsuzluk tespit edildi (kapatılmadı). Production trust root/digest-pinned app+infra lock, cross-host fencing/deployment rollback ve ayrı maliyet planı UNKNOWN. Canlı değişiklik/ücretli kaynak izni yok.",
+        "51/51 namespace, 37/37 Docker, 27/27 actual app alt test kanıtları mevcut. Yeni 27/27 sonuçlarının owner incelemesi ve kalan DoD kanıtları bekleniyor; G-003 kapanmaz."
       ],
       "scope_ref": "approval:g003-isolated-20261227"
     },
@@ -58,39 +58,39 @@
         "kind": "runtime",
         "result": "UNKNOWN",
         "environment": "clean-room",
-        "observed_at": "2026-12-28T10:55:36Z",
-        "commit": "a43d9fe61b7af32e37182e2eb10330d4157959e8",
-        "artifact_ref": "evidence:G003-DOCKER",
-        "artifact_sha256": "62e2d94b15c3a9d3d914ad1bc3fbfe82386243a25cf04f05da4e4fb3cc755db8",
-        "producer": "github-actions:52280118649",
+        "observed_at": "2026-12-28T11:06:45Z",
+        "commit": "e65cba116e4b425c26b3240a5a27e5ba55df9a6b",
+        "artifact_ref": "evidence:G003-APP",
+        "artifact_sha256": "0884d3a007b018080edc20aa2b6dbe0da87c358d3b6115c12f8c8314ad943802",
+        "producer": "github-actions:52281731317",
         "reviewer": "agent:g003-verification",
-        "summary": "11/11 gerçek Docker runtime alt testi PASS: PostgreSQL basebackup/WAL PITR, Redis RDB ve outbox replay, özel ağ, 4 kaynak volume kaybı; uçtan uca fixture RTO 4.1576s. Gerçek main/CAD app+SSO akışı UNKNOWN."
+        "summary": "13/13 actual app runtime PASS; gerçek backend imajı ve RQ CAD worker (sentetik iş), PG15/Redis restore, aynı kullanıcı ve test oturumu iki backend'de; fixture RTO 9.4841s. Gerçek CAD geometri, ayrı SSO IdP ve iki host UNKNOWN."
       },
       {
         "criterion_id": "C02",
         "kind": "security",
         "result": "UNKNOWN",
         "environment": "clean-room",
-        "observed_at": "2026-12-28T10:55:36Z",
-        "commit": "a43d9fe61b7af32e37182e2eb10330d4157959e8",
-        "artifact_ref": "evidence:G003-DOCKER",
-        "artifact_sha256": "62e2d94b15c3a9d3d914ad1bc3fbfe82386243a25cf04f05da4e4fb3cc755db8",
-        "producer": "github-actions:52280118649",
+        "observed_at": "2026-12-28T11:06:45Z",
+        "commit": "e65cba116e4b425c26b3240a5a27e5ba55df9a6b",
+        "artifact_ref": "evidence:G003-APP",
+        "artifact_sha256": "0884d3a007b018080edc20aa2b6dbe0da87c358d3b6115c12f8c8314ad943802",
+        "producer": "github-actions:52281731317",
         "reviewer": "agent:g003-verification",
-        "summary": "18/18 security alt testi PASS: pg_verifybackup, WAL hedef sonrası kayıt dışlandı, Redis RDB checksum, AES-256-GCM/Ed25519, iki yerel kopya, tamper/wrong key/missing ret; ölçülen fixture DB/file RPO 0.9736s/0.0544s. Fiziksel bağımsız storage ve backup cadence UNKNOWN."
+        "summary": "7/7 actual app security PASS: internal network/port yok, hatalı parola, üye admin ret, Google credential yokken 503, yanlış fixture key, bozuk token ret. Önceki C02 18/18 PG16 WAL/PITR/RDB kanıtı ayrıdır. Fiziksel storage ve gerçek cadence UNKNOWN."
       },
       {
         "criterion_id": "C03",
         "kind": "release",
         "result": "UNKNOWN",
         "environment": "clean-room",
-        "observed_at": "2026-12-28T10:55:36Z",
-        "commit": "a43d9fe61b7af32e37182e2eb10330d4157959e8",
-        "artifact_ref": "evidence:G003-DOCKER",
-        "artifact_sha256": "62e2d94b15c3a9d3d914ad1bc3fbfe82386243a25cf04f05da4e4fb3cc755db8",
-        "producer": "github-actions:52280118649",
+        "observed_at": "2026-12-28T11:06:45Z",
+        "commit": "e65cba116e4b425c26b3240a5a27e5ba55df9a6b",
+        "artifact_ref": "evidence:G003-APP",
+        "artifact_sha256": "0884d3a007b018080edc20aa2b6dbe0da87c358d3b6115c12f8c8314ad943802",
+        "producer": "github-actions:52281731317",
         "reviewer": "agent:g003-verification",
-        "summary": "8/8 release alt testi PASS: image digest, gerçek PostgreSQL eşzamanlı claim ve epoch fencing, duplicate completion ret, transaction rollback, temiz kaynak 0, yeni ücretli kaynak 0. Cross-host restore/deploy rollback ve release manifest UNKNOWN."
+        "summary": "7/7 release PASS: exact app/infra commits, seçilmiş source build context, Ed25519 fixture manifest ve lokal app image ID, tamper ret ve cleanup. Sekiz mevcut infra uyumsuzluğu tespit edildi; production lock/trust root, cross-host fencing ve deployment rollback UNKNOWN."
       }
     ]
   }
@@ -110,6 +110,13 @@
 - Docker 29.4.2, PostgreSQL 16.16, Redis 7.4.12. Kaynak konteynerler ve dört volume silindi; şifreli sentetik yedekten gerçek basebackup + WAL/PITR (hedef sonrası kayıt yok), Redis RDB ve Redis tam kaybından DB outbox replay. Üç iş, ikisi yeniden yürütüldü, çift sonuç sıfır. C01 11/11, C02 18/18, C03 8/8 alt test PASS; tam kriterler UNKNOWN.
 - Ölçülen fixture DB/file RPO 0.9736s/0.0544s, PG/Redis RDB RTO 2.3608s/2.8930s, uçtan uca 4.1576s. Bunlar canlı SLA değildir. İki yerel kopya gerçek bağımsız bulut hata alanı değildir. Ücretli kaynak/API 0; etiketli Docker kaynakları ve sentetik dosyalar temizlendi. Geçici workflow dalından kaldırıldı, main'e hiç girmedi. İlk koşumdaki PostgreSQL init readiness yarışı düzeltildi; başarılı ikinci koşum kayıtlı.
 - G-003 açık; canlı uygulama, JWT, kasa, gerçek yedek, iki AWS sunucusu kullanılmadı. Sonraki adım owner incelemesi ve kalan açık kabul koşullarıdır.
+
+## G-003 — üçüncü izole tatbikat (gerçek uygulama ve oturum)
+
+- [27/27 actual app runtime kanıtı](../G003_DR/APP/APP_EVIDENCE.json), [runbook ve 8 infra bulgusu](../G003_DR/APP/README.md), [GitHub Actions](https://github.com/stellcodex/stellcodex/actions/runs/52281731317). Kaynak `e65cba116e4b425c26b3240a5a27e5ba55df9a6b`, kanıt SHA-256 `0884d3a007b018080edc20aa2b6dbe0da87c358d3b6115c12f8c8314ad943802`.
+- Gerçek backend Dockerfile build edildi, app/infra sabit commit ve file hash'leri doğrulandı. PostgreSQL 15/Redis 7.4 sentetik register/login/me ve gerçek CAD RQ worker sentetik işi. Kaynak konteynerleri/iki volume silindi; pg_dump/RDB ve imzalı şifreli fixture'dan restore; aynı test kullanıcı ID/oturumu iki gerçek backend örneğinde, iş sonucu da geri geldi. Fixture RTO 9.4841s, canlı SLA değil. C01 13/13, C02 7/7, C03 7/7.
+- 8 kaynak uyumsuzluğu: app build yolu, JWT alias, S3 alias, ORCHESTRA URL, STELL.AI URL, mutable image tags, statik container/published port, distinct CAD worker build eksik. Tespit PASS, çözümler açık; infra canlı dosyası çalıştırılmadı/değiştirilmedi.
+- Toplam 115/115 alt test; gerçek IdP, CAD geometri, iki gerçek host, kalıcı storage failure domain ve production imza/rollback açık. Geçici workflow silindi; kaynaklar temiz, 0 USD kaynak/ücretli API. Canlı uygulama/JWT/kasa/gerçek yedekler/AWS dokunulmadı, G-003 IN_PROGRESS.
 
 ## Açık iş kuralı
 

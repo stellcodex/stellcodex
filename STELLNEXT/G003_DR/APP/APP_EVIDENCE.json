@@ -1,0 +1,215 @@
+{
+  "app_commit": "32cae939e9732daa1a42d438a00c1a10538e282c",
+  "cleanup": {
+    "errors": [],
+    "remaining": {
+      "containers": "",
+      "images": "",
+      "networks": "",
+      "volumes": ""
+    }
+  },
+  "duration_seconds": 67.7014,
+  "failure": null,
+  "finished_at": "2026-12-28T11:06:45+00:00",
+  "goal": "G-003",
+  "images": {
+    "app": {
+      "built_locally": true,
+      "id": "sha256:3a1fa87b12a29b86dd5da1234351f492a5701b625057e04ac2abd57c845c8ca5",
+      "source_commit": "32cae939e9732daa1a42d438a00c1a10538e282c"
+    },
+    "postgres": {
+      "id": "sha256:d779f60c7ab018259d986f11f14f5ab741e76f94d2d8781019d1b946bb4bd4f7",
+      "repo_digests": [
+        "postgres@sha256:d779f60c7ab018259d986f11f14f5ab741e76f94d2d8781019d1b946bb4bd4f7"
+      ],
+      "tag": "postgres:15-bookworm"
+    },
+    "redis": {
+      "id": "sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669",
+      "repo_digests": [
+        "redis@sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669"
+      ],
+      "tag": "redis:7.4-bookworm"
+    }
+  },
+  "infra_commit": "2fb19fe9790de95010353ed2fb7beb00c6f3f6cc",
+  "infra_findings": [
+    "infra app build context has no root Dockerfile; actual backend/Dockerfile exists",
+    "infra compose omits mandatory fixture/provisioned JWT_SECRET alias",
+    "infra S3 aliases differ from backend config aliases",
+    "infra ORCHESTRA_URL differs from backend ORCHESTRA_BASE_URL",
+    "infra STELL_AI_URL differs from backend STELL_AI_BASE_URL",
+    "infra images use mutable major tags, not immutable digests",
+    "infra static names and published ports not suitable for clean-room execution",
+    "infra compose omits distinct CAD worker build definition"
+  ],
+  "limitations": [
+    "real backend and CAD RQ worker code; synthetic multiplication job, not CAD conversion or two cloud hosts",
+    "fixture local login and preserved synthetic JWT; no actual Google SSO or production key",
+    "locally built image ID signed by ephemeral fixture key, not trusted production registry release",
+    "real infra compose inspected only, never executed; no provider storage or real backups",
+    "actual app runtime internal Docker network; build downloads public dependencies only"
+  ],
+  "metrics": {
+    "app_fixture_rto_seconds": 9.4841,
+    "app_source_files_sha256": {
+      "backend/Dockerfile": "713366c20a5ce61bebf5170668362316337784e3d2de65f797420f511cd6c7a4",
+      "backend/Dockerfile.worker": "336de90172d06968e270957cc59f31cc0b05ed3e60c6672800163cd1ffbfc695",
+      "backend/app/core/config.py": "dd74804cc514a2520fedc748a9f7de5063d8040dbcb0e9c99251106f10848a86",
+      "backend/app/main.py": "6613618465af9a988c1d9c7231ddfce3328d4d2667aa2e5daed1221c27e2a610",
+      "backend/app/workers/render_cad.py": "96e05d2243b27d26afe2685efdcd879583791719d0f0718f05178fe6655880e9",
+      "backend/requirements.txt": "034fd6a4894563d63eeccf5f15288aff1196d7b9efe5329b5a4f33e938c23b65"
+    },
+    "budget_usd": 0,
+    "infra_compose_sha256": "8801f86a7d8f75a798eb38552aa64455a33a9d25375005b365fbba6485fbaa4c",
+    "new_paid_resources": 0,
+    "paid_api_calls": 0
+  },
+  "passed": 27,
+  "production_touched": false,
+  "run_id": "52281731317",
+  "source_commit": "e65cba116e4b425c26b3240a5a27e5ba55df9a6b",
+  "source_sha256": "7e6d8b1510b2fa24eee7268f30653a5b0a274cdafe046808c87fa8a536d9d191",
+  "started_at": "2026-12-28T11:05:38+00:00",
+  "status": "PASS",
+  "test_count": 27,
+  "tests": [
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "app_and_infra_commits_exact"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "read_only_infra_source_findings_retained"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "actual_build_context_allowlisted"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "real_backend_dockerfile_build_image_id"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "runtime_only_internal_network"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "actual_backend_health"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "runtime_no_published_ports"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "real_registration_created"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "real_login"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "real_bad_password_denied"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "real_session_me"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "real_member_admin_route_denied"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "no_google_credentials_fail_closed"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "real_app_queue_enqueues_synthetic_job"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "actual_cad_queue_worker_executed_job"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "fixture_signed_release_and_backup_manifest"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "tampered_release_manifest_denied"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "wrong_offline_fixture_key_denied"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "signed_fixture_image_identity"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "actual_app_worker_and_data_volumes_lost"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "actual_pre_loss_session_survives_restore"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "restored_password_login_same_user"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "restored_real_redis_rq_result"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "same_synthetic_session_across_two_actual_backend_instances"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "restored_invalid_token_denied"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "actual_backend_fixture_rto_lt_four_hours"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "scoped_test_resources_cleaned"
+    }
+  ]
+}

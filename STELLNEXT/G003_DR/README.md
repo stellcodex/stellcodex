@@ -4,6 +4,8 @@
 
 **Ek bağımsız runtime kanıtı:** [Gerçek Docker / PostgreSQL / Redis tatbikatı](DOCKER/README.md), 37/37 PASS; bu ana Linux namespace laboratuvarını değiştirmez ve gerçek üretim adaptörlerinin tümünü doğrulamaz.
 
+**Üçüncü runtime kanıtı:** [Gerçek backend, CAD RQ worker ve oturum kurtarma](APP/README.md), 27/27 PASS; toplam 115/115 laboratuvar alt testi. Sekiz salt okunur infra uyumluluk bulgusu ve tam hedef kapanış engelleri korunur.
+
 ## Tek komut
 
 Linux, Python 3.12, GNU Make, util-linux unshare, mevcut cryptography 50.0.0 kurulumu (doğrudan bağımlılık [requirements.txt](requirements.txt)). Kullanıcı ve ağ namespace'i oluşturma izni gerekir. Paket kurma, ağ indirme, sudo, Docker daemon, bulut kimliği veya harcama gerektirmez. Eksik önkoşulda komut nonzero döner; sessizce izolesiz koşmaz.
