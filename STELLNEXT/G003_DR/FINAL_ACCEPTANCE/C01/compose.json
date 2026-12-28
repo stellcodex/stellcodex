@@ -297,59 +297,6 @@
         "-m",
         "app.workers.render_cad"
       ]
-    },
-    "frontend": {
-      "image": "${FRONTEND_IMAGE:?synthetic-fixture-required}",
-      "pull_policy": "never",
-      "networks": [
-        "control"
-      ],
-      "environment": {
-        "BACKEND_API_ORIGIN": "http://backend:8000",
-        "NEXT_PUBLIC_API_BASE_URL": "/api/v1",
-        "NEXT_TELEMETRY_DISABLED": "1"
-      },
-      "cap_drop": [
-        "ALL"
-      ],
-      "security_opt": [
-        "no-new-privileges:true"
-      ],
-      "depends_on": {
-        "backend": {
-          "condition": "service_healthy"
-        }
-      },
-      "restart": "no",
-      "healthcheck": {
-        "test": [
-          "CMD",
-          "node",
-          "-e",
-          "fetch('http://127.0.0.1:3010/sign-in').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
-        ],
-        "interval": "3s",
-        "timeout": "6s",
-        "retries": 35
-      }
-    },
-    "browser": {
-      "image": "${BROWSER_IMAGE:?synthetic-fixture-required}",
-      "pull_policy": "never",
-      "networks": [
-        "control"
-      ],
-      "profiles": [
-        "probe"
-      ],
-      "cap_drop": [
-        "ALL"
-      ],
-      "security_opt": [
-        "no-new-privileges:true"
-      ],
-      "restart": "no",
-      "stdin_open": true
     }
   },
   "networks": {

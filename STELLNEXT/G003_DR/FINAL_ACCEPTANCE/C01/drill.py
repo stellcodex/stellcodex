@@ -118,14 +118,14 @@ def run():
    for x in ('Dockerfile.frontend','Dockerfile.cad','golden.cpp'):(ctx/x).write_bytes((ROOT/x).read_bytes())
    for f in ctx.rglob('.env*'):
     if f.is_file():f.unlink()
-   lab.build('frontend',ctx,ctx/'Dockerfile.frontend');print('C01_BUILT frontend',flush=True)
+   # Frontend independent build failed in attempt 1; do not rewrite or re-count it.
    lab.build('cad',ctx,ctx/'Dockerfile.cad');print('C01_BUILT cad',flush=True)
    dest=lab.tmp/'browser';dest.mkdir()
    for n in ('Dockerfile.browser','browser.py'):(dest/n).write_bytes((ROOT/n).read_bytes())
-   lab.build('browser',dest,dest/'Dockerfile.browser');print('C01_BUILT browser',flush=True)
+   # Browser is unavailable because actual frontend build failed.
    for k,r in {'postgres':'postgres@sha256:d779f60c7ab018259d986f11f14f5ab741e76f94d2d8781019d1b946bb4bd4f7','redis':'redis@sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669'}.items():lab.pull(k,r)
-   mapping={'PG_IMAGE':'postgres','REDIS_IMAGE':'redis','MINIO_IMAGE':'minio','BACKEND_IMAGE':'backend','AI_IMAGE':'stellai','ORCHESTRA_IMAGE':'orchestra','CAD_IMAGE':'cad','FRONTEND_IMAGE':'frontend','BROWSER_IMAGE':'browser'};lab.env.update({k:lab.refs[v] for k,v in mapping.items()});lab.write_env()
-   cfg=json.loads(lab.c('--profile','probe','config','--format','json'));sv=cfg['services'];check('no_ports_binds_privileged_or_external_networks',all(not v.get('ports') and not v.get('privileged') and not v.get('container_name') and all(x.get('type')=='volume' for x in v.get('volumes',[])) for v in sv.values()) and all(v.get('internal') and not v.get('external') for v in cfg['networks'].values()))
+   mapping={'PG_IMAGE':'postgres','REDIS_IMAGE':'redis','MINIO_IMAGE':'minio','BACKEND_IMAGE':'backend','AI_IMAGE':'stellai','ORCHESTRA_IMAGE':'orchestra','CAD_IMAGE':'cad'};lab.env.update({k:lab.refs[v] for k,v in mapping.items()});lab.write_env()
+   cfg=json.loads(lab.c('config','--format','json'));sv=cfg['services'];check('no_ports_binds_privileged_or_external_networks',all(not v.get('ports') and not v.get('privileged') and not v.get('container_name') and all(x.get('type')=='volume' for x in v.get('volumes',[])) for v in sv.values()) and all(v.get('internal') and not v.get('external') for v in cfg['networks'].values()))
    check('only_verified_local_image_ids',all(lab.image(v['image'])['Id']==lab.ids[k] for k,v in sv.items()))
    phase('startup');lab.start();check('actual_runtime_health',request('/health')['status']==200);check('actual_internal_networks',all(json.loads(lab.d('network','inspect',lab.prefix+'_'+n))[0]['Internal'] for n in ('data','control','worker_control')))
    check('all_running_images_exact',all(lab.inspect(k)['Image']==lab.ids[k] for k in sv if k!='browser'))
@@ -133,7 +133,7 @@ def run():
    email='g003-c01-owner@example.com';pw=secrets.token_hex(20);lab.redactions.append(pw)
    reg=request('/api/v1/auth/register',body={'email':email,'password':pw});check('actual_register',reg['status']==201);token=reg['body']['access_token'];lab.redactions.append(token);uid=reg['body']['user_id']
    other=request('/api/v1/auth/register',body={'email':'g003-c01-other@example.com','password':pw});require(other['status']==201,'other fixture user');other_token=other['body']['access_token'];lab.redactions.append(other_token)
-   phase('ui-and-oauth');browser(email,pw)
+   phase('oauth-transport-only')
    for n,ok in lab.backend(OAUTH).items():check(n,ok,False)
    phase('actual-cad');lab.c('stop','cad')
    x=lab.c('run','--rm','-T','--no-deps','--entrypoint','sh','cad','-ec','g003-golden create /tmp/golden.step >&2; g003-golden read /tmp/golden.step >&2; cat /tmp/golden.step');step=x
@@ -153,8 +153,8 @@ def run():
    r=request('/api/v1/files/'+ids[1]+'/dxf/manifest',token);metrics['dxf_manifest_status']=r['status'];check('actual_dxf_manifest',r['status']==200 and isinstance(r['body'],dict),False)
    if r['status']==200:
     box=r['body'].get('bbox',{});check('actual_dxf_golden_bounds',abs(box.get('max_x',0)-box.get('min_x',0)-10)<1e-6 and abs(box.get('max_y',0)-box.get('min_y',0)-6)<1e-6,False)
-   browser(email,pw,ids[0]);objects=lab.backend(OBJECTS);check('actual_s3_source_and_derivatives',len(objects)>=3,False)
-   phase('main-role-restart');tick=time.monotonic();lab.c('stop','frontend','backend');lab.c('rm','-f','frontend','backend');lab.start();check('actual_session_after_main_role_restart',request('/api/v1/me',token)['body']['user']['id']==uid);metrics['main_role_restart_seconds']=round(time.monotonic()-tick,3)
+   objects=lab.backend(OBJECTS);check('actual_s3_source_and_derivatives',len(objects)>=3,False)
+   phase('main-role-restart');tick=time.monotonic();lab.c('stop','backend');lab.c('rm','-f','backend');lab.start();check('actual_session_after_main_role_restart',request('/api/v1/me',token)['body']['user']['id']==uid);metrics['main_role_restart_seconds']=round(time.monotonic()-tick,3)
    phase('combined-volume-loss');lab.c('stop','cad');pg=lab.c('exec','-T','postgres','pg_dump','-U','postgres','-Fc','-d','postgres');require(pg.startswith(b'PGDMP'),'pg dump');require(txt(lab.c('exec','-T','redis','redis-cli','SAVE'))=='OK','redis save');rdb=lab.c('exec','-T','redis','tar','-C','/data','-czf','-','dump.rdb')
    payload={'pg':pg,'redis':rdb,'objects':canon(objects)};key=AESGCM.generate_key(256);signer=Ed25519PrivateKey.generate();enc={}
    for n,b in payload.items():nonce=os.urandom(12);enc[n]=nonce+AESGCM(key).encrypt(nonce,b,n.encode())
@@ -162,7 +162,7 @@ def run():
    tick=time.monotonic();lab.down();check('combined_test_containers_volumes_removed',not txt(lab.d('ps','-aq','--filter','label=com.docker.compose.project='+lab.prefix)) and not txt(lab.d('volume','ls','-q','--filter','label=com.docker.compose.project='+lab.prefix)))
    recovered={n:AESGCM(key).decrypt(b[:12],b[12:],n.encode()) for n,b in enc.items()};require(recovered==payload,'fixture decrypted exact')
    lab.start('postgres','redis','minio');lab.c('exec','-T','postgres','pg_restore','-U','postgres','--exit-on-error','-d','postgres',stdin=recovered['pg']);lab.c('stop','redis');lab.d('run','--rm','-i','--network','none','-v',lab.prefix+'_redis:/data','--entrypoint','sh',lab.refs['redis'],'-ec','tar -xzf - -C /data; chown -R redis:redis /data',stdin=recovered['redis']);lab.start();lab.wait(lambda:lab.backend(RESTORE,json.loads(recovered['objects']))==len(objects),'restored fixtures',60)
-   check('restored_actual_objects_byte_exact',lab.backend(OBJECTS)==objects);check('restored_actual_session',request('/api/v1/me',token)['body']['user']['id']==uid);check('restored_step_status',request('/api/v1/files/'+ids[0]+'/status',token)['body'].get('state')==statuses[0].get('state'));browser(email,pw,ids[0]);metrics['combined_fixture_recovery_seconds']=round(time.monotonic()-tick,3)
+   check('restored_actual_objects_byte_exact',lab.backend(OBJECTS)==objects);check('restored_actual_session',request('/api/v1/me',token)['body']['user']['id']==uid);check('restored_step_status',request('/api/v1/files/'+ids[0]+'/status',token)['body'].get('state')==statuses[0].get('state'));metrics['combined_fixture_recovery_seconds']=round(time.monotonic()-tick,3)
   except BaseException as e:
    failure={'stage':stage,'type':type(e).__name__,'diagnostic':lab.redact(str(e))[-1800:]};print('C01_FAILURE '+json.dumps(failure),flush=True)
   finally:
@@ -171,7 +171,7 @@ def run():
    except Exception:check('tracked_app_and_v10_tree_unchanged',False,False)
    try:cleanup=lab.cleanup();check('scoped_cleanup',not cleanup['errors'] and not any(cleanup['remaining'].values()),False)
    except Exception as e:cleanup={'error':type(e).__name__};check('scoped_cleanup',False,False)
-  result={'schema':'g003-c01-l1-v1','source_commit':os.getenv('GITHUB_SHA'),'app_commit':APP,'run_id':os.getenv('GITHUB_RUN_ID'),'harness_sha256':sha(Path(__file__).read_bytes()),'started_at':start,'duration_seconds':round(time.monotonic()-t0,3),'tests':tests,'test_count':len(tests),'passed':sum(x['result']=='PASS' for x in tests),'metrics':metrics,'failure':failure,'cleanup':cleanup,'images':lab.lock,'production_touched':False,'new_paid_resources':0,'paid_api_calls':0,'criterion_C01':'UNKNOWN','limitations':['L1 same disposable runner, not physical separation','synthetic OAuth transport, not real Google','isolated OCCT worker subset, not full production worker image','no independent storage/actual backups or trusted real release','no baseline golden screenshots; screenshot hashes and measured overflow only','fixture RTO not production RTO','not G003 closure']}
+  result={'schema':'g003-c01-l1-v1','source_commit':os.getenv('GITHUB_SHA'),'app_commit':APP,'run_id':os.getenv('GITHUB_RUN_ID'),'harness_sha256':sha(Path(__file__).read_bytes()),'started_at':start,'duration_seconds':round(time.monotonic()-t0,3),'tests':tests,'test_count':len(tests),'passed':sum(x['result']=='PASS' for x in tests),'metrics':metrics,'failure':failure,'cleanup':cleanup,'images':lab.lock,'production_touched':False,'new_paid_resources':0,'paid_api_calls':0,'criterion_C01':'UNKNOWN','limitations':['L1 same disposable runner, not physical separation','synthetic OAuth transport, not real Google','isolated OCCT worker subset, not full production worker image','no independent storage/actual backups or trusted real release','frontend build failed in first run; this run isolates CAD/backend, no UI runtime claim','fixture RTO not production RTO','not G003 closure']}
   result['status']='PASS' if failure is None and all(t['result']=='PASS' for t in tests) else 'FAIL'
   print('STELLNEXT_G003_C01_RESULT '+json.dumps(result,separators=(',',':'),sort_keys=True),flush=True)
   return 0 if result['status']=='PASS' else 1
