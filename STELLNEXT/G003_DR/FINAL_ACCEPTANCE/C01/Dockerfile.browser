@@ -1,0 +1,4 @@
+FROM mcr.microsoft.com/playwright/python:v1.51.0-noble
+RUN pip install --no-cache-dir --disable-pip-version-check playwright==1.51.0
+COPY browser.py /probe/browser.py
+ENTRYPOINT ["python","/probe/browser.py"]

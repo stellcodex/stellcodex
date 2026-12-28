@@ -1,0 +1,22 @@
+# Isolated build of unmodified frontend source. Runtime API origin is test-only.
+FROM node:20-bookworm-slim AS builder
+WORKDIR /workspace/frontend
+ENV NEXT_TELEMETRY_DISABLED=1 NEXT_PUBLIC_API_BASE_URL=/api/v1 BACKEND_API_ORIGIN=http://backend:8000
+RUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/*
+COPY frontend/package.json frontend/package-lock.json ./
+COPY frontend/prisma ./prisma
+COPY frontend/scripts ./scripts
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+COPY infrastructure ../infrastructure
+COPY security ../security
+RUN --network=none npm run build
+FROM node:20-bookworm-slim
+WORKDIR /app
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 NEXT_PUBLIC_API_BASE_URL=/api/v1 BACKEND_API_ORIGIN=http://backend:8000
+COPY --from=builder /workspace/frontend/package.json /workspace/frontend/package-lock.json ./
+COPY --from=builder /workspace/frontend/node_modules ./node_modules
+COPY --from=builder /workspace/frontend/.next ./.next
+COPY --from=builder /workspace/frontend/public ./public
+COPY --from=builder /workspace/frontend/next.config.ts ./next.config.ts
+CMD ["node_modules/.bin/next","start","-p","3010","-H","0.0.0.0"]

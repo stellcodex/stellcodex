@@ -1,0 +1,371 @@
+{
+  "services": {
+    "postgres": {
+      "image": "${PG_IMAGE:?synthetic-fixture-required}",
+      "pull_policy": "never",
+      "networks": [
+        "data"
+      ],
+      "restart": "no",
+      "environment": {
+        "POSTGRES_PASSWORD": "${LAB_DB_PASSWORD:?synthetic-fixture-required}"
+      },
+      "volumes": [
+        "pg:/var/lib/postgresql/data"
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "pg_isready",
+          "-h",
+          "127.0.0.1",
+          "-p",
+          "5432"
+        ],
+        "interval": "2s",
+        "timeout": "3s",
+        "retries": 60
+      }
+    },
+    "redis": {
+      "image": "${REDIS_IMAGE:?synthetic-fixture-required}",
+      "pull_policy": "never",
+      "networks": [
+        "data"
+      ],
+      "restart": "no",
+      "command": [
+        "redis-server",
+        "--save",
+        "",
+        "--appendonly",
+        "no"
+      ],
+      "volumes": [
+        "redis:/data"
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "redis-cli",
+          "ping"
+        ],
+        "interval": "2s",
+        "timeout": "3s",
+        "retries": 60
+      }
+    },
+    "minio": {
+      "image": "${MINIO_IMAGE:?synthetic-fixture-required}",
+      "pull_policy": "never",
+      "networks": [
+        "data"
+      ],
+      "restart": "no",
+      "command": [
+        "server",
+        "/data"
+      ],
+      "environment": {
+        "MINIO_ROOT_USER": "${LAB_S3_USER:?synthetic-fixture-required}",
+        "MINIO_ROOT_PASSWORD": "${LAB_S3_PASSWORD:?synthetic-fixture-required}",
+        "MINIO_BROWSER": "off",
+        "MINIO_UPDATE": "off"
+      },
+      "volumes": [
+        "objects:/data"
+      ]
+    },
+    "backend": {
+      "image": "${BACKEND_IMAGE:?synthetic-fixture-required}",
+      "pull_policy": "never",
+      "networks": [
+        "data",
+        "control"
+      ],
+      "restart": "no",
+      "environment": {
+        "DATABASE_URL": "postgresql://postgres:${LAB_DB_PASSWORD:?synthetic-fixture-required}@postgres:5432/postgres",
+        "JWT_SECRET": "${LAB_JWT:?synthetic-fixture-required}",
+        "BOOTSTRAP_ADMIN_TOKEN": "${LAB_INTERNAL:?synthetic-fixture-required}",
+        "REDIS_URL": "redis://redis:6379/0",
+        "SITE_URL": "http://frontend:3010",
+        "STELLCODEX_S3_ENDPOINT_URL": "http://minio:9000",
+        "STELLCODEX_S3_BUCKET": "g003-synthetic",
+        "STELLCODEX_S3_ACCESS_KEY_ID": "${LAB_S3_USER:?synthetic-fixture-required}",
+        "STELLCODEX_S3_SECRET_ACCESS_KEY": "${LAB_S3_PASSWORD:?synthetic-fixture-required}",
+        "STELLCODEX_S3_USE_SSL": "false",
+        "STELLCODEX_S3_FORCE_PATH_STYLE": "true",
+        "STELL_AI_BASE_URL": "http://stellai:7020",
+        "ORCHESTRA_BASE_URL": "http://orchestra:7010",
+        "STELL_EMBEDDED_CAD": "0",
+        "AI_MEMORY_DRIVE_ENABLED": "false",
+        "AWS_EC2_METADATA_DISABLED": "true",
+        "RESEND_API_KEY": "",
+        "GOOGLE_CLIENT_ID": "g003-fixture-id",
+        "GOOGLE_CLIENT_SECRET": "g003-test-only-secret",
+        "HOME": "/tmp",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "GOOGLE_REDIRECT_URI": "http://frontend:3010/api/v1/auth/google/callback",
+        "COMPACT_STL_ENABLED": "0"
+      },
+      "cap_drop": [
+        "ALL"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "depends_on": {
+        "postgres": {
+          "condition": "service_healthy"
+        },
+        "redis": {
+          "condition": "service_healthy"
+        },
+        "minio": {
+          "condition": "service_started"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=3).read()"
+        ],
+        "interval": "2s",
+        "timeout": "4s",
+        "retries": 75
+      },
+      "command": [
+        "uvicorn",
+        "app.main:app",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8000",
+        "--no-access-log"
+      ]
+    },
+    "stellai": {
+      "image": "${AI_IMAGE:?synthetic-fixture-required}",
+      "pull_policy": "never",
+      "networks": [
+        "data",
+        "control"
+      ],
+      "restart": "no",
+      "environment": {
+        "DATABASE_URL": "postgresql://postgres:${LAB_DB_PASSWORD:?synthetic-fixture-required}@postgres:5432/postgres",
+        "REDIS_URL": "redis://redis:6379/0",
+        "INTERNAL_SERVICE_TOKEN": "${LAB_INTERNAL:?synthetic-fixture-required}",
+        "BACKEND_HOST": "backend",
+        "BACKEND_PORT": "8000",
+        "BACKEND_INTERNAL_BASE_URL": "http://backend:8000/api/v1/internal/runtime",
+        "STELLAI_HOST": "stellai",
+        "STELLAI_PORT": "7020",
+        "STELL_AI_BASE_URL": "http://stellai:7020",
+        "DB_HOST": "postgres",
+        "DB_PORT": "5432",
+        "AWS_EC2_METADATA_DISABLED": "true",
+        "HOME": "/tmp",
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "cap_drop": [
+        "ALL"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "depends_on": {
+        "backend": {
+          "condition": "service_healthy"
+        },
+        "postgres": {
+          "condition": "service_healthy"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:7020/health',timeout=3).read()"
+        ],
+        "interval": "2s",
+        "timeout": "4s",
+        "retries": 75
+      }
+    },
+    "orchestra": {
+      "image": "${ORCHESTRA_IMAGE:?synthetic-fixture-required}",
+      "pull_policy": "never",
+      "networks": [
+        "control",
+        "worker_control"
+      ],
+      "restart": "no",
+      "environment": {
+        "INTERNAL_SERVICE_TOKEN": "${LAB_INTERNAL:?synthetic-fixture-required}",
+        "BACKEND_HOST": "backend",
+        "BACKEND_PORT": "8000",
+        "BACKEND_INTERNAL_BASE_URL": "http://backend:8000/api/v1/internal/runtime",
+        "STELLAI_HOST": "stellai",
+        "STELLAI_PORT": "7020",
+        "STELL_AI_BASE_URL": "http://stellai:7020",
+        "AWS_EC2_METADATA_DISABLED": "true",
+        "HOME": "/tmp",
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "cap_drop": [
+        "ALL"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "depends_on": {
+        "backend": {
+          "condition": "service_healthy"
+        },
+        "stellai": {
+          "condition": "service_healthy"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:7010/health',timeout=3).read()"
+        ],
+        "interval": "2s",
+        "timeout": "4s",
+        "retries": 75
+      }
+    },
+    "cad": {
+      "image": "${CAD_IMAGE:?synthetic-fixture-required}",
+      "pull_policy": "never",
+      "networks": [
+        "data",
+        "worker_control"
+      ],
+      "restart": "no",
+      "environment": {
+        "DATABASE_URL": "postgresql://postgres:${LAB_DB_PASSWORD:?synthetic-fixture-required}@postgres:5432/postgres",
+        "JWT_SECRET": "${LAB_JWT:?synthetic-fixture-required}",
+        "BOOTSTRAP_ADMIN_TOKEN": "${LAB_INTERNAL:?synthetic-fixture-required}",
+        "REDIS_URL": "redis://redis:6379/0",
+        "SITE_URL": "http://fixture.invalid",
+        "STELLCODEX_S3_ENDPOINT_URL": "http://minio:9000",
+        "STELLCODEX_S3_BUCKET": "g003-synthetic",
+        "STELLCODEX_S3_ACCESS_KEY_ID": "${LAB_S3_USER:?synthetic-fixture-required}",
+        "STELLCODEX_S3_SECRET_ACCESS_KEY": "${LAB_S3_PASSWORD:?synthetic-fixture-required}",
+        "STELLCODEX_S3_USE_SSL": "false",
+        "STELLCODEX_S3_FORCE_PATH_STYLE": "true",
+        "STELL_AI_BASE_URL": "http://stellai:7020",
+        "ORCHESTRA_BASE_URL": "http://orchestra:7010",
+        "STELL_EMBEDDED_CAD": "0",
+        "AI_MEMORY_DRIVE_ENABLED": "false",
+        "AWS_EC2_METADATA_DISABLED": "true",
+        "RESEND_API_KEY": "",
+        "GOOGLE_CLIENT_ID": "",
+        "GOOGLE_CLIENT_SECRET": "",
+        "HOME": "/tmp",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "COMPACT_STL_ENABLED": "0"
+      },
+      "cap_drop": [
+        "ALL"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "depends_on": {
+        "backend": {
+          "condition": "service_healthy"
+        },
+        "redis": {
+          "condition": "service_healthy"
+        },
+        "minio": {
+          "condition": "service_started"
+        }
+      },
+      "command": [
+        "python",
+        "-m",
+        "app.workers.render_cad"
+      ]
+    },
+    "frontend": {
+      "image": "${FRONTEND_IMAGE:?synthetic-fixture-required}",
+      "pull_policy": "never",
+      "networks": [
+        "control"
+      ],
+      "environment": {
+        "BACKEND_API_ORIGIN": "http://backend:8000",
+        "NEXT_PUBLIC_API_BASE_URL": "/api/v1",
+        "NEXT_TELEMETRY_DISABLED": "1"
+      },
+      "cap_drop": [
+        "ALL"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "depends_on": {
+        "backend": {
+          "condition": "service_healthy"
+        }
+      },
+      "restart": "no",
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3010/sign-in').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
+        ],
+        "interval": "3s",
+        "timeout": "6s",
+        "retries": 35
+      }
+    },
+    "browser": {
+      "image": "${BROWSER_IMAGE:?synthetic-fixture-required}",
+      "pull_policy": "never",
+      "networks": [
+        "control"
+      ],
+      "profiles": [
+        "probe"
+      ],
+      "cap_drop": [
+        "ALL"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "restart": "no",
+      "stdin_open": true
+    }
+  },
+  "networks": {
+    "data": {
+      "internal": true
+    },
+    "control": {
+      "internal": true
+    },
+    "worker_control": {
+      "internal": true
+    }
+  },
+  "volumes": {
+    "pg": {},
+    "redis": {},
+    "objects": {}
+  }
+}
