@@ -1,0 +1,115 @@
+{
+  "budget_usd": 0,
+  "counts": {
+    "counted_total": 242,
+    "counted_total_passed": 242,
+    "new_passed": 85,
+    "previous_passed": 157
+  },
+  "criteria": {
+    "C01": {
+      "full_result": "UNKNOWN",
+      "new_passed": 18
+    },
+    "C02": {
+      "full_result": "UNKNOWN",
+      "new_passed": 40
+    },
+    "C03": {
+      "full_result": "UNKNOWN",
+      "new_passed": 27
+    }
+  },
+  "full_acceptance": "UNKNOWN",
+  "goal": "G-003",
+  "historical": [
+    {
+      "artifact_sha256": "12a613ee7ac87ec812db55cebc190bc0d44ca3c8b6b2827e2c5e93d3b7f07911",
+      "passed": 51,
+      "path": "STELLNEXT/G003_DR/EVIDENCE.json",
+      "source_commit": null,
+      "test_count": 51
+    },
+    {
+      "artifact_sha256": "62e2d94b15c3a9d3d914ad1bc3fbfe82386243a25cf04f05da4e4fb3cc755db8",
+      "passed": 37,
+      "path": "STELLNEXT/G003_DR/DOCKER/DOCKER_EVIDENCE.json",
+      "source_commit": "a43d9fe61b7af32e37182e2eb10330d4157959e8",
+      "test_count": 37
+    },
+    {
+      "artifact_sha256": "0884d3a007b018080edc20aa2b6dbe0da87c358d3b6115c12f8c8314ad943802",
+      "passed": 27,
+      "path": "STELLNEXT/G003_DR/APP/APP_EVIDENCE.json",
+      "source_commit": "e65cba116e4b425c26b3240a5a27e5ba55df9a6b",
+      "test_count": 27
+    },
+    {
+      "artifact_sha256": "a4948cc9d9741b8b4e25defc7e2d76b9fccfbc7d7be18937157afa6e41eb0b3e",
+      "passed": 42,
+      "path": "STELLNEXT/G003_DR/OVERLAY/OVERLAY_EVIDENCE.json",
+      "source_commit": "6a20045ddbcac6ebfa3eeaee839760376cf353ad",
+      "test_count": 42
+    }
+  ],
+  "new_paid_resources": 0,
+  "observed_at": "2026-12-28T11:59:52Z",
+  "paid_api_calls": 0,
+  "production_touched": false,
+  "remaining": [
+    "C01: two physical hosts and actual V10/production integration including real Google IdP and existing app 3D CAD pipeline; end-to-end real RTO",
+    "C02: independent real Drive/S3 failure domains and authorized offline production key access; actual periodic backup cadence and production RPO",
+    "C03: trusted owner release root/registry signature and actual cross-host deployment fencing/rollback; approved production cost plan"
+  ],
+  "runs": [
+    {
+      "artifact_sha256": "28776774bad7d715675fc3f1a5227c5208fe201ab55fd2d292e4ffa086569609",
+      "counted": true,
+      "passed": 40,
+      "path": "STELLNEXT/G003_DR/RESIDUAL/PG15_EVIDENCE.json",
+      "run_id": "52289962262",
+      "source_commit": "a2693ac29006fd43351ab6b87e65f4f268a6206a",
+      "source_file": "pg15_drill.py",
+      "source_sha256": "278d4c15dbb02d31cef797153339c43153df79c0d963ca8d87fd67e9cbaa8aef",
+      "test_count": 40
+    },
+    {
+      "artifact_sha256": "77810d0dbda687be8f6271f895a449f383e962ed750ec4d6c48626fa2a9d79e5",
+      "counted": true,
+      "passed": 45,
+      "path": "STELLNEXT/G003_DR/RESIDUAL/LOCAL_EVIDENCE.json",
+      "source_commit": "2b98bcde34ca670d38e83b62091d579d7fc10572",
+      "source_commit_note": "Source snapshot committed after local run; exact script SHA-256 matches; not a GitHub runner attestation.",
+      "source_file": "local_drill.py",
+      "source_sha256": "8536e08beb6a2a8cd7c232b7e4f7ef16c0853ceb9f1639bc8bad138ccf877f99",
+      "test_count": 45
+    },
+    {
+      "artifact_sha256": "7413e4acc0b4a55fe49391b3253621e051190898d14161672adc536e5b111d46",
+      "counted": false,
+      "passed": 45,
+      "path": "STELLNEXT/G003_DR/RESIDUAL/LOCAL_REPEAT_EVIDENCE.json",
+      "source_commit": "2b98bcde34ca670d38e83b62091d579d7fc10572",
+      "source_commit_note": "Initial local run before exact Makefile repeat; not counted twice.",
+      "source_file": "local_drill.py",
+      "source_sha256": "8536e08beb6a2a8cd7c232b7e4f7ef16c0853ceb9f1639bc8bad138ccf877f99",
+      "test_count": 45
+    }
+  ],
+  "schema": "g003-residual-evidence-v1",
+  "source_snapshot_commit": "2b98bcde34ca670d38e83b62091d579d7fc10572",
+  "source_snapshot_files": {
+    "Makefile": "c79db092c3875e8b55f4696d09a405f6f36154227700b4cd16205cf1bc7458c3",
+    "local_drill.py": "8536e08beb6a2a8cd7c232b7e4f7ef16c0853ceb9f1639bc8bad138ccf877f99",
+    "pg15.workflow.example": "d90934c2caef829a1f5392e9ee681490d036f2ee739c78ea7f4c6cc320ba6cde",
+    "pg15_drill.py": "278d4c15dbb02d31cef797153339c43153df79c0d963ca8d87fd67e9cbaa8aef"
+  },
+  "status": "PARTIAL_PASS",
+  "workflow_cleanup": {
+    "absent_on_main": true,
+    "absent_on_probe_branch": true,
+    "branch": "docs/stellnext-g003-pg15-residual-probe",
+    "path": ".github/workflows/stellnext-g003-pg15-residual-probe.yml",
+    "removed_commit": "387084a24fbc3b2829515ca8fc74265a136df684"
+  }
+}

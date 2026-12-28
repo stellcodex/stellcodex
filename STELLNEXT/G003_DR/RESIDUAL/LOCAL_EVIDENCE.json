@@ -1,0 +1,271 @@
+{
+  "duration_seconds": 5.3228,
+  "environment": "isolated-local-linux-namespace",
+  "failure": null,
+  "finished_at": "2026-12-28T11:59:52+00:00",
+  "goal": "G-003",
+  "limitations": [
+    "independent synthetic OIDC code/PKCE and RSA/JWKS over subprocess stdio, not actual Google OAuth or production application SSO",
+    "real OCCT STEP roundtrip, isolated role fixture, not existing production CAD pipeline or V10 frontend",
+    "two local storage adapters on one physical host, not independent Drive/S3 cloud failure domains",
+    "fixture root and local release pointer only; not owner production keys or cross-host rollout"
+  ],
+  "metrics": {
+    "budget_usd": 0,
+    "fixture_file_rpo_seconds": 0.0068,
+    "fixture_main_cad_rto_seconds": 2.5816,
+    "golden_step": {
+      "bounds_mm": [
+        10.0,
+        6.0,
+        4.0
+      ],
+      "solid_count": 1,
+      "step_sha256": "c99063a9575b7a0d4a07501d6b67b0ac4d463e0a19738ee42afe22824433a533",
+      "valid": true,
+      "volume_mm3": 227.4336293856404
+    },
+    "new_paid_resources": 0,
+    "paid_api_calls": 0
+  },
+  "passed": 45,
+  "production_touched": false,
+  "source_sha256": "8536e08beb6a2a8cd7c232b7e4f7ef16c0853ceb9f1639bc8bad138ccf877f99",
+  "started_at": "2026-12-28T11:59:47+00:00",
+  "status": "PASS",
+  "test_count": 45,
+  "tests": [
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "different_linux_network_namespace"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "new_namespace_has_no_ipv4_routes"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "credential_environment_allowlist"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "separate_idp_process_and_public_jwks"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "authorization_response_state_matches"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "different_state_rejected"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "invalid_pkce_rejected"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "failed_code_cannot_replay"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "signed_oidc_token_verifies"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "authorization_code_replay_rejected"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "wrong_issuer_rejected"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "wrong_audience_rejected"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "wrong_nonce_rejected"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "wrong_expired_rejected"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "wrong_subject_rejected"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "oidc_signature_tamper_rejected"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "independent_main_role_authenticates_subject"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "unmapped_tenant_rejected"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "real_occt_step_roundtrip_dimensions_and_volume"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "separate_cad_role_same_oidc_subject"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "two_distinct_fixture_storage_adapters_verify"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "signed_root_release_manifest_chain_verifies"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "untrusted_root_rejected"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "older_generation_rejected"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "missing_offline_key_rejected"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "insecure_offline_key_mode_rejected"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "manifest_tamper_rejected"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "encrypted_payload_tamper_rejected"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "damaged_directory_copy_rejected"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "source_and_first_copy_removed"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "lost_copy_cannot_restore"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "both_storage_copies_missing_fail_closed"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "second_adapter_recovers_exact_step_and_tenant"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "old_signing_key_rejected_after_rotation"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "recovered_main_same_subject_and_tenant_after_reauth"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "recovered_cad_exact_step_and_golden_solid"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "fixture_rto_and_rpo_limits"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "unverified_release_preflight_retains_pointer"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "baseline_pointer_unchanged"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "atomic_verified_pointer_activation"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "stale_release_generation_denied"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "rollback_advances_not_reuses_generation"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "ephemeral_fixture_root_and_offline_key_removed"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "nonzero_cost_plan_rejected"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "fixture_idp_process_stopped"
+    }
+  ],
+  "versions": {
+    "cadquery": "2.7.0",
+    "cryptography": "50.0.0",
+    "jwt": "2.13.0",
+    "occt": "7.8.1.1",
+    "python": "3.12.16"
+  }
+}

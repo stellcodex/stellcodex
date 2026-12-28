@@ -88,11 +88,29 @@ class RecoveryOverlayArtifact(unittest.TestCase):
             match=re.search(r"```stellnext-goals\s*(.*?)\s*```",(ROOT/stage/"README.md").read_text(),re.S)
             if match:goals.extend(json.loads(match.group(1)))
         goal=next(v for v in goals if v["id"]=="G-003")
-        self.assertEqual({e["criterion_id"] for e in goal["evidence"] if e["artifact_ref"]=="evidence:G003-OVERLAY"},{"C01","C02","C03"})
-        for e in goal.get("evidence",[]):
-            if e["artifact_ref"]=="evidence:G003-OVERLAY":
-                self.assertEqual(e["artifact_sha256"],sha(LAB/"OVERLAY_EVIDENCE.json"))
-                self.assertEqual(e["commit"],r["source_commit"])
-                self.assertEqual(e["result"],"UNKNOWN")
-                self.assertEqual(goal["status"],"IN_PROGRESS")
-                self.assertTrue(goal["active"]["blockers"])
+        # Successor evidence is allowed only when it retains and re-hashes this
+        # exact immutable overlay artifact, including source commit and count.
+        entries=goal["evidence"]
+        self.assertEqual({e["criterion_id"] for e in entries},{"C01","C02","C03"})
+        refs={e["artifact_ref"] for e in entries}
+        self.assertIn(refs,({"evidence:G003-OVERLAY"},{"evidence:G003-RESIDUAL"}))
+        if refs=={"evidence:G003-OVERLAY"}:
+            expected_sha=sha(LAB/"OVERLAY_EVIDENCE.json")
+            expected_commit=r["source_commit"]
+        else:
+            successor=ROOT/"G003_DR"/"RESIDUAL"/"RESIDUAL_EVIDENCE.json"
+            idx=json.loads(successor.read_text())
+            prior=[e for e in idx["historical"] if e["path"]=="STELLNEXT/G003_DR/OVERLAY/OVERLAY_EVIDENCE.json"]
+            self.assertEqual(len(prior),1)
+            self.assertEqual(prior[0]["artifact_sha256"],sha(LAB/"OVERLAY_EVIDENCE.json"))
+            self.assertEqual(prior[0]["source_commit"],r["source_commit"])
+            self.assertEqual((prior[0]["passed"],prior[0]["test_count"]),(42,42))
+            self.assertEqual(idx["full_acceptance"],"UNKNOWN")
+            expected_sha=sha(successor)
+            expected_commit=idx["source_snapshot_commit"]
+        for e in entries:
+            self.assertEqual(e["artifact_sha256"],expected_sha)
+            self.assertEqual(e["commit"],expected_commit)
+            self.assertEqual(e["result"],"UNKNOWN")
+        self.assertEqual(goal["status"],"IN_PROGRESS")
+        self.assertTrue(goal["active"]["blockers"])
