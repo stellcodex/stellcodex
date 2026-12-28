@@ -45,10 +45,10 @@
       "started_at": "2026-12-27T20:37:41Z",
       "next_review_at": "2026-12-28T20:37:41Z",
       "blockers": [
-        "C01: 42/42 PASS; gerçek backend, STELL.AI, ORCHESTRA, CAD RQ ve S3/MinIO sınamaları yalnız fixture kapsamındadır; iki host, frontend, ayrı IdP, 3D CAD ve tam RTO UNKNOWN.",
-        "C02: 42/42 PASS; JWT/internal/S3 sentetik kimlikleri, proje izolasyonu, AES-GCM/Ed25519 fixture koruması yalnız koşumda PASS olarak kaydedilen alt testler için geçerlidir. PG15 WAL/PITR, gerçek backup aralığı, bağımsız Drive/S3 hata alanları ve gerçek offline anahtar erişimi UNKNOWN.",
-        "C03: 42/42 PASS; 8 uyumsuzluğa bağımsız STELLNEXT çözümü, gerçek kaynak/image lock, tamper/cleanup kanıtı koşumda kaydedildiği ölçüde geçerlidir. Owner trust root, gerçek registry imzası, distributed fencing/rollback UNKNOWN.",
-        "Önceki 115/115 kanıt korundu; yeni overlay 42/42 PASS. Tam DoD ve owner kapanış onayı bekleniyor. Canlı geçiş izni yok."
+        "C01: 18/18 yeni alt test PASS; gerçek PG15 PITR, ayrı sentetik OIDC IdP ve iki rol, OpenCASCADE STEP 10×6×4 mm / 227.433629 mm³ golden restore. İki fiziksel host, gerçek V10/Google IdP ve mevcut app 3D pipeline, tam kullanıcı RTO UNKNOWN.",
+        "C02: 40/40 yeni alt test PASS; PG15 WAL/PITR, archive_timeout=60s, ölçülen sentetik RPO, iki farklı local copy adapter, AES-GCM/Ed25519 trust, offline fixture key ve PKCE/nonce/key rotation. Gerçek cadence/RPO, fiziksel bağımsız Drive/S3 ve gerçek offline key UNKNOWN.",
+        "C03: 27/27 yeni alt test PASS; gerçek PG15 eşzamanlı client session, control-row fencing, eski worker ret, 0 duplicate receipt, transaction rollback, yerel imzalı release root ve nonzero cost ret. Production trust root/registry signature ve cross-host deployment/external effects fencing-rollback UNKNOWN.",
+        "Önceki 157/157 kanıt korundu; 85/85 yeni sayılan alt kontrol, toplam 242/242; ikinci yerel tekrar sayılmadı. Tam DoD, gerçek bağımsız hata alanları ve owner kapanış onayı bekleniyor. Canlı geçiş izni yok."
       ],
       "scope_ref": "approval:g003-isolated-20261227"
     },
@@ -58,39 +58,39 @@
         "kind": "runtime",
         "result": "UNKNOWN",
         "environment": "clean-room",
-        "observed_at": "2026-12-28T11:27:44Z",
-        "commit": "6a20045ddbcac6ebfa3eeaee839760376cf353ad",
-        "artifact_ref": "evidence:G003-OVERLAY",
-        "artifact_sha256": "a4948cc9d9741b8b4e25defc7e2d76b9fccfbc7d7be18937157afa6e41eb0b3e",
-        "producer": "github-actions:52284724098",
-        "reviewer": "agent:g003-overlay-verification",
-        "summary": "42/42 PASS; gerçek backend, STELL.AI, ORCHESTRA, CAD RQ ve S3/MinIO sınamaları yalnız fixture kapsamındadır; iki host, frontend, ayrı IdP, 3D CAD ve tam RTO UNKNOWN."
+        "observed_at": "2026-12-28T11:59:52Z",
+        "commit": "2b98bcde34ca670d38e83b62091d579d7fc10572",
+        "artifact_ref": "evidence:G003-RESIDUAL",
+        "artifact_sha256": "25c8406d097fbdeef7671d9681846ff7143515a3f00a5bef308ce4073e3658d2",
+        "producer": "github-actions:52289962262+local-namespace:20261228",
+        "reviewer": "agent:g003-residual-verification",
+        "summary": "18/18 yeni alt test PASS; gerçek PG15 PITR, ayrı sentetik OIDC IdP ve iki rol, OpenCASCADE STEP 10×6×4 mm / 227.433629 mm³ golden restore. İki fiziksel host, gerçek V10/Google IdP ve mevcut app 3D pipeline, tam kullanıcı RTO UNKNOWN."
       },
       {
         "criterion_id": "C02",
         "kind": "security",
         "result": "UNKNOWN",
         "environment": "clean-room",
-        "observed_at": "2026-12-28T11:27:44Z",
-        "commit": "6a20045ddbcac6ebfa3eeaee839760376cf353ad",
-        "artifact_ref": "evidence:G003-OVERLAY",
-        "artifact_sha256": "a4948cc9d9741b8b4e25defc7e2d76b9fccfbc7d7be18937157afa6e41eb0b3e",
-        "producer": "github-actions:52284724098",
-        "reviewer": "agent:g003-overlay-verification",
-        "summary": "42/42 PASS; JWT/internal/S3 sentetik kimlikleri, proje izolasyonu, AES-GCM/Ed25519 fixture koruması yalnız koşumda PASS olarak kaydedilen alt testler için geçerlidir. PG15 WAL/PITR, gerçek backup aralığı, bağımsız Drive/S3 hata alanları ve gerçek offline anahtar erişimi UNKNOWN."
+        "observed_at": "2026-12-28T11:59:52Z",
+        "commit": "2b98bcde34ca670d38e83b62091d579d7fc10572",
+        "artifact_ref": "evidence:G003-RESIDUAL",
+        "artifact_sha256": "25c8406d097fbdeef7671d9681846ff7143515a3f00a5bef308ce4073e3658d2",
+        "producer": "github-actions:52289962262+local-namespace:20261228",
+        "reviewer": "agent:g003-residual-verification",
+        "summary": "40/40 yeni alt test PASS; PG15 WAL/PITR, archive_timeout=60s, ölçülen sentetik RPO, iki farklı local copy adapter, AES-GCM/Ed25519 trust, offline fixture key ve PKCE/nonce/key rotation. Gerçek cadence/RPO, fiziksel bağımsız Drive/S3 ve gerçek offline key UNKNOWN."
       },
       {
         "criterion_id": "C03",
         "kind": "release",
         "result": "UNKNOWN",
         "environment": "clean-room",
-        "observed_at": "2026-12-28T11:27:44Z",
-        "commit": "6a20045ddbcac6ebfa3eeaee839760376cf353ad",
-        "artifact_ref": "evidence:G003-OVERLAY",
-        "artifact_sha256": "a4948cc9d9741b8b4e25defc7e2d76b9fccfbc7d7be18937157afa6e41eb0b3e",
-        "producer": "github-actions:52284724098",
-        "reviewer": "agent:g003-overlay-verification",
-        "summary": "42/42 PASS; 8 uyumsuzluğa bağımsız STELLNEXT çözümü, gerçek kaynak/image lock, tamper/cleanup kanıtı koşumda kaydedildiği ölçüde geçerlidir. Owner trust root, gerçek registry imzası, distributed fencing/rollback UNKNOWN."
+        "observed_at": "2026-12-28T11:59:52Z",
+        "commit": "2b98bcde34ca670d38e83b62091d579d7fc10572",
+        "artifact_ref": "evidence:G003-RESIDUAL",
+        "artifact_sha256": "25c8406d097fbdeef7671d9681846ff7143515a3f00a5bef308ce4073e3658d2",
+        "producer": "github-actions:52289962262+local-namespace:20261228",
+        "reviewer": "agent:g003-residual-verification",
+        "summary": "27/27 yeni alt test PASS; gerçek PG15 eşzamanlı client session, control-row fencing, eski worker ret, 0 duplicate receipt, transaction rollback, yerel imzalı release root ve nonzero cost ret. Production trust root/registry signature ve cross-host deployment/external effects fencing-rollback UNKNOWN."
       }
     ]
   }
@@ -125,6 +125,14 @@
 - Sekiz bulgu için bağımsız Compose yapılandırması; app build bağlamı, JWT/internal token, S3 alias, gerçek iki otorite URL'leri, kaynak/imaj kilidi, iç ağ ve ayrı CAD worker. Orijinal infra ve uygulama dosyaları değiştirilmedi.
 - İlk iki koşum resmî MinIO registry anonim erişimi engellendiği için başarısız; [Docker Hub](https://github.com/stellcodex/stellcodex/actions/runs/52283665576) ve [Quay](https://github.com/stellcodex/stellcodex/actions/runs/52284033147).
 - Hedef C01/C02/C03 = UNKNOWN, G-003 IN_PROGRESS. Gerçek frontend/IdP, iki fiziksel host, 3D geometri, bağımsız Drive/S3 depolama, PG15 WAL/PITR/cadence, owner trust root ve dağıtık fencing/rollback eksik. Gerçek ortam, yedek ve anahtarlar kullanılmadı; yeni ücretli kaynak 0.
+
+
+## G-003 — beşinci ve altıncı izole tatbikat (kalan kriterler)
+
+- [Kümülatif kanıt](../G003_DR/RESIDUAL/RESIDUAL_EVIDENCE.json) SHA-256 `25c8406d097fbdeef7671d9681846ff7143515a3f00a5bef308ce4073e3658d2`, [runbook ve kaynaklar](../G003_DR/RESIDUAL/README.md). Önceki 157/157 kanıt hash'leriyle korunur; yeni 85/85 (C01 18, C02 40, C03 27), toplam 242/242. Yerel tekrar 45/45, ikinci defa sayılmaz.
+- [PG15 40/40 gerçek runtime](https://github.com/stellcodex/stellcodex/actions/runs/52289962262): PostgreSQL 15.20, pg_basebackup/pg_verifybackup, named target WAL/PITR, hedef sonrası kayıt yok, fixture RPO DB 1.0373s/file 0.0527s ve PG RTO 2.7858s. Gerçek eşzamanlı DB client session fence; kontrol satırı kilidini bekleyen eski epoch işçisi reddedildi. 3 receipt, duplicate 0; transactional activation/rollback ve artan generation/epoch.
+- [Yerel 45/45](../G003_DR/RESIDUAL/LOCAL_EVIDENCE.json): ayrı Linux network namespace ve IdP/Main/CAD subprocess, gerçek RSA/JWKS token verifier, PKCE/replay/state/nonce/rotation ret; gerçek OpenCASCADE STEP, 10×6×4 mm, 1 solid, 227.433629 mm³, aynı recovered SHA. İki farklı local storage adapter, fixture offline key/root trust, atomik pointer rollback; fixture RTO 2.5816s.
+- Geçici PG15 workflow kaldırıldı ve main/test dalında yok; sentetik Docker kaynakları temiz, ücretsiz kaynak/API 0. V10, çalışan sistem, JWT/kasa, gerçek yedekler, AWS ve infra repo değişmedi. C01/C02/C03 UNKNOWN; gerçek iki host, mevcut V10/Google/3D pipeline, bağımsız Drive/S3, gerçek key/cadence, owner trust root ve cross-host rollback açık.
 
 ## Açık iş kuralı
 

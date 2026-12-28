@@ -1,0 +1,255 @@
+{
+  "cleanup": {
+    "errors": [],
+    "remaining": {
+      "containers": "",
+      "networks": "",
+      "volumes": ""
+    }
+  },
+  "duration_seconds": 19.3618,
+  "failure": null,
+  "finished_at": "2026-12-28T11:57:53+00:00",
+  "goal": "G-003",
+  "helper_sha256": "8b7b9ed639c0c15736da220ef1fc1f97dac418b82310e5d0c2751c22d60373e0",
+  "images": {
+    "postgres": {
+      "id": "sha256:d779f60c7ab018259d986f11f14f5ab741e76f94d2d8781019d1b946bb4bd4f7",
+      "reference": "postgres@sha256:d779f60c7ab018259d986f11f14f5ab741e76f94d2d8781019d1b946bb4bd4f7",
+      "repo_digests": [
+        "postgres@sha256:d779f60c7ab018259d986f11f14f5ab741e76f94d2d8781019d1b946bb4bd4f7"
+      ]
+    }
+  },
+  "limitations": [
+    "PG15 synthetic schema, forced WAL switch and measured fixture RPO; no production cadence/SLA",
+    "multiple real PostgreSQL client sessions on one disposable runner, not actual multi-host/split-brain or external provider exactly-once",
+    "transactional release pointer and durable receipts; no production deployment rollback",
+    "two synthetic local copies, no independent physical cloud storage or real offline key"
+  ],
+  "metrics": {
+    "budget_usd": 0,
+    "completed_jobs": 3,
+    "duplicate_receipts": 0,
+    "fixture_db_rpo_seconds": 1.0373,
+    "fixture_file_rpo_seconds": 0.0527,
+    "fixture_pg15_rto_seconds": 2.7858,
+    "fixture_total_rto_seconds": 8.135,
+    "new_paid_resources": 0,
+    "paid_api_calls": 0
+  },
+  "passed": 40,
+  "production_touched": false,
+  "run_id": "52289962262",
+  "source_commit": "a2693ac29006fd43351ab6b87e65f4f268a6206a",
+  "source_sha256": "278d4c15dbb02d31cef797153339c43153df79c0d963ca8d87fd67e9cbaa8aef",
+  "started_at": "2026-12-28T11:57:33+00:00",
+  "status": "PASS",
+  "test_count": 40,
+  "tests": [
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "pinned_pg15_registry_digest"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "private_runner_network"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "actual_postgresql_major_is_15"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "wal_archive_interval_configured"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "no_source_host_ports"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "pg15_basebackup_native_verify"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "source_has_post_target_mutation"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "pg15_exact_target_wal_archived"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "two_fixture_copies_authenticate"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "offline_key_missing_denied"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "corrupt_wal_cipher_denied"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "source_container_three_volumes_removed"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "first_copy_lost_denied"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "second_copy_hashes_exact"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "recovered_base_verified_before_launch"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "pg15_named_target_recovered_exactly"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "pg15_post_target_row_absent"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "recovered_pg15_no_published_ports"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "measured_fixture_db_and_file_rpo_limits"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "recovered_durable_job_and_receipt"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "fence_recovery_advances_epoch"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "lost_old_worker_cannot_finish"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "stale_claim_rejected"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "two_sessions_only_one_claim_winner"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "wrong_worker_cannot_finish"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "two_sessions_only_one_durable_receipt"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "lost_job_reclaimed_new_epoch"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "contended_stale_completion_rejected_after_fence"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "new_epoch_reclaims_and_finishes"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "no_duplicate_durable_result"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "unverified_candidate_denied_without_epoch_change"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "verified_candidate_activated_atomically"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "old_release_generation_rejected"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "failed_activation_transaction_keeps_active_release"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "explicit_verified_rollback_new_generation"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "prior_worker_and_candidate_generation_fenced"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "rollback_preserves_completed_receipts"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "fixture_total_rto_meets_main_cad_window"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "ephemeral_offline_key_and_fixture_copies_deleted"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "scoped_docker_cleanup"
+    }
+  ],
+  "versions": {
+    "docker": "29.4.2",
+    "postgres": "15.20 (Debian 15.20-1.pgdg12+1)"
+  }
+}
