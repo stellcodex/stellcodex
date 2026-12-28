@@ -2,6 +2,8 @@
 
 **Durum:** Çalışan, ağ namespace'i ile izole edilmiş sentetik kurtarma laboratuvarı. Bu klasör gerçek uygulamanın dağıtım kodu değildir. Hiçbir AWS, Google Drive, S3, MinIO, gerçek PostgreSQL/Redis veya müşteri yedeğine erişmez. Başlatma/bitirme tümüyle geçici dizinde; mevcut JWT, kasa, V10, iki AWS sunucusu ve çalışan kodlar korunur.
 
+**Ek bağımsız runtime kanıtı:** [Gerçek Docker / PostgreSQL / Redis tatbikatı](DOCKER/README.md), 37/37 PASS; bu ana Linux namespace laboratuvarını değiştirmez ve gerçek üretim adaptörlerinin tümünü doğrulamaz.
+
 ## Tek komut
 
 Linux, Python 3.12, GNU Make, util-linux unshare, mevcut cryptography 50.0.0 kurulumu (doğrudan bağımlılık [requirements.txt](requirements.txt)). Kullanıcı ve ağ namespace'i oluşturma izni gerekir. Paket kurma, ağ indirme, sudo, Docker daemon, bulut kimliği veya harcama gerektirmez. Eksik önkoşulda komut nonzero döner; sessizce izolesiz koşmaz.

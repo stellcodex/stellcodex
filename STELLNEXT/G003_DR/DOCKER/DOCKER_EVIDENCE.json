@@ -1,0 +1,249 @@
+{
+  "cleanup": {
+    "errors": [],
+    "remaining": {
+      "containers": "",
+      "networks": "",
+      "volumes": ""
+    }
+  },
+  "duration_seconds": 15.9753,
+  "failure": null,
+  "finished_at": "2026-12-28T10:55:36+00:00",
+  "goal": "G-003",
+  "images": {
+    "postgres": {
+      "id": "sha256:13549a9e842d6c688c77087e518976f54fa998fb961eeb642e9f86ff0af27caa",
+      "repo_digests": [
+        "postgres@sha256:13549a9e842d6c688c77087e518976f54fa998fb961eeb642e9f86ff0af27caa"
+      ],
+      "tag": "postgres:16-bookworm"
+    },
+    "redis": {
+      "id": "sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669",
+      "repo_digests": [
+        "redis@sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669"
+      ],
+      "tag": "redis:7.4-bookworm"
+    }
+  },
+  "limitations": [
+    "synthetic database/queue and local backup directories, no production data or app/CAD services",
+    "actual fixture WAL/PITR, RDB, distributed DB sessions and measured fixture RPO/RTO; no production SLA",
+    "no cloud storage failure domains, real IdP/KMS, production deployment or distributed cross-host fencing",
+    "Docker private internal network on a disposable public standard runner; public image/PyPI downloads only"
+  ],
+  "metrics": {
+    "budget_usd": 0,
+    "db_rpo_seconds": 0.9736,
+    "duplicate_results": 0,
+    "end_to_end_rto_seconds": 4.1576,
+    "file_rpo_seconds": 0.0544,
+    "new_paid_resources": 0,
+    "paid_api_calls": 0,
+    "postgres_rto_seconds": 2.3608,
+    "redis_rdb_rto_seconds": 2.893,
+    "replayed_jobs": 2,
+    "restored_jobs": 3
+  },
+  "passed": 37,
+  "production_touched": false,
+  "run_id": "52280118649",
+  "source_commit": "a43d9fe61b7af32e37182e2eb10330d4157959e8",
+  "source_sha256": "8b7b9ed639c0c15736da220ef1fc1f97dac418b82310e5d0c2751c22d60373e0",
+  "started_at": "2026-12-28T10:55:20+00:00",
+  "status": "PASS",
+  "test_count": 37,
+  "tests": [
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "official_images_resolved_and_content_addressed"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "private_internal_docker_network"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "real_postgres_redis_containers_ready"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "source_containers_no_published_ports"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "pg_basebackup_passes_pg_verifybackup"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "source_wal_changes_before_and_after_target"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "real_target_wal_archived"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "real_redis_rdb_generated"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "both_encrypted_signed_copies_verify"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "backup_ciphertext_not_plaintext"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "wrong_offline_key_refused"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "cipher_tamper_refused"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "both_source_containers_and_four_source_volumes_removed"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "missing_first_copy_refused"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "both_copies_missing_refused"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "remaining_copy_plain_hashes_match"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "restored_basebackup_verified_before_activation"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "real_named_restore_point_wal_replayed"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "post_target_commit_excluded"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "actual_db_rpo_within_15_minutes"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "synthetic_file_hash_and_measured_age"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "restored_redis_rdb_contains_queue_processing_and_marker"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "redis_rdb_integrity_check"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "new_redis_empty_after_volume_loss"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "durable_outbox_rebuilds_real_redis"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "stale_epoch_claim_rejected"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "redis_atomic_dequeue_distinct_jobs"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "distributed_db_claim_has_exactly_one_winner"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "stale_epoch_finish_rejected"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "concurrent_duplicate_finish_is_idempotent"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "second_job_completed"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "all_jobs_done_without_duplicate_results"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "fixture_end_to_end_rto_within_main_and_cad_limits"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "recovery_containers_no_published_ports"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "actual_pg_transaction_rollback_on_failure"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "synthetic_bundle_files_cleaned"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "scoped_docker_cleanup"
+    }
+  ],
+  "versions": {
+    "docker_server": "29.4.2",
+    "postgres": "16.16 (Debian 16.16-1.pgdg12+1)",
+    "redis": "7.4.12"
+  }
+}
