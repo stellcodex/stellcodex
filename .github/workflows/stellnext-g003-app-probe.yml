@@ -1,0 +1,38 @@
+name: stellnext-g003-app-probe
+on:
+  push:
+    branches: [docs/stellnext-g003-app-probe]
+    paths:
+      - ".github/workflows/stellnext-g003-app-probe.yml"
+      - "STELLNEXT/G003_DR/APP/app_drill.py"
+permissions:
+  contents: read
+jobs:
+  real-app-synthetic-recovery:
+    if: github.repository == 'stellcodex/stellcodex' && github.ref == 'refs/heads/docs/stellnext-g003-app-probe'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: stellcodex/infra
+          ref: 2fb19fe9790de95010353ed2fb7beb00c6f3f6cc
+          path: infra-source
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Fixture crypto tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/g003-app-venv"
+          "$RUNNER_TEMP/g003-app-venv/bin/python" -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: --index-url https://pypi.org/simple 'cryptography==50.0.0'
+      - name: Real app build and synthetic recovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/g003-app-home"
+          env -i PATH="/usr/bin:/bin:/usr/local/bin" HOME="$RUNNER_TEMP/g003-app-home" LANG=C.UTF-8 G003_TEST_MODE=synthetic-free GITHUB_ACTIONS=true GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_REF="$GITHUB_REF" GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_SHA="$GITHUB_SHA" "$RUNNER_TEMP/g003-app-venv/bin/python" -B STELLNEXT/G003_DR/APP/app_drill.py
