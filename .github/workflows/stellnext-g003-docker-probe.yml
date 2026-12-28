@@ -1,0 +1,31 @@
+name: stellnext-g003-docker-probe
+on:
+  push:
+    branches: [docs/stellnext-g003-docker-probe]
+    paths:
+      - ".github/workflows/stellnext-g003-docker-probe.yml"
+      - "STELLNEXT/G003_DR/DOCKER/docker_drill.py"
+permissions:
+  contents: read
+jobs:
+  real-docker-postgres-redis:
+    if: github.repository == 'stellcodex/stellcodex' && github.ref == 'refs/heads/docs/stellnext-g003-docker-probe'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Public pinned crypto package
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/g003-venv"
+          "$RUNNER_TEMP/g003-venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: --no-cache-dir --index-url https://pypi.org/simple 'cryptography==50.0.0'
+      - name: Real isolated disposable drill
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/g003-home"
+          env -i PATH="/usr/bin:/bin:/usr/local/bin" HOME="$RUNNER_TEMP/g003-home" LANG=C.UTF-8 G003_TEST_MODE=synthetic-free GITHUB_ACTIONS=true GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_REF="$GITHUB_REF" GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_SHA="$GITHUB_SHA" "$RUNNER_TEMP/g003-venv/bin/python" -B STELLNEXT/G003_DR/DOCKER/docker_drill.py
