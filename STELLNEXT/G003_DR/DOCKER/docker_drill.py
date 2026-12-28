@@ -63,6 +63,12 @@ class Docker:
         for spec in mounts: args+=["-v",spec]
         return self.call(*args,image,*cmd,stdin=stdin)
     def sql(self,name,query): return text(self.exec(name,"psql","-X","-q","-v","ON_ERROR_STOP=1","-At","-d","postgres","-c",query,user="postgres"))
+    def pg_ready(self,name,recovered=False):
+        # Entrypoint starts an initial Unix-socket-only PostgreSQL for initdb,
+        # then shuts it down. TCP readiness excludes that temporary process.
+        if self.call("exec",name,"pg_isready","-h","127.0.0.1","-p","5432",check=False).returncode!=0:
+            return False
+        return self.sql(name,"SELECT pg_is_in_recovery()" if recovered else "SELECT 1")==("f" if recovered else "1")
     def redis(self,name,*args): return text(self.exec(name,"redis-cli","--raw",*args))
     def wait(self,fn,why,seconds=65):
         end=time.monotonic()+seconds
@@ -150,7 +156,7 @@ def run():
         source=d.launch("source-pg",pg,["-e","POSTGRES_PASSWORD","-v",pgdata+":/var/lib/postgresql/data","-v",archive+":/archive","-v",base+":/base"],
                         ["postgres","-c","wal_level=replica","-c","archive_mode=on","-c","archive_command=test -f /archive/%f || cp %p /archive/%f","-c","max_wal_senders=4"])
         cache=d.launch("source-redis",rd,["-v",redisdata+":/data"],["redis-server","--save","","--appendonly","no"])
-        d.wait(lambda:d.sql(source,"SELECT 1")=="1","source PostgreSQL did not become ready")
+        d.wait(lambda:d.pg_ready(source),"source PostgreSQL did not become ready")
         d.wait(lambda:d.redis(cache,"PING")=="PONG","source Redis did not become ready")
         versions["postgres"]=d.sql(source,"SHOW server_version");versions["redis"]=d.redis(cache,"INFO","server").split("redis_version:",1)[1].splitlines()[0]
         check("real_postgres_redis_containers_ready",bool(versions["postgres"] and versions["redis"]),"C01")
@@ -214,7 +220,7 @@ def run():
             recovery_settings="\nrestore_command = 'cp /archive/%f %p'\nrecovery_target_name = 'g003_synthetic_target'\nrecovery_target_action = 'promote'\n"
             d.helper(pg,[pgnew+":/restore"],["-ec","cat >> /restore/postgresql.auto.conf; touch /restore/recovery.signal; chown postgres:postgres /restore/postgresql.auto.conf /restore/recovery.signal"],stdin=recovery_settings.encode())
             recovered=d.launch("recovered-pg",pg,["-v",pgnew+":/var/lib/postgresql/data","-v",walnew+":/archive:ro"],["postgres","-c","archive_mode=off"])
-            d.wait(lambda:d.sql(recovered,"SELECT pg_is_in_recovery()")=="f","PITR promotion failed",100)
+            d.wait(lambda:d.pg_ready(recovered,recovered=True),"PITR promotion failed",100)
             marker=d.sql(recovered,"SELECT id FROM marker ORDER BY id")
             check("real_named_restore_point_wal_replayed","wal-before-target" in marker.splitlines(),"C01")
             check("post_target_commit_excluded",marker.splitlines()==["base","wal-before-target"],"C02")
@@ -270,6 +276,14 @@ def run():
         metrics.update({"new_paid_resources":0,"paid_api_calls":0,"budget_usd":0})
     except BaseException as ex:
         failure={"stage":stage,"class":type(ex).__name__,"diagnostic":str(ex).replace(d.password,"[fixture-password-redacted]")[-1800:]}
+        diagnostics={}
+        for name in d.containers:
+            try:
+                log=d.call("logs","--tail","20",name,check=False)
+                diagnostics[name.removeprefix(d.prefix+"-")]=text(log.stdout+log.stderr).replace(d.password,"[fixture-password-redacted]")[-1400:]
+            except Exception:
+                pass
+        failure["fixture_container_logs"]=diagnostics
     finally:
         try:
             cleanup=d.clean()
