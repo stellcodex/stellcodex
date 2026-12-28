@@ -1,0 +1,312 @@
+{
+  "duration_seconds": 0.6293,
+  "environment": "local-clean-room-linux-network-namespace-synthetic-fixtures",
+  "finished_at": "2026-12-27T20:37:42Z",
+  "goal": "G-003",
+  "limitations": [
+    "fixture services and SQLite, not deployed backend/CAD or PostgreSQL/Redis",
+    "synthetic local directory replicas, not Google Drive/S3/MinIO or distinct physical failure domains",
+    "synthetic event timestamps, not measured live backup cadence or real RPO",
+    "fixture recovery timing, not production RTO",
+    "local fixture keys, no real JWT, vault, backup, external cloud or full filesystem sandbox",
+    "local protected manifest and signed snapshots, not signed app/infra production release"
+  ],
+  "metrics": {
+    "budget_usd": 0,
+    "cad_rto_seconds": 0.2736,
+    "db_rpo_seconds": 300,
+    "duplicate_jobs": 0,
+    "file_rpo_seconds": 1200,
+    "main_rto_seconds": 0.2607,
+    "new_paid_resources": 0,
+    "paid_api_calls": 0,
+    "replayed_jobs": 2,
+    "replica_recovered_from": "object-fixture",
+    "restored_jobs": 3,
+    "rpo_clock": "synthetic-event-clock"
+  },
+  "network": {
+    "external_connect_blocked": true,
+    "interfaces": [
+      "lo"
+    ],
+    "ipv4_routes": 0,
+    "separate_namespace": true
+  },
+  "passed": 51,
+  "production_touched": false,
+  "runtime": {
+    "cryptography": "50.0.0",
+    "python": "3.12.16",
+    "session_protocol": "fixture-hmac-envelope-not-jwt",
+    "sqlite": "3.55.0"
+  },
+  "source_sha256": {
+    "Makefile": "a5b5842a0e5632e2c2995b0ee58f12dcdf045969191e27ea0eb8d1bd098739d0",
+    "drill.py": "20e48ca56bc9e079d03d36e7a4cf196ef4ee96a0dbe26a1ed974d64286aa2cec",
+    "infra.json": "ebd10f5bd4f460b1597296b4c4013291b3bee0e4f46312bc640a2284eb2df2e9",
+    "recovery.py": "4e7c9ddca4503578f6d1bc71c958557ad5963e3f8421fb14a3253b5aed1c3a8c",
+    "requirements.txt": "8ab7a6ba7ec3751f1dd3afe2fa1c0d280421c81095913e185462eeaa36fd014b",
+    "service.py": "daa0a53997b29555601e3bfc1dca03cfb50a51a6b92ce102377d71a55ed5f7db"
+  },
+  "started_at": "2026-12-27T20:37:41Z",
+  "status": "PASS",
+  "test_count": 51,
+  "tests": [
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "kernel_namespace_loopback_only"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "zero_cost_plan"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "reject_nonzero_budget_usd"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "reject_nonzero_cloud_resource_limit"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "reject_nonzero_paid_api_call_limit"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "two_storage_fixtures_verify_independently"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "ciphertext_not_plaintext_and_offline_keys_separate"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "db_rpo_window"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "file_rpo_window"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "signature_tamper_rejected"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "cipher_tamper_rejected"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "aead_tamper_even_with_signed_cipher_hash_rejected"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "signed_wrong_release_rejected"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "signed_stale_generation_rejected"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "signed_stale_db_rpo_rejected"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "signed_stale_file_rpo_rejected"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "signed_future_recovery_point_rejected"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "signed_path_traversal_rejected"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "symlink_rejected"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "wrong_offline_key_rejected"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "missing_offline_key_rejected"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "pre_loss_both_roles"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "pre_loss_common_session"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "both_processes_and_disks_lost"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "missing_both_replicas_fail_closed"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "failed_preflight_no_activation"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "signed_corrupt_db_rejected"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "signed_object_db_mismatch_rejected"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "one_command_two_roles_healthy"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "missing_first_replica_fallback"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "activation_pointer_only_after_health"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "database_snapshot_restored"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "restored_file_matches_hash"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "cross_tenant_and_unauthenticated_denied"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "restored_same_sso_session_two_roles"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "new_login_after_restore_two_roles"
+    },
+    {
+      "criterion": "C02",
+      "result": "PASS",
+      "test": "invalid_login_and_token_denied"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "stale_worker_epoch_fenced"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "unauthorized_worker_fenced"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "durable_queue_replayed_cad_process"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "queue_replay_idempotency"
+    },
+    {
+      "criterion": "C01",
+      "result": "PASS",
+      "test": "user_flow_rto_within_limits"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "stale_completion_rejected"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "duplicate_completion_rejected"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "failed_restore_rolls_back"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "previous_generation_serves_after_rollback"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "duplicate_generation_activation_fenced"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "duplicate_activation_preserves_pointer"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "parallel_restore_fenced"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "all_recovery_processes_stopped"
+    },
+    {
+      "criterion": "C03",
+      "result": "PASS",
+      "test": "temporary_fixture_cleanup"
+    }
+  ]
+}

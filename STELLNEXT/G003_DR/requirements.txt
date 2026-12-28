@@ -1,0 +1,2 @@
+# Exact direct dependency used in the isolated drill. No auto-install or cloud SDK.
+cryptography==50.0.0
