@@ -1,3 +1,4 @@
+import { StellaHelp } from "@/components/admin/StellaChannels";
 import { pageMetadata } from "@/lib/pageMetadata";
 import { requireWorkspaceSession } from "@/lib/server/auth";
 import { canOpenOwnerAdministration } from "@/lib/admin/owner-access";
@@ -9,7 +10,7 @@ export default async function DashboardPage() {
   if (canOpenOwnerAdministration(session, process.env.STELLCODEX_PLATFORM_OWNER_EMAIL)) {
     return <OwnerControlPanel ownerId={session.user!.id} ownerLabel={session.user!.full_name || session.user!.email} />;
   }
-  return <DashboardWorkspace />;
+  return <><StellaHelp /><DashboardWorkspace /></>;
 }
 
 export const metadata = pageMetadata("Çalışma alanı", "Kişisel çalışma alanınızı açın.");

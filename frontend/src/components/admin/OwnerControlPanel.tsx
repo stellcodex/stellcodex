@@ -1,4 +1,5 @@
 "use client";
+import { StellaChannels } from "./StellaChannels";
 
 import { UnifiedChat, useConversation, type ToolDraft } from "./UnifiedChat";
 import * as React from "react";
@@ -164,6 +165,7 @@ export function OwnerControlPanel({ ownerLabel,ownerId }: { ownerLabel: string;o
 
       {active==="Ana sayfa" && <details className="rounded-xl border border-slate-200 bg-white px-4"><summary className="cursor-pointer py-3 font-semibold">Sürüm ve dağıtım</summary><div className="mb-3 flex flex-wrap gap-2"><a className={linkStyle} href="https://github.com/stellcodex/stellcodex/pulls">PR ve testler</a><a className={linkStyle} href="https://vercel.com/dashboard">Vercel</a><a className={linkStyle} href="https://dashboard.render.com/">Render</a></div></details>}
       {active==="CAD ve onaylar" && <div className="grid items-start gap-3 lg:grid-cols-2"><Panel title="Son hata kayıtları"><Entries rows={failRows}/></Panel><Panel title="Dosyalar"><Entries rows={data.files?.map(f=>({key:f.file_id,title:f.original_filename,detail:f.status}))}/><div className="mt-3 flex flex-wrap gap-2"><Link href="/projects" className={linkStyle}>Diskim ve projeler</Link><Link href="/admin/files" className={linkStyle}>Dosya yönetimi</Link></div></Panel></div>}
+      {active==="Kullanıcılar ve erişim" && <StellaChannels users={data.users} />}
       {active==="Kullanıcılar ve erişim" && <Panel title="Son kullanıcı kayıtları (en fazla 200)"><Entries rows={data.users?.map(u=>({key:u.id,title:u.email||u.id,detail:u.role+" · "+(u.is_suspended?"Askıda":"Aktif")}))}/><Link className={linkStyle+" mt-3"} href="/admin/users">Kullanıcı yönetimi</Link></Panel>}
       {active==="Raporlar ve geçmiş" && <Panel title="İşlem ve karar geçmişi"><Entries rows={auditRows}/><Link href="/admin/audit" className={linkStyle+" mt-3"}>Tüm yönetim kayıtları</Link></Panel>}
     </main>
