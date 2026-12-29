@@ -546,7 +546,7 @@ export function UnifiedChat({
             </option>
           ))}
           <option value="stell" disabled={!!c.thread}>
-            Stell AI · AWS
+            Stell AI · AWS · Qwen2.5 1.5B
           </option>
         </select>
         <button
