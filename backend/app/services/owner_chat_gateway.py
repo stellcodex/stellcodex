@@ -13,6 +13,19 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 from fastapi import HTTPException
 
 
+import http.client
+from urllib.request import HTTPSHandler
+
+class FastConnect(http.client.HTTPSConnection):
+    def connect(self):
+        self.timeout = 4
+        super().connect()
+        self.sock.settimeout(46)
+
+class BoundedTLS(HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(FastConnect, req, context=self._context)
+
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
@@ -34,7 +47,7 @@ def request_owner_chat(token: str | None, payload: dict) -> dict:
         "Accept": "application/json",
     })
     try:
-        with build_opener(ProxyHandler({}), NoRedirect()).open(req, timeout=50) as res:
+        with build_opener(ProxyHandler({}), NoRedirect(), BoundedTLS()).open(req, timeout=50) as res:
             raw = res.read(65537)
         if len(raw) > 65536:
             raise ValueError("Response too large")
@@ -52,7 +65,7 @@ def request_owner_chat(token: str | None, payload: dict) -> dict:
                 isinstance(reason, OSError) and reason.errno in (errno.ENETUNREACH, errno.EHOSTUNREACH)
             )
         if unavailable and not isinstance(reason, ssl.SSLError):
-            return _standby(payload)
+            return dict(_standby(payload), standby=True)
         raise HTTPException(503, "Stell AI conversation engine unavailable") from exc
 
 
