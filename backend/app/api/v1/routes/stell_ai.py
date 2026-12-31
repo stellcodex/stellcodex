@@ -18,7 +18,10 @@ from app.services.stell_ai_client import proxy_stell_ai
 from app.services.owner_chat_gateway import request_owner_chat
 from app.services.tenants import ensure_owner_tenant_id
 
+from app.services import owner_continuity
+
 router = APIRouter(prefix="/stell-ai", tags=["stell-ai"])
+router.include_router(owner_continuity.router)
 
 
 class KnowledgeSearchIn(BaseModel):
@@ -456,8 +459,12 @@ def owner_chat(
         "message": message, "session_id": data.session_id,
         "allow_tools": False, "requested_tools": [],
     })
+    owner = (str(principal.user_id), payload.get("tenant_id"))
+    if message.rsplit("\nKullanıcı: ",1)[-1].strip() == "/stell-prova" and not message.startswith("STUDIO_V1"):
+        import uuid
+        return {"reply": owner_continuity.drill(db), "session_id": data.session_id or uuid.uuid4().hex}
     try:
-        result = request_owner_chat(_get_request_token(request), payload)
+        result = request_owner_chat(_get_request_token(request), owner_continuity.resume(owner,payload))
     except HTTPException as exc:
         raise HTTPException(status_code=503, detail="Stell AI conversation engine unavailable") from exc
     if not isinstance(result, dict):
@@ -467,6 +474,10 @@ def owner_chat(
     session_id = result.get("session_id")
     if not reply or not isinstance(session_id, str) or not session_id.strip() or len(session_id) > 64:
         raise HTTPException(status_code=503, detail="Stell AI returned no verified conversation response")
+    if result.get("standby") is True:
+        result["session_id"] = data.session_id or session_id
+        return owner_continuity.standby(owner, payload, result)
+    owner_continuity.record(owner,session_id,message,reply)
     return {"reply": reply, "session_id": session_id}
 
 
