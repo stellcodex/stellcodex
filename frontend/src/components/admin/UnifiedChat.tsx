@@ -105,7 +105,7 @@ export function useConversation(shared?: VaultSession | null) {
     if (origin !== epoch.current) throw Error("Kasa değişti. İşlemi yeniden başlatın.");
     return requestConversationVault(access.current, body, vault);
   }
-  const [mode, select] = useState("auto"),
+  const [mode, select] = useState("stell"),
     [history, setHistory] = useState<Turn[]>([]),
     [draft, edit] = useState("");
   const [busy, wait] = useState(false),
@@ -143,7 +143,7 @@ export function useConversation(shared?: VaultSession | null) {
       reset();
       setDevice(undefined);
       sync(false);
-      select("auto");
+      select("stell");
       check(true);
       reloadSession((x) => x + 1);
     };
@@ -557,6 +557,7 @@ export function UnifiedChat({
               if (!confirm("Kaydedilmemiş sohbet kapatılsın mı?")) return;
             }
             c.reset();
+            c.select("stell");
             setAgent(undefined);
           }}
         >
