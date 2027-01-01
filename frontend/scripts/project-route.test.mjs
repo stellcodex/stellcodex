@@ -132,7 +132,7 @@ test("owner route: deny, persist request and handoff, reject stale writes and ou
     (
       await relay(
         "https://www.stellcodex.com",
-        "unrelated=x; stellcodex_session=synthetic; other=y",
+        "unrelated=x; stellcodex_session=old; stellcodex_session=synthetic; other=y",
       )
     ).status,
     200,

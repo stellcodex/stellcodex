@@ -111,7 +111,16 @@ export default function ProjectProgress() {
             : r.status === 422
               ? "Puan artırmak veya işi bitirmek için engeli kaldırıp GitHub kanıtı ekleyin. Günleri küçükten büyüğe girin. Gizli bilgi veya e-posta yazmayın."
               : r.status === 403
-                ? "Sahip oturumunuzu doğrulayın."
+                ? (
+                    {
+                      session: "Oturum bulunamadı. Tekrar giriş yapın.",
+                      owner:
+                        "Yönetici oturumu doğrulanamadı. Tekrar giriş yapın.",
+                      origin: "Paneli www.stellcodex.com üzerinden açın.",
+                      aws: "AWS paneli sahip oturumunu doğrulayamadı.",
+                    } as Record<string, string>
+                  )[r.headers.get("X-Panel-Stage") || ""] ||
+                  "Panel erişimi reddedildi."
                 : r.status === 503
                   ? "Proje kayıt servisi şu anda kullanılamıyor. Değişiklik yaptıysanız yeniden göndermeden önce sayfayı yenileyip son kaydı kontrol edin."
                   : "Proje kaydına erişilemedi. Bağlantıyı kontrol edip yeniden deneyin.",
