@@ -90,4 +90,49 @@ test("owner route: deny, persist request and handoff, reject stale writes and ou
   assert.ok(board.handoff_board.some((x) => x.agent_identity === "C06"));
   delete process.env.STELL_PROGRESS_SERVICE_TOKEN;
   assert.equal((await send(read)).status, 503);
+  delete process.env.STELL_PROGRESS_API_ORIGIN;
+  transport.mock.mockImplementation(async (url, opts) => {
+    assert.equal(url, "https://13.62.18.174/stell-owner/progress");
+    assert.equal(opts.redirect, "error");
+    assert.deepEqual(opts.headers, {
+      Origin: "https://www.stellcodex.com",
+      Cookie: "stellcodex_session=synthetic",
+      "Content-Type": "application/json",
+    });
+    return Response.json(state);
+  });
+  const relay = (origin, cookie) =>
+    POST(
+      new Request("https://www.stellcodex.com/owner-connections/progress", {
+        method: "POST",
+        headers: { "test-owner": "owner", origin, cookie },
+        body: JSON.stringify(read),
+      }),
+    );
+  assert.equal(
+    (await relay("https://foreign.invalid", "stellcodex_session=synthetic"))
+      .status,
+    403,
+  );
+  assert.equal(
+    (await relay("https://www.stellcodex.com", "unrelated=x")).status,
+    403,
+  );
+  assert.equal(
+    (
+      await relay(
+        "https://www.stellcodex.com",
+        "unrelated=x; stellcodex_session=synthetic; other=y",
+      )
+    ).status,
+    200,
+  );
+  transport.mock.mockImplementation(
+    async () => new Response(null, { status: 409 }),
+  );
+  assert.equal(
+    (await relay("https://www.stellcodex.com", "stellcodex_session=synthetic"))
+      .status,
+    409,
+  );
 });

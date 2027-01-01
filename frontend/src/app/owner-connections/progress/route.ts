@@ -49,6 +49,49 @@ async function storage(owner: string, operation: object) {
   };
 }
 
+// During the web migration, only the production site may relay to the
+// owner-checked AWS route. Never forward arbitrary headers or redirects.
+async function relay(req: Request, input: string) {
+  const origin = new URL(req.url).origin;
+  if (
+    !["https://www.stellcodex.com", "https://stellcodex.com"].includes(
+      origin,
+    ) ||
+    req.headers.get("origin") !== origin
+  )
+    return failure(403);
+  const cookies = (req.headers.get("cookie") || "")
+    .split(";")
+    .map((c) => c.trim())
+    .filter((c) => c.startsWith("stellcodex_session="));
+  if (cookies.length !== 1) return failure(403);
+  const res = await fetch("https://13.62.18.174/stell-owner/progress", {
+    method: "POST",
+    redirect: "error",
+    cache: "no-store",
+    signal: AbortSignal.timeout(26000),
+    headers: {
+      "Content-Type": "application/json",
+      Origin: origin,
+      Cookie: cookies[0],
+    },
+    body: input,
+  });
+  if (!res.ok)
+    return failure(
+      [400, 403, 409, 413, 422, 429].includes(res.status) ? res.status : 503,
+    );
+  const data = await res.json();
+  if (
+    typeof data.revision !== "string" ||
+    !/^([a-f0-9]{32})?$/.test(data.revision)
+  )
+    return failure(503);
+  return Response.json(
+    { board: schema.parse(data.board), revision: data.revision },
+    { headers },
+  );
+}
 export async function POST(req: Request) {
   try {
     const owner = await studioOwner(req);
@@ -68,6 +111,11 @@ export async function POST(req: Request) {
       !(data?.read === true && Object.keys(data).length === 1)
     )
       return failure(422);
+    if (
+      !process.env.STELL_PROGRESS_API_ORIGIN &&
+      !process.env.STELL_PROGRESS_SERVICE_TOKEN
+    )
+      return await relay(req, input);
     const current = await storage(key, { read: true });
     if (!current) return failure(409);
     if (!parsed.success) return Response.json(current, { headers });
