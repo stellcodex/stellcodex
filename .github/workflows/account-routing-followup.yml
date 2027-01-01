@@ -36,5 +36,7 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run typecheck
+      - name: Chromium profile cleanup regression
+        run: node --test scripts/test-account-refresh-cleanup.cjs
       - name: Real Chromium account routing behavior
         run: node scripts/test-account-refresh-browser.cjs
