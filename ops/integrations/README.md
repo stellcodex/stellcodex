@@ -27,7 +27,7 @@ Bu dizin üretim sunucusuna, kasaya ve kalıcı veritabanına bağlanmadan kulla
 
 ## İşletim ve sürüm denetimi
 
-7. **Uptime Kuma** • npm run monitor planı gösterir. Docker bulunan bilgisayarda isteğe bağlı olarak docker compose -f kuma.compose.yaml up -d komutuyla yalnız yerel arayüzü başlatın. 127.0.0.1:3001 üzerinde ilk hesabı oluşturduktan sonra python monitors.py --apply eksik kontrolleri ekler. Aynı isimli kontroller korunur. Hedefleri ve TLS sertifikasını doğrulayıp planlanan trafiği kabul etmeden kontrolleri etkinleştirmeyin. Kimlik denetimi 401 bekler, model yanıtını ölçmez.
+7. **Uptime Kuma** • npm run monitor planı gösterir. Docker bulunan bilgisayarda isteğe bağlı olarak docker compose -f kuma.compose.yaml up -d komutuyla yalnız yerel arayüzü başlatın. 127.0.0.1:3001 üzerinde ilk hesabı oluşturduktan sonra python monitors.py --apply --enable eksik kontrolleri ekler ve devreye alır. Aynı isimli kontroller korunur. Hedefleri ve TLS sertifikasını doğrulayıp planlanan trafiği kabul etmeden kontrolleri etkinleştirmeyin. Kimlik denetimi 401 bekler, model yanıtını ölçmez.
 
 8. **Playwright** • npm test yerel montaj sayfasını ve verilerini Chromium içinde açar. 1.000, 5.000, 10.000 parça, boyutlar ve katmanlar kontrol edilir. Bu test canlı yükleme veya STEP dönüşümü yapmaz.
 
