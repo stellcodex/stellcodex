@@ -14,7 +14,8 @@ import ManagementPanel from "./ManagementPanel";
 import Connections from "./Connections";
 import type { VaultSession } from "./ConnectionVault";
 const Studio = dynamic(() => import("./Studio"), { ssr: false });
-const sections = ["Ana sayfa","Stell AI","StellSosyal","CAD ve onaylar","Stell Studio","StellShell","API ve bağlantılar","Hesaplar ve maliyet","Kullanıcılar ve erişim","Raporlar ve geçmiş"] as const;
+const ProjectProgress = dynamic(()=>import("./ProjectProgress"),{ssr:false});
+const sections = ["Ana sayfa","Stell AI","StellSosyal","CAD ve onaylar","Stell Studio","StellShell","API ve bağlantılar","Hesaplar ve maliyet","Kullanıcılar ve erişim","Raporlar ve geçmiş","Proje Tamamlanma Süreci"] as const;
 type Section = typeof sections[number];
 type Data = {
   health?: Awaited<ReturnType<typeof getAdminHealth>>;
@@ -134,6 +135,8 @@ export function OwnerControlPanel({ ownerLabel,ownerId }: { ownerLabel: string;o
         <button aria-label="Menüyü aç" aria-expanded={drawer} className={button+(collapsed?"":" lg:hidden")} onClick={()=>matchMedia("(min-width: 1024px)").matches?collapse(false):openDrawer(true)}>☰</button>
         <div className="flex-1"><h1 className="text-2xl font-bold">{active==="Ana sayfa"?"Yönetim Masası":active}</h1><p className="mt-1 text-sm text-slate-600">{checked?"Son sorgu: "+checked:"Sistem verileri sorgulanıyor."}</p></div><button className={button} type="button" disabled={loading} onClick={()=>void refresh()}>{loading?"Yenileniyor…":"Verileri yenile"}</button></header>
       {failed.length>0 && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Bazı kaynaklar erişilemedi: {failed.join(", ")}. Eksik sonuçlar sıfır olarak gösterilmez.</p>}
+      {active==="Ana sayfa" && <button type="button" className={button} onClick={()=>navigate("Proje Tamamlanma Süreci")}>Proje Tamamlanma Süreci →</button>}
+      {active==="Proje Tamamlanma Süreci" && <ProjectProgress/>}
       <ManagementPanel visible={active==="Ana sayfa"||active==="Stell AI"} registered={chat.device?chat.accounts.length:undefined} available={chat.device?chat.accounts.filter(a=>a.policy.enabled).length:undefined} review={text=>{if(chat.draft&&!confirm("Mevcut sohbet taslağı yerine denetim görevi açılsın mı?"))return;chat.edit(text.trim());chat.kindOf("stellAgent");navigate("Stell AI");}}/>
       {active==="Ana sayfa" && <ServerResources refresh={checked}/>}
 
