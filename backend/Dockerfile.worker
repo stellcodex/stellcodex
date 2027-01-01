@@ -24,13 +24,13 @@ ENV BLENDER_VERSION=4.5.6
 ENV BLENDER_URL=https://ftp.nluug.nl/pub/graphics/blender/release/Blender4.5/blender-4.5.6-linux-x64.tar.xz
 ENV BLENDER_SHA256_URL=https://ftp.nluug.nl/pub/graphics/blender/release/Blender4.5/blender-4.5.6.sha256
 RUN mkdir -p /opt/blender/4.5.6 \
-  && curl -L "$BLENDER_URL" -o /tmp/blender.tar.xz \
-  && curl -L "$BLENDER_SHA256_URL" -o /tmp/blender.sha256 \
-  && (grep "blender-4.5.6-linux-x64.tar.xz" /tmp/blender.sha256 | sha256sum -c -) \
-  && tar -xf /tmp/blender.tar.xz -C /opt/blender/4.5.6 --strip-components=1 \
+  && curl -fL "$BLENDER_URL" -o /tmp/blender-4.5.6-linux-x64.tar.xz \
+  && curl -fL "$BLENDER_SHA256_URL" -o /tmp/blender.sha256 \
+  && (cd /tmp && grep -F "blender-4.5.6-linux-x64.tar.xz" blender.sha256 | sha256sum -c -) \
+  && tar -xf /tmp/blender-4.5.6-linux-x64.tar.xz -C /opt/blender/4.5.6 --strip-components=1 \
   && ln -sf /opt/blender/4.5.6/blender /usr/local/bin/blender \
   && blender --version \
-  && rm -f /tmp/blender.tar.xz /tmp/blender.sha256
+  && rm -f /tmp/blender-4.5.6-linux-x64.tar.xz /tmp/blender.sha256
 
 ENV FREECAD_VERSION=1.0.2
 ENV FREECAD_URL=https://github.com/FreeCAD/FreeCAD/releases/download/1.0.2/FreeCAD_1.0.2-conda-Linux-x86_64-py311.AppImage
