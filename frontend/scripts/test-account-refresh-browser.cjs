@@ -8,6 +8,7 @@ const path = require("node:path");
 const http = require("node:http");
 const { spawn, spawnSync } = require("node:child_process");
 const esbuild = require("esbuild");
+const { removeBrowserFixture } = require("./account-refresh-cleanup.cjs");
 
 const frontend = path.resolve(__dirname, "..");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "stell-account-browser-"));
@@ -145,7 +146,7 @@ async function main() {
       await Promise.race([new Promise((resolve) => child.once("exit", resolve)), sleep(1200)]);
     }
     if (server) await new Promise((resolve) => server.close(resolve));
-    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
+    await removeBrowserFixture(tmp);
   }
 }
 main().catch((e) => { console.error(e); process.exitCode = 1; });
