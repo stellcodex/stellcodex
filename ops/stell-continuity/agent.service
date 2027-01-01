@@ -1,0 +1,18 @@
+[Unit]
+Description=Stell owner chat secondary worker
+After=network-online.target stell-standby-model.service
+Requires=stell-standby-model.service
+[Service]
+DynamicUser=yes
+LoadCredential=signing:/opt/stell-standby/agent.key
+ExecStart=/usr/bin/python3 -B /opt/stell-standby/agent.py
+Restart=on-failure
+RestartSec=10
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+NoNewPrivileges=true
+MemoryMax=128M
+CPUQuota=10%
+[Install]
+WantedBy=multi-user.target
