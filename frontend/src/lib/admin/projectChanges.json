@@ -1,0 +1,51 @@
+[
+  {
+    "version": "#214",
+    "date": "2027-01-01",
+    "type": "Düzeltme",
+    "plain_summary": "Belge alıntıları sohbetle sınırlandı. Montaj katmanları parça yüksekliğine göre hesaplanıyor.",
+    "commit_ref": "a85b3f9c721b5ff0647608a2638f15631a5b91f4"
+  },
+  {
+    "version": "#212",
+    "date": "2027-01-01",
+    "type": "Yenilik",
+    "plain_summary": "Sohbette yerel belgeleri arayıp seçtiğiniz bölümü taslağa ekleyebilirsiniz.",
+    "commit_ref": "3fdec39f4efd24897f797dd2d0f24ef495a5eae8"
+  },
+  {
+    "version": "#210",
+    "date": "2027-01-01",
+    "type": "Yenilik",
+    "plain_summary": "STEP montaj örnekleri webde önizlenebiliyor. Sohbet sürekliliği geliştirildi.",
+    "commit_ref": "69e8df27e905a293c9eca7b4fb89cd7083add6aa"
+  },
+  {
+    "version": "#211",
+    "date": "2027-01-01",
+    "type": "Performans",
+    "plain_summary": "CAD parça seçimi için hızlandırma ve yerel denetim araçları eklendi.",
+    "commit_ref": "98f09efb203bb0b158af8fd0800d9067a57d38fe"
+  },
+  {
+    "version": "#209",
+    "date": "2026-12-31",
+    "type": "Yenilik",
+    "plain_summary": "Yeni sahip sohbetlerinde AWS modeli varsayılan oldu.",
+    "commit_ref": "e189f522a06f48b56338a9accf7924018c9d5256"
+  },
+  {
+    "version": "#208",
+    "date": "2026-12-29",
+    "type": "Yenilik",
+    "plain_summary": "Yönetim paneline yardım ve isteğe bağlı WhatsApp kanalları eklendi.",
+    "commit_ref": "d2d23242fdb387cc520e251a3c96f7086e14337e"
+  },
+  {
+    "version": "#207",
+    "date": "2026-12-28",
+    "type": "Belge",
+    "plain_summary": "Proje belgeleri güncellendi.",
+    "commit_ref": "e04f6a7673eea1ff986ca9ea550e55bf08380a33"
+  }
+]
