@@ -73,19 +73,19 @@ export function DocumentSearch({disabled,insert}:{disabled:boolean;insert:(text:
     const best=parts.map((s,i)=>{
       const words=terms(s);
       const count=Array.from(q).filter(t=>words.has(t)).length;
-      return {i,score:count/Math.sqrt(1+words.size)};
-    }).filter(x=>x.score>0).sort((a,b)=>b.score-a.score).slice(0,3);
+      return {i,count,size:words.size};
+    }).filter(x=>x.count>0).sort((a,b)=>b.count-a.count || a.size-b.size || a.i-b.i).slice(0,3);
     show(best.map(x=>x.i));
     setNotice(best.length?best.length+" ilgili bölüm":"Eşleşme yok. Daha kısa bir terim deneyin.");
   }
   return <details className="my-3 rounded-xl border p-3 text-sm">
     <summary className="cursor-pointer font-semibold">Belgede ara</summary>
-    <p className="my-2">Belge bu sekmede aranır. Taslağa eklediğiniz alıntı, Gönder dediğinizde sohbetle paylaşılır. Gizli bilgi eklemeyin.</p>
+    <p className="my-2">Belge bu sekmede aranır. Taslağa eklediğiniz alıntı, Gönder dediğinizde sohbetle paylaşılır. Belgeyi kaldırmak taslaktaki alıntıyı silmez. Gizli bilgi eklemeyin.</p>
     <input type="file" aria-label="Yerel belge" accept=".docx,.txt,.md" disabled={disabled} onChange={e=>{
       const f=e.target.files?.[0];e.target.value="";if(f)void load(f);
     }}/>
     <button type="button" className="p-2 underline" onClick={clear}>Belgeyi kaldır</button>
-    {parts.length>0&&<div className="flex gap-2"><input className="min-w-0 flex-1 rounded border p-2" placeholder="Örn. P120 tolerans" aria-label="Belge araması" maxLength={180} value={query} onChange={e=>{setQuery(e.target.value);show([]);}} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();search();}}}/>
+    {parts.length>0&&<div className="flex gap-2"><input className="min-w-0 flex-1 rounded border p-2" placeholder="Örn. P120 tolerans" aria-label="Belge araması" maxLength={180} value={query} onChange={e=>{setQuery(e.target.value);show([]);setNotice("");}} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();search();}}}/>
       <button type="button" disabled={!query.trim()} onClick={search}>Ara</button></div>}
     <p role="status">{notice}</p>
     {hits.map(i=><div key={i} className="my-2 break-words rounded bg-slate-50 p-2 text-slate-900">
