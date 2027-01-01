@@ -92,6 +92,8 @@ if(full) (async()=>{
   assert.equal(authorizedManagementJob(slotOf(),"wrong"),false);
   assert.equal(authorizedManagementCron(new Request("https://stellcodex.com")),false);
   console.log("Stell management: evidence rules, stale reports, recovery, fixed public probes and unsigned job rejection passed");
+  // Isolate SDK, clock and authentication fixtures from the agent tests.
+  require("node:child_process").execFileSync(process.execPath,[path.join(__dirname,"test-stell-management.cjs")],{stdio:"inherit",timeout:60000});
   const {executeAgentTool,capabilities,assertNoVaultSecrets}=require("../src/server/stellAgent.ts");
   const {routeChat,rank}=require("../src/server/usageRouting.ts");
   const store={integrations:{github:{token:"fake-github-test",status:{label:"test",at:1}}},profiles:[{id:profile,label:"test",keys:{openai:"fake-openai-test",gemini:"fake-gemini-test",qwen:"fake-qwen-test"},social:{drive:{label:"test",token:"fake-drive-test",expires:Date.now()+3600000}}}]};
