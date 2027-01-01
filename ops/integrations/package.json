@@ -1,0 +1,21 @@
+{
+  "name": "stell-local-integrations",
+  "version": "1.0.0",
+  "dependencies": {
+    "@electric-sql/pglite": "0.6.4",
+    "@electric-sql/pglite-pgvector": "0.2.0",
+    "@gltf-transform/core": "4.5.1",
+    "@gltf-transform/functions": "4.5.1",
+    "@playwright/test": "1.66.1",
+    "gltf-validator": "2.0.0-dev.3.10"
+  },
+  "private": true,
+  "scripts": {
+    "test": "playwright test --config playwright.config.mjs",
+    "cad": "node cad.mjs",
+    "ask": "python ask.py",
+    "monitor": "python monitors.py",
+    "release": "python release.py",
+    "eval": "node evaluate.mjs"
+  }
+}

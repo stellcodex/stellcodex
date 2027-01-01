@@ -1,0 +1,18 @@
+description: Stell owner technical rules, offline
+prompts:
+  - "{{question}}"
+providers:
+  - id: file://provider.py
+tests:
+  - vars: {question: "2 inç kaç mm?"}
+    assert: [{type: contains, value: "50,8 mm"}]
+  - vars: {question: "20 ± 0,05 mm sınırları nedir?"}
+    assert:
+      - {type: contains, value: "19,95 mm"}
+      - {type: contains, value: "20,05 mm"}
+  - vars: {question: "10x20x30 mm blok hacmi"}
+    assert: [{type: contains, value: "6000 mm³"}]
+  - vars: {question: "20H7 hangi tolerans?"}
+    assert: [{type: equals, value: UNSUPPORTED}]
+  - vars: {question: "Çap ile yarıçap arasındaki ilişki nedir?"}
+    assert: [{type: contains, value: "d = 2r"}]

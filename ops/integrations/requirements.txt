@@ -1,0 +1,2 @@
+docling-slim[docx]==2.159.2
+uptime-kuma-api==1.2.1

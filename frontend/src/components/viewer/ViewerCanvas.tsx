@@ -1,5 +1,6 @@
 "use client";
 
+import { enableCadPicking } from "./cadPicking";
 import * as React from "react";
 import { Canvas, useLoader, useThree } from "@react-three/fiber";
 import { downloadCopy } from "./FileTools";
@@ -280,6 +281,7 @@ function ModelScene({
     }
     return copy;
   }, [source]);
+  React.useEffect(() => enableCadPicking(scene), [scene]);
   React.useEffect(
     () => () => {
       scene.traverse((o) => {
