@@ -105,6 +105,9 @@ export default function LocalDesk() {
             Üyelik gerekmez. Seçtiğin dosya cihazında işlenir ve Diskim’e
             yüklenmez.
           </p>
+          <a className="mb-5 block font-semibold text-teal-800 underline" href="/montaj/index.html">
+            Örnek STEP montajlarını aç · 1.000–10.000 parça
+          </a>
           <button
             className="my-5 flex w-full flex-col items-center gap-4 rounded-2xl border-2 border-dashed border-blue-300 bg-white px-4 py-16 hover:bg-blue-50"
             onClick={() => input.current?.click()}

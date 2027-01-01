@@ -1,0 +1,10 @@
+services:
+  backend:
+    networks:
+      default: {}
+      edge:
+        ipv4_address: 172.29.250.2
+networks:
+  edge:
+    external: true
+    name: stell-backend-edge

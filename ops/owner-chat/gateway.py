@@ -79,11 +79,17 @@ class Conversations:
             while history and sum(len(m["content"]) for m in history) + len(message) > 8000:
                 history = history[2:]
             messages = [{"role": "system", "content": SYSTEM}] + history + [{"role": "user", "content": message.strip()}]
-            result = request_json(MODEL_URL, body={"model": MODEL, "messages": messages, "stream": False,
-                "options": {"num_ctx": 4096, "num_predict": 256, "temperature": 0.2, "num_thread": 2}}, timeout=40)
-            reply = result.get("message", {}).get("content")
-            if result.get("done") is not True or not isinstance(reply, str) or not reply.strip():
-                raise RuntimeError("model response incomplete")
+            from stell_technical import technical
+            from stell_rules import exact_reply
+
+            previous = history[-1]["content"] if history else ""
+            reply = technical(message) or exact_reply(message, previous)
+            if not reply:
+                result = request_json(MODEL_URL, body={"model": MODEL, "messages": messages, "stream": False,
+                    "options": {"num_ctx": 4096, "num_predict": 256, "temperature": 0.2, "num_thread": 2}}, timeout=40)
+                reply = result.get("message", {}).get("content")
+                if result.get("done") is not True or not isinstance(reply, str) or not reply.strip():
+                    raise RuntimeError("model response incomplete")
             self.sessions[(user, sid)] = (now, (history + [messages[-1], {"role": "assistant", "content": reply}])[-8:])
             if len(self.sessions) > 32:
                 del self.sessions[min(self.sessions, key=lambda k: self.sessions[k][0])]

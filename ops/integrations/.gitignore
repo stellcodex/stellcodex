@@ -1,0 +1,8 @@
+node_modules/
+*.log
+*.db
+reports/
+__pycache__/
+.env*
+test-results/
+playwright-report/
