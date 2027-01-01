@@ -87,3 +87,13 @@ test("zero scope and excess points cannot inflate completion", () => {
     RangeError,
   );
 });
+test("scope example 74 of 100 plus 20 with independent PERT", () => {
+ const start=phase({baseline_sp:100,added_sp:0,done_sp:74})
+ const extra=phase({baseline_sp:0,added_sp:20,done_sp:0,pert:{o:4,m:7,p:12}})
+ const r=calculate([start,extra],2,today)
+ assert.equal(r.baselinePct,74)
+ assert.equal(r.dynamicPct.toFixed(1),"61.7")
+ assert.equal((r.dynamicPct-74).toFixed(1),"-12.3")
+ assert.equal(r.expectedDays,4+44/6)
+ assert.deepEqual([r.p50,r.p84,r.p95],["2027-02-11","2027-02-12","2027-02-14"])
+})

@@ -5,7 +5,7 @@ const clean = z
   .max(600)
   .refine(
     (v) =>
-      !/(?:bearer\s|password|parola|şifre|token|api.?key)\s*[:= ]\s*\S+|[\w.+-]+@[\w.-]+\.\w+|:\/\/[^/ ]+@|gh[pous]_|sk-[\w-]{12}/i.test(
+      !/(?:bearer|password|parola|şifre|token|api.?key)\s*[:= ]\s*\S+|[\w.+-]+@[\w.-]+\.\w+|:\/\/[^/ ]+@|gh[pous]_|github_pat_|AKIA[A-Z0-9]{16}|BEGIN [A-Z ]*PRIVATE KEY|ssh-(rsa|ed25519)|\b(?:\d{1,3}\.){3}\d{1,3}\b|\b(?:\d[ -]?){13,19}\b|\.env\b|sk-[\w-]{12}/i.test(
         v,
       ),
   );

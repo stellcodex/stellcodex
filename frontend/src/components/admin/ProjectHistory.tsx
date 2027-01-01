@@ -82,10 +82,7 @@ function Progress({ history, days }: Props) {
         role="img"
         aria-labelledby={id}
       >
-        <title id={id}>
-          Kapsam ve tamamlanan iş sayısı. {info} Gerçek değerler aşağıdaki
-          tabloda.
-        </title>
+        <title id={id}>{["Kapsam ve tamamlanan iş sayısı.", info, "Gerçek değerler aşağıdaki tabloda."].join(" ")}</title>
         {Array.from(new Set([0, Math.round(max / 2), max])).map((n) => (
           <g key={n}>
             <line x1={54} x2={506} y1={y(n)} y2={y(n)} stroke="#e2e8f0" />
@@ -132,9 +129,7 @@ function Progress({ history, days }: Props) {
         )}
         {rows.map((r, i) => (
           <g key={i}>
-            <title>
-              {label(r.date)} · {r.done} / {r.scope}
-            </title>
+            <title>{label(r.date)+" · "+r.done+" / "+r.scope}</title>
             <rect
               x={x(r.t) - 4}
               y={y(r.scope) - 4}

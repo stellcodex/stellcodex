@@ -142,10 +142,10 @@ async function main() {
     cdp?.close();
     if (child && child.exitCode === null) {
       child.kill("SIGTERM");
-      await Promise.race([new Promise((resolve) => child.once("exit", resolve)), sleep(1200)]);
+      await Promise.race([new Promise((resolve) => child.once("exit", resolve)), sleep(4000)]);
     }
     if (server) await new Promise((resolve) => server.close(resolve));
-    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 });
   }
 }
 main().catch((e) => { console.error(e); process.exitCode = 1; });
