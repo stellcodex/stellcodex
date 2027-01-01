@@ -30,17 +30,18 @@ test("scope approval is unique and preserves baseline", () => {
     pert: { o: 1, m: 2, p: 3 },
   };
   b = apply(b, a);
-  assert.equal(calculate(b.phases, null).displayPct, 30);
+  assert.equal(calculate(b.phases, null).displayPct, 500 / 22);
   assert.throws(() => apply(b, a));
   b = apply(b, {
     kind: "note",
     id: b.phases.at(-1).id,
     action: "Tamamladım",
+    evidence: "https://github.com/stellcodex/stellcodex/pull/214",
     what_i_did: "A",
     stopped_at: "B",
     next_step: "C",
   });
-  assert.equal(calculate(b.phases, null).baselinePct, 60);
+  assert.equal(calculate(b.phases, null).baselinePct, 500 / 17);
   assert.equal(b.history.length, 3);
 });
 test("open blockers and sensitive labels are rejected", () => {
@@ -49,6 +50,7 @@ test("open blockers and sensitive labels are rejected", () => {
       kind: "note",
       id: "backup",
       action: "Tamamladım",
+      evidence: "https://github.com/stellcodex/stellcodex/pull/214",
       what_i_did: "A",
       stopped_at: "B",
       next_step: "C",
@@ -61,5 +63,41 @@ test("open blockers and sensitive labels are rejected", () => {
       action: { kind: "speed", velocity: 1 },
     }).success,
     false,
+  );
+});
+test("15 areas with separate CAD and backup checks, only documented results score", () => {
+  const b = initial();
+  assert.equal(new Set(b.phases.map((p) => p.id)).size, 17);
+  assert.deepEqual(
+    b.phases.filter((p) => p.done_sp).map((p) => p.id),
+    ["chat", "cad", "objects", "documents", "copy"],
+  );
+  const m = calculate(b.phases, null);
+  assert.equal(m.p95, null);
+  assert.equal(m.velocityDays, null);
+  assert.deepEqual(b.history, [
+    { date: b.baseline_date, scope: m.scope, done: m.done },
+  ]);
+  assert.throws(() =>
+    apply(b, {
+      kind: "phase",
+      id: "aws",
+      done: 1,
+      owner: "Codex",
+      tier: "Gümüş",
+      blocked: false,
+      pert: null,
+      evidence: "",
+    }),
+  );
+  assert.throws(() =>
+    apply(b, {
+      kind: "note",
+      id: "aws",
+      action: "Tamamladım",
+      what_i_did: "A",
+      stopped_at: "B",
+      next_step: "C",
+    }),
   );
 });

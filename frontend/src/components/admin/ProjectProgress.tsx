@@ -109,10 +109,12 @@ export default function ProjectProgress() {
           r.status === 409
             ? "Başka bir sekme kaydetti. Yenileyip tekrar deneyin."
             : r.status === 422
-              ? "Alanları kontrol edin. Engel açıkken işi bitiremezsiniz. Günleri küçükten büyüğe girin. Gizli bilgi veya e-posta yazmayın."
+              ? "Puan artırmak veya işi bitirmek için engeli kaldırıp GitHub kanıtı ekleyin. Günleri küçükten büyüğe girin. Gizli bilgi veya e-posta yazmayın."
               : r.status === 403
                 ? "Sahip oturumunuzu doğrulayın."
-                : "İşlem başarısız. Kayıt doğrulanamadı.",
+                : r.status === 503
+                  ? "Proje kayıt servisi şu anda kullanılamıyor. Değişiklik yaptıysanız yeniden göndermeden önce sayfayı yenileyip son kaydı kontrol edin."
+                  : "Proje kaydına erişilemedi. Bağlantıyı kontrol edip yeniden deneyin.",
         );
         return false;
       }
@@ -231,7 +233,7 @@ export default function ProjectProgress() {
 `}</style>
       <div className="grid gap-3 xl:grid-cols-[1fr_2fr]">
         <div className="rounded-2xl bg-slate-900 p-5 text-white">
-          <p>İzlenen işlerin tamamlanma oranı</p>
+          <p>Stell AI · Kanıtlanan kontrol puanları</p>
           <div className="my-4 flex flex-wrap items-center gap-4">
             <div
               style={{
@@ -282,8 +284,10 @@ export default function ProjectProgress() {
         </div>
       </div>
       <p>
-        Başlangıç {b.baseline_date} · İlk beş doğrulama adımı birer puan. Bu
-        oran yalnızca aşağıdaki işleri kapsar. Son kayıt{" "}
+        Başlangıç {b.baseline_date} · 15 alanda her temel kontrol bir puan. Ek
+        işler onaylanan puanlarıyla hesaba katılır. Bu oran kontrol listesini
+        gösterir. Toplam emek ve üretime hazır olma düzeyi ayrıca
+        değerlendirilir. Son kayıt{" "}
         {new Date(b.last_updated).toLocaleString("tr-TR")}
       </p>
       <div className={card}>
@@ -340,29 +344,22 @@ export default function ProjectProgress() {
               <h2>Ortak konuşma ve devir teslim</h2>
               {picker("id", false)}
               <div className="flex flex-wrap gap-2">
-                {["Devraldım", "Tamamladım"].map((action, i) => (
-                  <button
-                    type="button"
-                    key={action}
-                    disabled={!!i && current.blocker_open}
-                    onClick={() =>
-                      send({
-                        kind: "note",
-                        id: current.id,
-                        action,
-                        what_i_did: current.name + " · " + action,
-                        stopped_at: i
-                          ? "İş tamamlandı"
-                          : latest?.stopped_at || current.business_summary,
-                        next_step: i
-                          ? "Sonucu gözden geçir"
-                          : latest?.next_step || current.business_summary,
-                      })
-                    }
-                  >
-                    {i ? "✓ Tamamlandı işaretle" : "İşi devral"}
-                  </button>
-                ))}
+                <button
+                  type="button"
+                  onClick={() =>
+                    send({
+                      kind: "note",
+                      id: current.id,
+                      action: "Devraldım",
+                      what_i_did: current.name + " · Devraldım",
+                      stopped_at:
+                        latest?.stopped_at || current.business_summary,
+                      next_step: latest?.next_step || current.business_summary,
+                    })
+                  }
+                >
+                  İşi devral
+                </button>{" "}
               </div>
               {select("Durum", "action", [
                 "Devrediyorum",
@@ -372,6 +369,13 @@ export default function ProjectProgress() {
                 "Tamamladım",
               ])}
               {field("Ne yaptım?", "what_i_did")}
+              {field(
+                "GitHub kanıtı (tamamlarken zorunlu)",
+                "evidence",
+                "",
+                false,
+                "url",
+              )}
               {field("Nerede kaldım?", "stopped_at")}
               {field("Sonraki adım", "next_step")}
               <button className="primary">Not bırak / devret</button>
@@ -723,7 +727,7 @@ export default function ProjectProgress() {
                       </label>
                       {estimates(p.pert)}
                       {field(
-                        "GitHub kanıt bağlantısı",
+                        "GitHub kanıtı (puan artırırken zorunlu)",
                         "evidence",
                         "",
                         false,
@@ -781,8 +785,8 @@ export default function ProjectProgress() {
                   className="space-y-2 rounded-xl bg-blue-50 p-3"
                 >
                   <b>
-                    {pct(m.dynamicPct)} → {pct(preview.dynamicPct)} (
-                    {fmt(preview.dynamicPct - m.dynamicPct)} puan)
+                    {pct(m.displayPct)} → {pct(preview.displayPct)} (
+                    {fmt(preview.displayPct - m.displayPct)} puan)
                   </b>
                   {simPert &&
                     simPert.o !== null &&

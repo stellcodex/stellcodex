@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 
+from app.api.v1.routes.project_progress import router as project_progress_router
 from app.api.v1.routes.auth import router as auth_router
 from app.api.v1.routes.users import router as users_router
 from app.api.v1.routes.bootstrap import router as bootstrap_router
@@ -26,6 +27,7 @@ from app.api.v1.routes.internal_runtime import router as internal_runtime_router
 from app.api.v1.routes.ai import router as ai_router
 
 api_router = APIRouter()
+api_router.include_router(project_progress_router)
 api_router.include_router(health_router, tags=["health"])
 api_router.include_router(formats_router, tags=["formats"])
 api_router.include_router(auth_router, tags=["auth"])

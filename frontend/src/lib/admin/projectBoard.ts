@@ -47,8 +47,21 @@ const states = z.enum([
   "Tamamlandı",
   "Ertelendi",
 ]);
+const evidence = clean.refine(
+  (v) =>
+    !v ||
+    /^https:\/\/github\.com\/stellcodex\/stellcodex\/(pull|commit|actions\/runs)\/[a-f0-9]+$/.test(
+      v,
+    ),
+);
 export const command = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("note"), id: req, action: actions, ...note }),
+  z.object({
+    kind: z.literal("note"),
+    id: req,
+    action: actions,
+    evidence: evidence.optional(),
+    ...note,
+  }),
   z.object({ kind: z.literal("request"), ...request }),
   z.object({ kind: z.literal("assign"), id: req, status: states }),
   z.object({ kind: z.literal("idea"), ...idea }),
@@ -75,13 +88,7 @@ export const command = z.discriminatedUnion("kind", [
     blocked: z.boolean(),
     pert: pert.nullable(),
     tier: z.enum(["Bronz", "Gümüş", "Altın"]),
-    evidence: clean.refine(
-      (v) =>
-        !v ||
-        /^https:\/\/github\.com\/stellcodex\/stellcodex\/(pull|commit|actions\/runs)\/[a-f0-9]+$/.test(
-          v,
-        ),
-    ),
+    evidence,
   }),
 ]);
 export const envelope = z.object({
@@ -157,50 +164,163 @@ export const schema = z.object({
 export type Board = z.infer<typeof schema>;
 const date = "2027-01-01";
 export function initial(): Board {
-  const phases = [
-    [
-      "cad",
-      "Montaj görüntüleyicisi",
-      "Canlı sürümde beş dosya yayınla eşleşti.",
-    ],
-    [
-      "copy",
-      "Yerel veritabanı kopyası",
-      "919 kayıt ve 34 tablo geri yüklendi.",
-    ],
-    ["objects", "CAD dosya kontrolü", "150 dosyanın boyutu doğrulandı."],
-    [
-      "backup",
-      "AWS kalıcı kurtarma kopyası",
-      "Geçici prova geçti. Kalıcı kopyanın geri yüklenmesi bekleniyor.",
-    ],
-    [
-      "merge",
-      "Veri birleştirme",
-      "Hedef ve farklı dosya kimlikleri doğrulanmalı.",
-    ],
-  ].map(([id, name, business_summary], i) => ({
+  // Each acceptance check counts once. A merged feature proves its delivery only.
+  const checks: {
+    id: string;
+    name: string;
+    summary: string;
+    verified?: boolean;
+    blocked?: boolean;
+    pr?: number;
+  }[] = [
+    {
+      id: "aws",
+      name: "AWS ana sunucu · web yayını",
+      summary:
+        "Ana sayfa, sahip oturumu ve kalıcı kayıt AWS üzerinde birlikte doğrulanmalı.",
+    },
+    {
+      id: "render",
+      name: "Render yedek sistemi · devralma",
+      summary:
+        "214-Yayin-Veri.md kaydında hedef veritabanı belirsiz. Yedek servisin doğru veriye bağlandığını doğrula.",
+    },
+    {
+      id: "merge",
+      name: "Veritabanı · kayıpsız birleştirme",
+      summary:
+        "214-Cakisma.md uyarınca hedef, sahipler ve farklı dosya kimlikleri doğrulanmalı.",
+      blocked: true,
+    },
+    {
+      id: "vault",
+      name: "Kasa güvenliği · erişim yalıtımı",
+      summary:
+        "Geçişte yetkisiz erişimin engellendiği, kasa içeriği açılmadan doğrulanmalı.",
+    },
+    {
+      id: "chat",
+      name: "Stell AI sohbeti · varsayılan model",
+      summary:
+        "Yeni sahip sohbetleri için AWS modeli varsayılan olarak kodlandı.",
+      verified: true,
+      pr: 209,
+    },
+    {
+      id: "accuracy",
+      name: "Yapay zekâ cevap doğruluğu · değerlendirme",
+      summary: "Beklenen yanıtlarla karşılaştırmalı test sonuçları bekleniyor.",
+    },
+    {
+      id: "cad",
+      name: "CAD görüntüleme ve montaj · yayın",
+      summary:
+        "214-Yayin-Veri.md kaydında beş montaj dosyası canlı yayınla eşleşti.",
+      verified: true,
+      pr: 214,
+    },
+    {
+      id: "objects",
+      name: "CAD · dosya bütünlüğü",
+      summary:
+        "214-Yayin-Veri.md kaydında 150 dosyanın boyutu ve 300 nesnenin yerel içerik özeti doğrulandı.",
+      verified: true,
+    },
+    {
+      id: "documents",
+      name: "Belge arama · yerel arama ve alıntı",
+      summary:
+        "Yerel belgede arama ve seçili metni taslağa ekleme geliştirildi.",
+      verified: true,
+      pr: 212,
+    },
+    {
+      id: "copy",
+      name: "Otomatik yedekleme · yerel Neon kopyası",
+      summary:
+        "Stell-Neon-Local-Daily ile 34 tablo ve 919 kayıt geri yüklendi. Kaynak 214-Yayin-Veri.md.",
+      verified: true,
+    },
+    {
+      id: "backup",
+      name: "Otomatik yedekleme · AWS kalıcı kurtarma kopyası",
+      summary:
+        "214-Yayin-Veri.md geçici provayı doğruluyor. Kalıcı kopyanın geri yüklenmesi bekleniyor.",
+      blocked: true,
+    },
+    {
+      id: "recovery",
+      name: "Otomatik geri dönüş · kurtarma provası",
+      summary: "Arızadan sonra ana sisteme kayıpsız dönüş doğrulanmalı.",
+    },
+    {
+      id: "agents",
+      name: "Çoklu ajan yönetimi · görev devri",
+      summary:
+        "Yetkili iki ayrı oturum arasında kayıtlı görev devri sınanmalı.",
+    },
+    {
+      id: "panel",
+      name: "Yönetim paneli · kalıcı kayıt",
+      summary:
+        "#215 yayına alındı. Canlı okuma başarısız oldu. AWS üzerinde kayıt ve yenileme sınanmalı.",
+      blocked: true,
+      pr: 215,
+    },
+    {
+      id: "access",
+      name: "Kullanıcı ve yetki yönetimi · rol denetimi",
+      summary:
+        "Oturumsuz erişim 403 döndürdü. Sahip ve üye yetkileri de sınanmalı.",
+      pr: 215,
+    },
+    {
+      id: "cost",
+      name: "Maliyet ve kota yönetimi · limit kontrolü",
+      summary:
+        "Stell-Limitler.md kayıtları güncel kaynak sayaçlarıyla karşılaştırılmalı.",
+    },
+    {
+      id: "exit",
+      name: "Vercel bağımlılığının kaldırılması · bağımsız yayın",
+      summary:
+        "AWS yayını ve geri dönüş birlikte doğrulanana kadar mevcut yayın korunmalı.",
+      blocked: true,
+    },
+  ];
+  const phases = checks.map(({ id, name, summary, verified, blocked, pr }) => ({
     id,
     name,
-    business_summary,
+    business_summary: summary,
     baseline_sp: 1,
     added_sp: 0,
-    done_sp: i < 3 ? 1 : 0,
-    blocker_open: i >= 3,
-    status: i < 3 ? "Tamamlandı" : "Engelli",
-    tier: i < 3 ? "Gümüş" : "Bronz",
+    done_sp: verified ? 1 : 0,
+    blocker_open: !!blocked,
+    status: verified
+      ? "Tamamlandı"
+      : blocked
+        ? "Engelli"
+        : "Doğrulama bekliyor",
+    tier: verified ? "Gümüş" : "Bronz",
     pert: null,
     owner: "Codex",
     exception_expires_at: null,
-    evidence_links:
-      i === 0 ? ["https://github.com/stellcodex/stellcodex/pull/214"] : [],
+    evidence_links: pr
+      ? ["https://github.com/stellcodex/stellcodex/pull/" + pr]
+      : [],
   }));
   return schema.parse({
     phases,
     baseline_date: date,
     last_updated: date,
     velocity_sp_per_day: null,
-    history: [{ date, scope: 5, done: 3 }],
+    history: [
+      {
+        date,
+        scope: phases.length,
+        done: phases.filter((p) => p.done_sp).length,
+      },
+    ],
     scope_events: [],
     handoff_board: [
       {
@@ -361,7 +481,8 @@ export function change(
     const p = b.phases.find((x) => x.id === a.id)!;
     const total = p.baseline_sp + p.added_sp;
     if (a.kind === "phase") {
-      if (a.done > total) throw Error();
+      if (a.done > total || (a.done > p.done_sp && (!a.evidence || a.blocked)))
+        throw Error();
       Object.assign(p, {
         done_sp: a.done,
         owner: a.owner,
@@ -376,7 +497,9 @@ export function change(
       if (a.action !== "Devrediyorum") p.owner = actor;
       if (a.action === "Takıldım") p.blocker_open = true;
       if (a.action === "Tamamladım") {
-        if (p.blocker_open) throw Error();
+        if (p.blocker_open || !a.evidence) throw Error();
+        if (!p.evidence_links.includes(a.evidence))
+          p.evidence_links.push(a.evidence);
         p.done_sp = total;
       }
     }
