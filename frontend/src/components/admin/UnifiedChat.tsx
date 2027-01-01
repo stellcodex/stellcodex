@@ -4,6 +4,7 @@ import { services } from "@/lib/admin/connections";
 import { detectTask, tasks, type Entry } from "@/lib/admin/routing";
 import { sendOwnerStellMessage } from "@/lib/api/admin";
 import { Artifact, Checks } from "./ChatTools";
+import { DocumentSearch } from "./DocumentSearch";
 import { Voice } from "./AiWorkbench";
 import type { VaultSession } from "./ConnectionVault";
 import { conversationRoute, requestConversationVault } from "@/lib/admin/conversationRouting";
@@ -765,6 +766,12 @@ export function UnifiedChat({
         return suggestions.length>0?<div className="my-3 space-y-2"><p className="text-xs font-semibold text-slate-600">Birlikte devam edelim</p><div className="flex flex-wrap gap-2">{suggestions.map(s=><button type="button" className={btn+" text-left"} key={s} onClick={()=>{c.edit(s);c.kindOf("auto");document.getElementById("stell-owner-prompt")?.focus();}}>{s}</button>)}</div></div>:null;
       })()}
       {activeAgent && <AgentPanel key={activeAgent.key} goal={activeAgent.goal} target={c.target} ready={c.agentReady} think={c.agentThink} execute={c.agentExecute} launch={launch} onBusy={c.test} close={()=>setAgent(undefined)}/>}
+      {!activeAgent && !c.file && <DocumentSearch key={c.agentSession} disabled={disabled} insert={excerpt=>{
+        const next=[c.draft.trim(),excerpt].filter(Boolean).join("\n\n");
+        if(next.length>8000){c.warn("Taslak 8.000 karakteri aşar. Önce metni kısaltın.");return;}
+        c.kindOf("chat");c.edit(next);
+        document.getElementById("stell-owner-prompt")?.focus();
+      }}/>}
       <form
         className="rounded-2xl border border-slate-300 p-3"
         onSubmit={(e) => {
