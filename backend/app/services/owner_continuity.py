@@ -151,3 +151,30 @@ def drill(db):
     return " · ".join(flags)
 
 _BOX = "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"
+
+
+def failover_drill(owner, token):
+    """Use a disposable session. Never interrupt other users or send their messages."""
+    from app.services.owner_chat_gateway import request_owner_chat
+
+    sid = uuid.uuid4().hex
+    sample = dict(message="1 inç kaç mm?", session_id=sid, allow_tools=False, requested_tools=[])
+    try:
+        fallback = request_owner_chat(token, sample, drill_timeout=True)
+        if not fallback.get("standby"):
+            return "Prova başarısız. Yedek yol seçilmedi."
+        response = standby(owner, sample, fallback)
+        if not response["reply"].startswith("Render yedek · ") or "25,4" not in response["reply"]:
+            return "Prova kısmi. Sınırlı mod açıldı, yedek işçi dönüşümü doğrulanamadı."
+        next_request = resume(owner, dict(sample, message="\nKullanıcı: 12*8"))
+        if next_request.get("session_id") is not None or "25,4" not in next_request["message"]:
+            return "Yedek işçi başarılı. Bağlam devri doğrulanamadı."
+        result = request_owner_chat(token, next_request)
+        if not result.get("standby") and str(result.get("reply", "")).strip() == "96":
+            return "Prova başarılı. Benzetilmiş zaman aşımı → Render yedek işçi 25,4 mm → bağlam devri → AWS 96."
+        return "Yedek işçi başarılı. AWS dönüşü doğrulanamadı."
+    except HTTPException:
+        return "Prova tamamlanamadı. Servis bağlantısını kontrol edin."
+    finally:
+        with _lock:
+            _history.pop((owner, sid), None)

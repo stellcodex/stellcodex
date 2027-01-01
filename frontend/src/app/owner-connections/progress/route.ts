@@ -1,57 +1,95 @@
+import { storage } from "@/server/projectStorage";
 import { studioOwner } from "@/lib/server/studioOwner";
 import { createHash } from "node:crypto";
-import { get, put, BlobPreconditionFailedError } from "@vercel/blob";
-import { schema, change, initial, envelope } from "@/lib/admin/projectBoard";
+import { schema, change, envelope } from "@/lib/admin/projectBoard";
 
+const headers = { "Cache-Control": "private, no-store" };
+const failure = (status: number) => new Response(null, { status, headers });
+
+// During the web migration, only the production site may relay to the
+// owner-checked AWS route. Never forward arbitrary headers or redirects.
+async function relay(req: Request, input: string) {
+  const origin = new URL(req.url).origin;
+  if (
+    !["https://www.stellcodex.com", "https://stellcodex.com"].includes(
+      origin,
+    ) ||
+    req.headers.get("origin") !== origin
+  )
+    return failure(403);
+  const cookies = (req.headers.get("cookie") || "")
+    .split(";")
+    .map((c) => c.trim())
+    .filter((c) => c.startsWith("stellcodex_session="));
+  if (cookies.length !== 1) return failure(403);
+  const res = await fetch("https://13.62.18.174/stell-owner/progress", {
+    method: "POST",
+    redirect: "error",
+    cache: "no-store",
+    signal: AbortSignal.timeout(26000),
+    headers: {
+      "Content-Type": "application/json",
+      Origin: origin,
+      Cookie: cookies[0],
+    },
+    body: input,
+  });
+  if (!res.ok)
+    return failure(
+      [400, 403, 409, 413, 422, 429].includes(res.status) ? res.status : 503,
+    );
+  const data = await res.json();
+  if (
+    typeof data.revision !== "string" ||
+    !/^([a-f0-9]{32})?$/.test(data.revision)
+  )
+    return failure(503);
+  return Response.json(
+    { board: schema.parse(data.board), revision: data.revision },
+    { headers },
+  );
+}
 export async function POST(req: Request) {
-  const owner = await studioOwner(req);
-  if (!owner) return new Response(null, { status: 403 });
-  const key =
-    "project-progress/v1/" +
-    createHash("sha256").update(owner).digest("hex") +
-    ".json";
-  const input = await req.text();
-  if (input.length > 12000) return new Response(null, { status: 413 });
-  const headers = { "Cache-Control": "private, no-store" };
   try {
-    const data = JSON.parse(input);
-    const parsed = envelope.safeParse(data);
-    if (!parsed.success && data?.read !== true)
-      return new Response(null, { status: 422 });
-    const blob = await get(key, { access: "private", useCache: false });
-    const board =
-      blob === null
-        ? initial()
-        : schema.parse(await new Response(blob.stream).json());
-    const revision = blob?.blob.etag ?? "";
-    if (!parsed.success) return Response.json({ board, revision }, { headers });
-    if (parsed.data.revision !== revision)
-      return new Response(null, { status: 409 });
-    let next;
+    const owner = await studioOwner(req);
+    if (!owner) return failure(403);
+    const key = createHash("sha256").update(owner).digest("hex");
+    const input = await req.text();
+    if (Buffer.byteLength(input) > 12000) return failure(413);
+    let data;
     try {
-      next = change(board, parsed.data);
+      data = JSON.parse(input);
     } catch {
-      return new Response(null, { status: 422 });
+      return failure(400);
     }
-    const json = JSON.stringify(next);
-    if (Buffer.byteLength(json) > 2000000)
-      return new Response(null, { status: 413 });
-    const saved = await put(key, json, {
-      access: "private",
-      addRandomSuffix: false,
-      allowOverwrite: !!revision,
-      ...(revision ? { ifMatch: revision } : {}),
-      contentType: "application/json",
-    });
-    return Response.json({ board: next, revision: saved.etag }, { headers });
-  } catch (e) {
-    return new Response(null, {
-      status:
-        e instanceof BlobPreconditionFailedError
-          ? 409
-          : e instanceof SyntaxError
-            ? 400
-            : 503,
-    });
+    const parsed = envelope.safeParse(data);
+    if (
+      !parsed.success &&
+      !(data?.read === true && Object.keys(data).length === 1)
+    )
+      return failure(422);
+    if (
+      !process.env.STELL_PROGRESS_API_ORIGIN &&
+      !process.env.STELL_PROGRESS_SERVICE_TOKEN
+    )
+      return await relay(req, input);
+    const current = await storage(key, { read: true });
+    if (!current) return failure(409);
+    if (!parsed.success) return Response.json(current, { headers });
+    if (parsed.data.revision !== current.revision) return failure(409);
+    let board;
+    try {
+      board = schema.parse(change(current.board, parsed.data));
+    } catch {
+      return failure(422);
+    }
+    if (Buffer.byteLength(JSON.stringify(board)) > 2000000) return failure(413);
+    const saved = await storage(key, { board, revision: current.revision });
+    if (!saved) return failure(409);
+    if (!saved.revision || saved.revision === current.revision)
+      return failure(503);
+    return Response.json(saved, { headers });
+  } catch {
+    return failure(503);
   }
 }
