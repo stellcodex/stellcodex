@@ -4,7 +4,7 @@ import { services } from "@/lib/admin/connections";
 import { detectTask, tasks, type Entry } from "@/lib/admin/routing";
 import { sendOwnerStellMessage } from "@/lib/api/admin";
 import { Artifact, Checks } from "./ChatTools";
-import { DocumentSearch } from "./DocumentSearch";
+import { DocumentSearch, EXCERPT_PREFIX } from "./DocumentSearch";
 import { Voice } from "./AiWorkbench";
 import type { VaultSession } from "./ConnectionVault";
 import { conversationRoute, requestConversationVault } from "@/lib/admin/conversationRouting";
@@ -113,11 +113,17 @@ export function useConversation(shared?: VaultSession | null) {
   const [mode, select] = useState("stell"),
     [history, setHistory] = useState<Turn[]>([]),
     [draft, setDraft] = useState("");
+  const [kind, kindOf] = useState("auto");
   const [hasExcerpt, markExcerpt] = useState(false);
   // Keep the guard through edits, failed sends and panel remounts.
   const edit = useCallback((value: string) => {
     setDraft(value);
     if (!value.trim()) markExcerpt(false);
+    // Undo and paste can restore a formatted excerpt after the draft was cleared.
+    else if (value.includes(EXCERPT_PREFIX)) {
+      markExcerpt(true);
+      kindOf("chat");
+    }
   }, []);
   const [busy, wait] = useState(false),
     [resuming, check] = useState(true),
@@ -189,7 +195,6 @@ export function useConversation(shared?: VaultSession | null) {
   const [extras, setExtras] = useState<(Turn & { at: number })[]>([]);
   const [testing, test] = useState(false);
   const [file, attach] = useState<{ name: string; text: string }>();
-  const [kind, kindOf] = useState("auto");
   const chosen = routes.find((e) => key(e) === mode);
   const route = conversationRoute(mode, !!device, accounts.some((e) => e.policy.enabled), !!chosen, !!thread);
   const automatic = route === "automatic";
