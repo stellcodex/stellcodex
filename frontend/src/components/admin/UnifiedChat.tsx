@@ -1,10 +1,10 @@
 "use client";
-import { useEffect, useState, useRef, useLayoutEffect } from "react";
+import { useCallback, useEffect, useState, useRef, useLayoutEffect } from "react";
 import { services } from "@/lib/admin/connections";
 import { detectTask, tasks, type Entry } from "@/lib/admin/routing";
 import { sendOwnerStellMessage } from "@/lib/api/admin";
 import { Artifact, Checks } from "./ChatTools";
-import { DocumentSearch } from "./DocumentSearch";
+import { DocumentSearch, EXCERPT_PREFIX } from "./DocumentSearch";
 import { Voice } from "./AiWorkbench";
 import type { VaultSession } from "./ConnectionVault";
 import { conversationRoute, requestConversationVault } from "@/lib/admin/conversationRouting";
@@ -54,6 +54,10 @@ async function vault(body: object) {
     );
   return data;
 }
+function excerptCommand(text: string) {
+  return /^(?:\/|bunu hat[ıi]rla:)/iu.test(text.trimStart());
+}
+
 export function intent(text: string, kind = "auto"): string {
   const t = text.toLocaleLowerCase("tr");
   const cmd = t.match(/^\/(site|kod|resim|görsel|web|ajan|dosya)(?:\s|$)/)?.[1];
@@ -108,7 +112,19 @@ export function useConversation(shared?: VaultSession | null) {
   }
   const [mode, select] = useState("stell"),
     [history, setHistory] = useState<Turn[]>([]),
-    [draft, edit] = useState("");
+    [draft, setDraft] = useState("");
+  const [kind, kindOf] = useState("auto");
+  const [hasExcerpt, markExcerpt] = useState(false);
+  // Keep the guard through edits, failed sends and panel remounts.
+  const edit = useCallback((value: string) => {
+    setDraft(value);
+    if (!value.trim()) markExcerpt(false);
+    // Undo and paste can restore a formatted excerpt after the draft was cleared.
+    else if (value.includes(EXCERPT_PREFIX)) {
+      markExcerpt(true);
+      kindOf("chat");
+    }
+  }, []);
   const [busy, wait] = useState(false),
     [resuming, check] = useState(true),
     [error, warn] = useState("");
@@ -179,7 +195,6 @@ export function useConversation(shared?: VaultSession | null) {
   const [extras, setExtras] = useState<(Turn & { at: number })[]>([]);
   const [testing, test] = useState(false);
   const [file, attach] = useState<{ name: string; text: string }>();
-  const [kind, kindOf] = useState("auto");
   const chosen = routes.find((e) => key(e) === mode);
   const route = conversationRoute(mode, !!device, accounts.some((e) => e.policy.enabled), !!chosen, !!thread);
   const automatic = route === "automatic";
@@ -433,6 +448,8 @@ export function useConversation(shared?: VaultSession | null) {
     checkCall: (body: object) => requestVault({ ...auth, ...body }),
     history,
     draft,
+    hasExcerpt,
+    markExcerpt,
     edit,
     busy,
     checking,
@@ -481,6 +498,10 @@ export function UnifiedChat({
   function submit() {
     const text = c.draft.trim();
     if (disabled || !text) return;
+    if (c.hasExcerpt && (excerptCommand(text) || c.kind !== "chat" || c.file)) {
+      c.warn("Alıntılı taslak yalnızca Sohbet modunda gönderilebilir. Başındaki komutu ve varsa dosya ekini kaldırın.");
+      return;
+    }
     const remember=text.match(/^(?:\/hatırla|\/hatirla|bunu hatırla:|bunu hatirla:)\s+([\s\S]+)$/iu);
     if(remember){
       if(!c.device){c.warn("Hafıza için kasayı açın.");return;}
@@ -767,9 +788,13 @@ export function UnifiedChat({
       })()}
       {activeAgent && <AgentPanel key={activeAgent.key} goal={activeAgent.goal} target={c.target} ready={c.agentReady} think={c.agentThink} execute={c.agentExecute} launch={launch} onBusy={c.test} close={()=>setAgent(undefined)}/>}
       {!activeAgent && !c.file && <DocumentSearch key={c.agentSession} disabled={disabled} insert={excerpt=>{
-        const next=[c.draft.trim(),excerpt].filter(Boolean).join("\n\n");
+        if (excerptCommand(c.draft)) {
+          c.warn("Alıntı eklemeden önce taslağın başındaki komutu kaldırın.");
+          return;
+        }
+        const next=[c.draft,excerpt].filter(Boolean).join("\n\n");
         if(next.length>8000){c.warn("Taslak 8.000 karakteri aşar. Önce metni kısaltın.");return;}
-        c.kindOf("chat");c.edit(next);
+        c.warn("");c.kindOf("chat");c.markExcerpt(true);c.edit(next);
         document.getElementById("stell-owner-prompt")?.focus();
       }}/>}
       <form
@@ -783,7 +808,7 @@ export function UnifiedChat({
           <select
             className={btn}
             aria-label="İşlem"
-            disabled={disabled}
+            disabled={disabled || c.hasExcerpt}
             value={c.kind}
             onChange={(e) => c.kindOf(e.target.value)}
           >
@@ -808,7 +833,7 @@ export function UnifiedChat({
             <input
               className="sr-only"
               type="file"
-              disabled={disabled}
+              disabled={disabled || c.hasExcerpt}
               onChange={async (e) => {
                 const file = e.target.files?.[0];
                 e.target.value = "";
@@ -854,6 +879,7 @@ export function UnifiedChat({
             eklemeyin.
           </p>
         )}
+        {c.hasExcerpt && <p className="mb-2 text-xs">Belge alıntısı için Sohbet modu açık. Başka bir işlem için önce taslağı gönderin veya temizleyin.</p>}
         <textarea
           id="stell-owner-prompt"
           aria-label="Stell AI'a talimat ver"

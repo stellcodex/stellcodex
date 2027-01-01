@@ -1,5 +1,5 @@
 const $=s=>document.querySelector(s), canvas=$('canvas'),ctx=canvas.getContext('2d'),layers=$('#layers');
-let model, angle=.65, tilt=.61, zoom=1, dragging, pending, current;
+let heights, model, angle=.65, tilt=.61, zoom=1, dragging, pending, current;
 function refresh(){
  if(pending)return;
  pending=requestAnimationFrame(()=>{pending=0;draw()});
@@ -11,7 +11,8 @@ function draw(){
  ctx.setTransform(dpr,0,0,dpr,W*dpr/2,H*dpr/2);
  const [X,Y,Z]=model.dims, s=Math.sin(angle),c=Math.cos(angle),u=Math.cos(tilt),v=Math.sin(tilt);
  const k=.9*zoom*Math.min(W/(Math.abs(c)*X+Math.abs(s)*Y),H/((Math.abs(s)*X+Math.abs(c)*Y)*v+u*Z));
- const parts=model.parts.filter(p=>p[2]<30*Number(layers.value));
+ const limit=heights[Number(layers.value)-1];
+ const parts=model.parts.filter(p=>p[2]<=limit);
  const depth=([x,y,z,w,h,d])=>u*((x+w/2)*s+(y+h/2)*c)+v*(z+d/2);
  parts.sort((a,b)=>depth(a)-depth(b));
  const face=(p,a,b,color)=>{
@@ -38,7 +39,10 @@ async function load(n){
   const response=await fetch(n+'.json');if(!response.ok)throw Error();
   const m=await response.json();if(current!==n)return;
   if(m.parts.length!==Number(n))throw Error();
-  model=m;layers.max=layers.value=Number(n)/1000;layers.value=layers.max;reset();
+  const levels=[...new Set(m.parts.map(p=>p[2]))];
+  if(!levels.length || !levels.every(Number.isFinite))throw Error();
+  heights=levels.sort((a,b)=>a-b);
+  model=m;layers.max=heights.length;layers.value=layers.max;reset();
  }catch{if(current===n)$('#status').textContent='Örnek montaj açılamadı. Sayfayı yenileyin.'}
 }
 document.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>load(b.dataset.n));
