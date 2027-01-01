@@ -6,6 +6,16 @@ import { randomUUID } from "node:crypto";
 test("owner route: deny, persist request and handoff, reject stale writes and outages", async (t) => {
   const hooks = registerHooks({
     resolve(s, ctx, next) {
+      if (s === "server-only")
+        return {
+          shortCircuit: true,
+          url: "data:text/javascript,export default {}",
+        };
+      if (s === "@/server/projectStorage")
+        return {
+          shortCircuit: true,
+          url: new URL("../src/server/projectStorage.ts", import.meta.url).href,
+        };
       if (s === "@/lib/server/studioOwner")
         return {
           shortCircuit: true,

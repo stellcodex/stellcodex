@@ -31,7 +31,7 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def request_owner_chat(token: str | None, payload: dict) -> dict:
+def request_owner_chat(token: str | None, payload: dict, *, drill_timeout: bool = False) -> dict:
     url = os.getenv("STELLCODEX_OWNER_CHAT_URL", "").strip()
     parsed = urlsplit(url)
     if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
@@ -47,6 +47,9 @@ def request_owner_chat(token: str | None, payload: dict) -> dict:
         "Accept": "application/json",
     })
     try:
+        # Only the authenticated, fixed-input drill sets this for its own call.
+        if drill_timeout:
+            raise TimeoutError("isolated continuity drill")
         with build_opener(ProxyHandler({}), NoRedirect(), BoundedTLS()).open(req, timeout=50) as res:
             raw = res.read(65537)
         if len(raw) > 65536:

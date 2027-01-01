@@ -460,6 +460,10 @@ def owner_chat(
         "allow_tools": False, "requested_tools": [],
     })
     owner = (str(principal.user_id), payload.get("tenant_id"))
+    if message.rsplit("\nKullanıcı: ",1)[-1].strip() == "/stell-devralma-prova" and not message.startswith("STUDIO_V1"):
+        import uuid
+        return {"reply": owner_continuity.failover_drill(owner, _get_request_token(request)),
+                "session_id": data.session_id or uuid.uuid4().hex}
     if message.rsplit("\nKullanıcı: ",1)[-1].strip() == "/stell-prova" and not message.startswith("STUDIO_V1"):
         import uuid
         return {"reply": owner_continuity.drill(db), "session_id": data.session_id or uuid.uuid4().hex}
